@@ -104,15 +104,16 @@ namespace ImUtils::Viewer
 	void CViewerParticleEditor::Configure(SViewerPreset& preset)
 	{
 		CViewerEditor::Configure(preset);
-		preset.Terrain.Kind = Sandbox::ETerrainKind::Flat;
 		preset.Resources.zero();
-		preset.Resources.set(u32(ELevelResource::LevelConfig) | u32(ELevelResource::Collision) | u32(ELevelResource::PhysicsWorld) | u32(ELevelResource::SoundEnv), true);
+		preset.Resources.set(u32(ELevelResource::LevelConfig) | u32(ELevelResource::RenderScene) | u32(ELevelResource::Collision) | u32(ELevelResource::SoundEnv), true);
 	}
 
 	void CViewerParticleEditor::OnSessionReady(CViewerSession& session)
 	{
+		ParticleBrowser.Reset(AssetBrowser::EKind::Particles);
+		ParticleBrowser.Refresh(session.SceneRenderer());
 		CenterCamera(session, Fvector().set(0.f, 3.f, 0.f), 6.f, -0.2f);
-		if (History.HasInitialState() && RestoreLatest(session))
+		if (RestoreLatest(session))
 			return;
 		particles_systems::library_interface* library = session.SceneRenderer() != nullptr ? session.SceneRenderer()->particle_library() : nullptr;
 		if (library != nullptr)
@@ -153,7 +154,7 @@ namespace ImUtils::Viewer
 
 	void CViewerParticleEditor::TickEditor(CViewerSession& session)
 	{
-		if (Effect != nullptr && !Effect->IsPlaying())
+		if (LoopPreview && Effect != nullptr && !Effect->IsPlaying())
 			Effect->Play(false);
 		if (Effect != nullptr && Device.dwTimeGlobal >= NextStatsMs)
 		{
@@ -226,6 +227,7 @@ namespace ImUtils::Viewer
 			session.SceneRenderer()->set_particle_source_rate(Effect->renderable.visual, SourceRate);
 		SourceRate = session.SceneRenderer()->particle_source_rate(Effect->renderable.visual);
 		GamePersistent().ps_active_deffer.push_back(Effect);
+		LoopPreview = true;
 		Effect->Play(false);
 	}
 
@@ -302,12 +304,14 @@ namespace ImUtils::Viewer
 		case EViewerEditorCommand::Load:
 			return argument != nullptr && 0 == _stricmp(argument, "file") ? LoadFile(session, EffectName) : LoadEffect(session, argument != nullptr ? argument : EffectName);
 		case EViewerEditorCommand::Play:
+			LoopPreview = true;
 			if (Effect == nullptr)
 				Rebuild(session);
 			else
 				Effect->Play(false);
 			return Effect != nullptr;
 		case EViewerEditorCommand::Stop:
+			LoopPreview = false;
 			StopEffect(session, false);
 			return true;
 		case EViewerEditorCommand::Save:
@@ -337,6 +341,8 @@ namespace ImUtils::Viewer
 			return false;
 		state.w_u32(0x31535056);
 		state.w_float(Scale);
+		if (SourceRate >= 0.f)
+			Definition->SetSourceRate(SourceRate);
 		Definition->Save(state);
 		return true;
 	}
@@ -378,6 +384,9 @@ namespace ImUtils::Viewer
 	{
 		if (!ImGui::CollapsingHeader("Particle effect", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
+		ParticleBrowser.Draw("Installed particle effects", EffectName, Effect != nullptr ? session.Renderer.ViewSRV() : nullptr,
+			[&session](const char* name) { session.RequestEditorCommand(EViewerEditorCommand::Load, name); });
+		ImGui::TextDisabled("The preview is a live particle simulation on this viewer's scene.");
 		ImGui::InputText("Effect name", EffectName, sizeof(EffectName));
 		if (ImGui::Button("Load installed effect"))
 			session.RequestEditorCommand(EViewerEditorCommand::Load, EffectName);

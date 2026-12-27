@@ -32,6 +32,8 @@ namespace Sandbox
 		EmbeddedLevelRegistration& operator=(EmbeddedLevelRegistration&& other) noexcept;
 
 		bool Install(const EmbeddedLevel& level);
+		bool InstallFile(const char* folder, const char* name, xr_vector<u8>&& bytes);
+		bool InstallDirectory(const char* folder);
 		void Reset();
 		bool IsInstalled() const { return Installed; }
 
@@ -43,6 +45,7 @@ namespace Sandbox
 		};
 
 		std::array<SRegisteredFile, 7> Registered = {};
+		xr_vector<xr_vector<u8>> GeneratedBytes;
 		size_t Count = 0;
 		bool Installed = false;
 	};

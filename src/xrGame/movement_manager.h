@@ -259,6 +259,11 @@ public:
 			Fvector					predict_position			(const float &time_delta, const Fvector &position, u32 &current_travel_point, const float &prediction_speed) const;
 			Fvector					predict_position			(const float &time_delta) const;
 			Fvector					target_position				() const;
+
+#if defined(IXRAY_UNIT_TEST)
+	int path_state_for_test() const { return int(m_path_state); }
+	bool build_path_at_once_for_test() const { return m_build_at_once; }
+#endif
 };
 
 #include "movement_manager_inline.h"

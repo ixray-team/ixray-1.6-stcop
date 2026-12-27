@@ -15,37 +15,33 @@ namespace ImUtils::Viewer
 		static constexpr u32 WindowCapacity = 10;
 		static constexpr u32 MaximumRecordBytes = 16u * 1024u * 1024u;
 
-		bool Open(const char* path);
+		bool Open(const char* path, bool temporary = true);
 		bool Append(const char* label, const CMemoryWriter& state);
 		bool Restore(u64 id, CMemoryWriter& state) const;
 		bool SetCursor(u64 id);
+		bool SaveAs(const char* path);
+		void Discard();
+		static void DiscardTemporaryFiles();
 		bool CanUndo() const { return Cursor > 1; }
-		bool CanRedo() const { return NextAvailable; }
+		bool CanRedo() const { return Cursor < NextId; }
 		bool Undo(CMemoryWriter& state);
 		bool Redo(CMemoryWriter& state);
 		u64 CurrentId() const { return Cursor; }
 		bool HasInitialState() const { return HasInitial; }
-		const SViewerHistoryEntry* Entry(u32 index) const
-		{
-			if (index >= WindowCount)
-				return nullptr;
-			return &Window[(WindowNext + WindowCapacity - WindowCount + index) % WindowCapacity];
-		}
-		u32 EntryCount() const { return WindowCount; }
+		const SViewerHistoryEntry* Entry(u32 index) const { return index < Entries.size() ? &Entries[index] : nullptr; }
+		u32 EntryCount() const { return static_cast<u32>(Entries.size()); }
 		const char* Path() const { return FilePath; }
+		bool IsTemporary() const { return Temporary; }
 
 	private:
-		void PushWindow(const SViewerHistoryEntry& entry);
-		bool ReadRecord(u64 id, SViewerHistoryEntry& entry, CMemoryWriter* state) const;
+		bool ReadRecord(const SViewerHistoryEntry& entry, CMemoryWriter* state) const;
 
 		string_path FilePath = {};
-		SViewerHistoryEntry Window[WindowCapacity] = {};
-		u32 WindowCount = 0;
-		u32 WindowNext = 0;
+		xr_vector<SViewerHistoryEntry> Entries;
 		u64 NextId = 0;
 		u64 Cursor = 0;
 		bool HasInitial = false;
-		bool NextAvailable = false;
 		bool NeedsReplace = false;
+		bool Temporary = true;
 	};
 }

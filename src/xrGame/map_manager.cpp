@@ -138,11 +138,11 @@ void CMapLocationRegistry::save(IWriter &stream)
 }
 
 
-CMapManager::CMapManager()
+CMapManager::CMapManager(CLevel* owner) : m_owner(owner)
 {
 	m_locations_wrapper = new CMapLocationWrapper();
 	m_locations_wrapper->registry().init(1);
-	m_locations = nullptr;
+	m_force_local.store(false, std::memory_order_relaxed);
 	m_activeUserNavigationLocationId = ALife::INVALID_OBJECT_ID;
 	SpotFilterService.LoadCategories();
 }
@@ -156,12 +156,24 @@ CMapManager::~CMapManager()
 
 void CMapManager::ResetStorage()
 {
-	m_locations.store(nullptr, std::memory_order_release);
+	m_force_local.store(false, std::memory_order_release);
+}
+
+void CMapManager::BindStorageContext()
+{
+	CAI_Space* aiSpace = m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space;
+	if (aiSpace == nullptr)
+		return;
+	for (SLocationKey& entry : Locations())
+	{
+		if (entry.location != nullptr)
+			entry.location->BindAIContext(*aiSpace);
+	}
 }
 
 void CMapManager::ReleaseStorage()
 {
-	m_locations.store(&m_locations_wrapper->registry().objects_local(), std::memory_order_release);
+	m_force_local.store(true, std::memory_order_release);
 }
 
 CMapLocation* CMapManager::AddMapLocation(const shared_str& spot_type, ALife::_OBJECT_ID id)
@@ -170,7 +182,8 @@ CMapLocation* CMapManager::AddMapLocation(const shared_str& spot_type, ALife::_O
 	if (HasMapLocation(spot_type, id))
 		return GetMapLocation(spot_type, id);
 
-	CMapLocation* l = new CMapLocation(spot_type.c_str(), id);
+	CAI_Space* aiSpace = m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space;
+	CMapLocation* l = new CMapLocation(spot_type.c_str(), id, false, aiSpace);
 	Locations().emplace_back(spot_type, id);
 	Locations().back().location = l;
 	ApplySpotFilterOnAdd(*l);
@@ -196,7 +209,7 @@ CMapLocation* CMapManager::AddRelationLocation(CInventoryOwner* pInvOwner)
 	CMapLocation* l;
 	if (!HasMapLocation(sname, pInvOwner->object_id()))
 	{
-		l = new CRelationMapLocation(sname, pInvOwner->object_id(), pActor->object_id());
+		l = new CRelationMapLocation(sname, pInvOwner->object_id(), pActor->object_id(), m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space);
 		Locations().emplace_back(sname, pInvOwner->object_id());
 		Locations().back().location = l;
 	}
@@ -219,9 +232,10 @@ void CMapManager::RemoveRelationLocation(CInventoryOwner* pInvOwner)
 
 CMapLocation* CMapManager::AddUserLocation(const shared_str& spot_type, const shared_str& level_name, Fvector position)
 {
+	xrCriticalSectionGuard guard(UpdateCS);
 	ALife::_OBJECT_ID _id = Level().Server->PerformIDgen(ALife::INVALID_OBJECT_ID);
 
-	CMapLocation* l = new CMapLocation(spot_type.c_str(), _id, true);
+	CMapLocation* l = new CMapLocation(spot_type.c_str(), _id, true, m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space);
 	l->InitUserSpot(level_name, position);
 
 	Locations().emplace_back(spot_type, _id);
@@ -453,6 +467,7 @@ void CMapManager::RemoveMapLocation(CMapLocation* ml)
 
 bool CMapManager::GetMapLocationsForObject(ALife::_OBJECT_ID id, xr_vector<CMapLocation*>& res)
 {
+	xrCriticalSectionGuard guard(UpdateCS);
 	res.resize(0);
 	for (auto& elem : Locations())
 	{
@@ -580,6 +595,7 @@ bool CMapManager::IsUserNavigationLocation(const CMapLocation* ml)
 
 void CMapManager::GetMapLocations(const shared_str& spot_type, ALife::_OBJECT_ID id, xr_vector<CMapLocation*>& res)
 {
+	xrCriticalSectionGuard guard(UpdateCS);
 	FindLocationBySpotID key(spot_type, id);
 	Locations_it it = std::ranges::find_if(Locations(), key);
 	
@@ -638,6 +654,7 @@ void CMapManager::Update()
 
 void CMapManager::DisableAllPointers()
 {
+	xrCriticalSectionGuard guard(UpdateCS);
 	for (auto& elem : Locations())
 	{
 		elem.location->DisablePointer();
@@ -645,21 +662,13 @@ void CMapManager::DisableAllPointers()
 }
 
 
-Locations&	CMapManager::Locations	() 
+Locations& CMapManager::Locations()
 {
-	::Locations* Selected = m_locations.load(std::memory_order_acquire);
-	if (Selected == nullptr)
-	{
-		// The linked client has its own minimap widgets, not the host's map-location widgets.
-		Selected = Level().GetLevelDesc().RemoteTransport && !Level().IsServer()
-			? &m_locations_wrapper->registry().objects_local()
-			: &m_locations_wrapper->registry().objects();
-		m_locations.store(Selected, std::memory_order_release);
-#ifdef DEBUG
-		Msg("m_locations size=%d",Selected->size());
-#endif // #ifdef DEBUG
-	}
-	return *Selected;
+	CAI_Space* aiSpace = m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space;
+	const bool linkedClient = m_owner != nullptr && m_owner->GetLevelDesc().RemoteTransport && !m_owner->IsServer();
+	if (m_force_local.load(std::memory_order_acquire) || linkedClient || aiSpace == nullptr)
+		return m_locations_wrapper->registry().objects_local();
+	return m_locations_wrapper->registry().objects(*aiSpace);
 }
 
 void CMapManager::RegisterSpotCategory(const shared_str& Id, const char* Patterns)

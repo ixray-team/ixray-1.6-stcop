@@ -65,7 +65,8 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 {
 	// Never clobber a compiled level's scene graph: the runtime scene exists only
 	// for levels that carry no baked geometry at all.
-	if (b_loaded || !Sectors.empty())
+	const bool runtimeOnly = RuntimeTerrainSector != nullptr && Sectors.size() == 1 && Sectors.front() == RuntimeTerrainSector;
+	if (b_loaded || (!Sectors.empty() && !runtimeOnly))
 	{
 		Msg("! CRender::CreateRuntimeTerrainScene: a level scene is already loaded, request ignored");
 		return nullptr;
@@ -79,8 +80,32 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 		return nullptr;
 	}
 
-	// Idempotent: a previous runtime scene is replaced.
-	DestroyRuntimeTerrainScene();
+	Fvisual* oldVisual = RuntimeTerrainVisual;
+	CSector* oldSector = RuntimeTerrainSector;
+	ISpatial_DB* oldSpatial = RuntimeTerrainSpatial;
+	IRenderRuntimeBufferAllocator* oldAllocator = RuntimeTerrainBufferAllocator;
+	SRuntimeBufferSlice oldVertexSlice = RuntimeTerrainVertexSlice;
+	SRuntimeBufferSlice oldIndexSlice = RuntimeTerrainIndexSlice;
+	CWallmarksEngine* oldWallmarks = Wallmarks;
+	RuntimeTerrainVisual = nullptr;
+	RuntimeTerrainSector = nullptr;
+	RuntimeTerrainSpatial = nullptr;
+	RuntimeTerrainBufferAllocator = nullptr;
+	RuntimeTerrainVertexSlice = {};
+	RuntimeTerrainIndexSlice = {};
+	const auto fail = [this, oldVisual, oldSector, oldSpatial, oldAllocator, oldVertexSlice, oldIndexSlice, oldWallmarks]
+	{
+		Wallmarks = nullptr;
+		DestroyRuntimeTerrainScene();
+		RuntimeTerrainVisual = oldVisual;
+		RuntimeTerrainSector = oldSector;
+		RuntimeTerrainSpatial = oldSpatial;
+		RuntimeTerrainBufferAllocator = oldAllocator;
+		RuntimeTerrainVertexSlice = oldVertexSlice;
+		RuntimeTerrainIndexSlice = oldIndexSlice;
+		Wallmarks = oldWallmarks;
+		return static_cast<IRenderVisual*>(nullptr);
+	};
 
 	Fbox bounds;
 	bounds.invalidate();
@@ -96,7 +121,7 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 		if (i0 >= vertCount || i1 >= vertCount || i2 >= vertCount)
 		{
 			Msg("! CRender::CreateRuntimeTerrainScene: index %u out of range (%u vertices)", std::max(i0, std::max(i1, i2)), vertCount);
-			return nullptr;
+			return fail();
 		}
 		Fvector normal;
 		normal.mknormal(positions[i0], positions[i1], positions[i2]);
@@ -147,8 +172,7 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 			RuntimeTerrainIndexSlice.Buffer == nullptr || RuntimeTerrainIndexSlice.Offset == u32(-1))
 		{
 			Msg("! CRender::CreateRuntimeTerrainScene: the viewer GPU pool is exhausted");
-			DestroyRuntimeTerrainScene();
-			return nullptr;
+			return fail();
 		}
 		visual->p_rm_Vertices = RuntimeTerrainVertexSlice.Buffer;
 		visual->p_rm_Vertices->AddRef();
@@ -163,8 +187,7 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 			!RHIUtils::CreateIndexBuffer(&visual->p_rm_Indices, indices16.data(), indexBytes))
 		{
 			Msg("! CRender::CreateRuntimeTerrainScene: GPU buffer creation failed");
-			DestroyRuntimeTerrainScene();
-			return nullptr;
+			return fail();
 		}
 		visual->vBase = 0;
 		visual->iBase = 0;
@@ -200,15 +223,29 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 	if (visual->shader._get() == nullptr)
 	{
 		Msg("! CRender::CreateRuntimeTerrainScene: shader creation failed (texture '%s')", texture);
-		DestroyRuntimeTerrainScene();
-		return nullptr;
+		return fail();
 	}
 	if (strncmp(texture, "$memory$", 8) == 0 && ViewerFallbackTextures::EnsureGroundTexture() == nullptr)
 	{
 		Msg("! CRender::CreateRuntimeTerrainScene: embedded terrain texture creation failed");
-		DestroyRuntimeTerrainScene();
-		return nullptr;
+		return fail();
 	}
+
+	Fvisual* newVisual = RuntimeTerrainVisual;
+	IRenderRuntimeBufferAllocator* newAllocator = RuntimeTerrainBufferAllocator;
+	SRuntimeBufferSlice newVertexSlice = RuntimeTerrainVertexSlice;
+	SRuntimeBufferSlice newIndexSlice = RuntimeTerrainIndexSlice;
+	RuntimeTerrainVisual = oldVisual;
+	RuntimeTerrainSector = oldSector;
+	RuntimeTerrainSpatial = oldSpatial;
+	RuntimeTerrainBufferAllocator = oldAllocator;
+	RuntimeTerrainVertexSlice = oldVertexSlice;
+	RuntimeTerrainIndexSlice = oldIndexSlice;
+	DestroyRuntimeTerrainScene();
+	RuntimeTerrainVisual = newVisual;
+	RuntimeTerrainBufferAllocator = newAllocator;
+	RuntimeTerrainVertexSlice = newVertexSlice;
+	RuntimeTerrainIndexSlice = newIndexSlice;
 
 	// The single synthetic outdoor sector: Sectors.size()==1 turns off portal
 	// traversal everywhere, render_main draws root() directly.

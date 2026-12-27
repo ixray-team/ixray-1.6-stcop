@@ -4,6 +4,7 @@
 
 #include "stdafx.h"
 #include "LightTrack.h"
+#include "../../Include/xrRender/LightTrace.h"
 #include "../../xrEngine/EngineAPI.h"
 #include "../../Include/xrRender/RenderVisual.h"
 #include "../../xrEngine/xr_object.h"
@@ -661,31 +662,35 @@ void CROS_impl::prepare_lights(Fvector& _p, IRenderable* O)
 
 			if (LightingModeIsStaticRender())
 			{
-			P.sub(LP, position).normalize();
-			
-			Fvector R; R.setHP(Random.randF(PI_MUL_2), Random.randF(PI_MUL_2));
-			
-			if (P.dotproduct(R) < 0.0f)
-			{
-				R.mul(-1.0f);
-			}
-			
-			P.mad(position, R, traceR);		// Random point inside range
+				P.sub(LP, position);
+				if (P.square_magnitude() > EPS_L)
+				{
+					P.normalize();
+					Fvector R;
+					R.setHP(Random.randF(PI_MUL_2), Random.randF(PI_MUL_2));
+					if (P.dotproduct(R) < 0.0f)
+						R.mul(-1.0f);
+					P.mad(position, R, traceR);
+				}
+				else
+				{
+					P = LP;
+				}
 			}
 			else
+			{
 				_object->Center(P);
+			}
 
 			// point/spot
-			float f = D.sub(P, LP).magnitude(); 
-			D = D.div(f);
+			float f;
+			const bool validTrace = LightTrackDetail::BuildLightTrace(LP, P, LP, D, f);
 
-			LP.mad(D, std::min(f, 0.2f));
-
-			if (!xrL->flags.bStatic && xrL->flags.type == xrL->SPOT && D.dotproduct(xrL->direction) < cos(xrL->cone * 0.5f)) 
+			if (validTrace && !xrL->flags.bStatic && xrL->flags.type == xrL->SPOT && D.dotproduct(xrL->direction) < cos(xrL->cone * 0.5f))
 			{
 				amount = -1.0f;
 			}
-			else if (xrL->flags.bStatic || xrL->flags.bShadow)
+			else if (validTrace && f > 0.2f && (xrL->flags.bStatic || xrL->flags.bShadow))
 			{
 				if (_object->OwningLevel().ObjectSpace.RayTest(LP, D, f - 0.2f, collide::rqtStatic, &I->cache, _object))
 				{

@@ -59,12 +59,11 @@ void CALifeSimulatorBase::destroy			()
 
 void CALifeSimulatorBase::unload			()
 {
-	xr_unique_ptr<xrCriticalSectionGuard> Guard;
-	if (g_pGameLevel)
-	{
-		Level().OnAlifeSimulatorUnLoaded();
-		Guard = xr_make_unique<xrCriticalSectionGuard>(Level().MapManager().UpdateCS);
-	}
+	CLevel* owner = server().GetOwnerLevel();
+	if (owner == nullptr && g_pGameLevel != nullptr)
+		owner = static_cast<CLevel*>(g_pGameLevel);
+	if (owner != nullptr)
+		owner->OnAlifeSimulatorUnLoaded();
 	xr_delete					(m_objects);
 	xr_delete					(m_header);
 	xr_delete					(m_time_manager);
@@ -77,11 +76,8 @@ void CALifeSimulatorBase::unload			()
 	xr_delete					(m_registry_container);
 	m_initialized				= false;
 
-	if (Guard)
-	{
-		Guard.reset();
-		Level().ReleaseAlifeScriptBindings();
-	}
+	if (owner != nullptr)
+		owner->ReleaseAlifeScriptBindings();
 
 
 }

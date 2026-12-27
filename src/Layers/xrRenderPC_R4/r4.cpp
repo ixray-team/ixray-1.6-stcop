@@ -728,6 +728,14 @@ void CRender::OnFrame()
 // Implementation
 IRender_ObjectSpecific* CreateEditorObjectSpecific();
 
+void CRender::get_blender_names(xr_vector<shared_str>& names)
+{
+	if (dxRenderDeviceRender::Instance().Resources == nullptr)
+		return;
+	for (const auto& [name, blender] : dxRenderDeviceRender::Instance().Resources->_GetBlenders())
+		names.emplace_back(name);
+}
+
 IRender_ObjectSpecific* CRender::ros_create(IRenderable* parent) {
 	if (Device.IsEditorMode())
 	{

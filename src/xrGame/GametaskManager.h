@@ -4,6 +4,7 @@
 #include "object_interfaces.h"
 #include <atomic>
 
+class CLevel;
 class CGameTaskWrapper;
 class CGameTask;
 class CMapLocation;
@@ -12,7 +13,8 @@ class SGameTaskObjective;
 class CGameTaskManager
 {
 	CGameTaskWrapper*		m_gametasks_wrapper;
-	std::atomic<vGameTasks*> m_gametasks;
+	std::atomic<bool>		m_force_local;
+	CLevel* m_owner = nullptr;
 	enum		{
 		eChanged	= (1<<0),
 		eMultipleTasks = (1 << 1),
@@ -23,7 +25,7 @@ protected:
 	void					UpdateActiveTask				();
 public:
 
-							CGameTaskManager				();
+							CGameTaskManager				(CLevel* owner = nullptr);
 							~CGameTaskManager				();
 
     void					AllowMultipleTask				(bool allow) { m_flags.set(eMultipleTasks, allow); }

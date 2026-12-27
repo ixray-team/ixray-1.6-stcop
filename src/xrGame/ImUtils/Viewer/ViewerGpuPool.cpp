@@ -47,32 +47,57 @@ void RegisterViewerCvars()
 
 bool CViewerGpuPool::Init(u32 budgetBytes)
 {
-	Shutdown();
 	if (budgetBytes < 64 * 1024)
 	{
 		Msg("! ViewerGpuPool: budget %u bytes is too small, need at least 64 KiB", budgetBytes);
 		return false;
 	}
 
-	Budget = budgetBytes;
-	const u32 constantBytes = (u32(Budget * 0.15f) + 255u) & ~255u;
-	const u32 indexBytes = u32(Budget * 0.30f);
-	VertexAllocator.Init(Budget - indexBytes - constantBytes);
-	IndexAllocator.Init(indexBytes);
-	ConstantAllocator.Init(constantBytes);
-	if (!RHIUtils::CreateVertexBuffer(&VertexBuffer, nullptr, VertexAllocator.GetStats().Capacity, false) ||
-		!RHIUtils::CreateIndexBuffer(&IndexBuffer, nullptr, IndexAllocator.GetStats().Capacity, false) ||
-		!RHIUtils::CreateConstantBuffer(&ConstantBuffer, ConstantAllocator.GetStats().Capacity))
+	const u32 constantBytes = (u32(budgetBytes * 0.15f) + 255u) & ~255u;
+	const u32 indexBytes = u32(budgetBytes * 0.30f);
+	COffsetAllocator vertexAllocator;
+	COffsetAllocator indexAllocator;
+	COffsetAllocator constantAllocator;
+	vertexAllocator.Init(budgetBytes - indexBytes - constantBytes);
+	indexAllocator.Init(indexBytes);
+	constantAllocator.Init(constantBytes);
+	IRHIBuffer* vertexBuffer = nullptr;
+	IRHIBuffer* indexBuffer = nullptr;
+	IRHIBuffer* constantBuffer = nullptr;
+	if (!RHIUtils::CreateVertexBuffer(&vertexBuffer, nullptr, vertexAllocator.GetStats().Capacity, false) ||
+		!RHIUtils::CreateIndexBuffer(&indexBuffer, nullptr, indexAllocator.GetStats().Capacity, false) ||
+		!RHIUtils::CreateConstantBuffer(&constantBuffer, constantAllocator.GetStats().Capacity))
 	{
-		Shutdown();
+		_RELEASE(vertexBuffer);
+		_RELEASE(indexBuffer);
+		_RELEASE(constantBuffer);
 		return false;
 	}
+	Shutdown();
+	VertexAllocator = std::move(vertexAllocator);
+	IndexAllocator = std::move(indexAllocator);
+	ConstantAllocator = std::move(constantAllocator);
+	VertexBuffer = vertexBuffer;
+	IndexBuffer = indexBuffer;
+	ConstantBuffer = constantBuffer;
+	Budget = budgetBytes;
 	Msg("* ViewerGpuPool: budget %.2f MB (VB %.2f / IB %.2f / CB %.2f MB)",
 		float(Budget) / 1048576.f,
 		float(VertexAllocator.GetStats().Capacity) / 1048576.f,
 		float(IndexAllocator.GetStats().Capacity) / 1048576.f,
 		float(ConstantAllocator.GetStats().Capacity) / 1048576.f);
 	return true;
+}
+
+void CViewerGpuPool::Swap(CViewerGpuPool& other)
+{
+	std::swap(VertexAllocator, other.VertexAllocator);
+	std::swap(IndexAllocator, other.IndexAllocator);
+	std::swap(ConstantAllocator, other.ConstantAllocator);
+	std::swap(VertexBuffer, other.VertexBuffer);
+	std::swap(IndexBuffer, other.IndexBuffer);
+	std::swap(ConstantBuffer, other.ConstantBuffer);
+	std::swap(Budget, other.Budget);
 }
 
 void CViewerGpuPool::Shutdown()

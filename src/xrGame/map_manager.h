@@ -5,6 +5,7 @@
 #include "MapSpotFilter.h"
 #include <atomic>
 
+class CLevel;
 class CMapLocationWrapper;
 class CInventoryOwner;
 class CMapLocation;
@@ -20,15 +21,16 @@ struct SQuestCompassTarget
 class CMapManager
 {
 	CMapLocationWrapper*	m_locations_wrapper;
-	std::atomic<Locations*>	m_locations;
+	std::atomic<bool>	m_force_local;
+	CLevel* m_owner = nullptr;
 	xr_vector<CMapLocation*> m_deffered_destroy_queue;
 	ALife::_OBJECT_ID m_activeUserNavigationLocationId;
 public:
 
-							CMapManager					();
+							CMapManager					(CLevel* owner = nullptr);
 							~CMapManager				();
 	void			Update						();
-	/*ICF */Locations&		Locations					();//{return *m_locations;}
+	/*ICF */Locations&		Locations					();
 	CMapLocation*			AddMapLocation				(const shared_str& spot_type, ALife::_OBJECT_ID id);
 	CMapLocation*			AddRelationLocation			(CInventoryOwner* pInvOwner);
 	void					RemoveRelationLocation		(CInventoryOwner* pInvOwner);	
@@ -61,6 +63,7 @@ public:
 	bool					GetMapLocationsForObject	(ALife::_OBJECT_ID id, xr_vector<CMapLocation*>& res);
 	void					OnObjectDestroyNotify		(ALife::_OBJECT_ID id);
 	void					ResetStorage				();
+	void					BindStorageContext		();
 	void					ReleaseStorage				();
 #ifdef DEBUG
 	void					Dump						();

@@ -126,6 +126,10 @@ struct LevelInspector final
 
 #if defined(IXRAY_UNIT_TEST)
 	std::atomic<u32> TestCformTriangleCallbacks = 0;
+	std::atomic<u32> TestSkeletonBonesSubmitted = 0;
+	std::atomic<u32> TestSkeletonLinksSubmitted = 0;
+	std::atomic<u32> TestSkeletonVerticesSubmitted = 0;
+	std::atomic<u32> TestPhysicsBoundsSubmitted = 0;
 	u32 TestLevelGraphNodesSubmitted = 0;
 	u32 TestSpatialTreeNodesSubmitted = 0;
 #endif

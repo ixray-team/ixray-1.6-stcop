@@ -30,7 +30,7 @@
 #include "Inventory.h"
 #include "HudPdaAnimator.h"
 
-CMapLocation::CMapLocation(const char* type, ALife::_OBJECT_ID object_id, bool is_user_loc)
+CMapLocation::CMapLocation(const char* type, ALife::_OBJECT_ID object_id, bool is_user_loc, CAI_Space* aiSpace)
 {
 	m_type					= type;
 	m_flags.zero			();
@@ -66,7 +66,8 @@ CMapLocation::CMapLocation(const char* type, ALife::_OBJECT_ID object_id, bool i
 	m_hasCompassOverride = false;
 	m_compassShadowOverridden = false;
 	m_compassShadow = {};
-	m_owner_se_object = (ai().get_alife() && !IsUserDefined()) ? ai().alife().objects().object(m_objectID, true) : nullptr;
+	m_ai_space = aiSpace;
+	m_owner_resolved = false;
 	m_flags.set				(eHintEnabled, true);
 	LoadSpot				(type, false);
 	
@@ -78,6 +79,27 @@ CMapLocation::CMapLocation(const char* type, ALife::_OBJECT_ID object_id, bool i
 	m_cached.m_graphID		= GameGraph::_GRAPH_ID(-1);
 	if(!IsGameTypeSingle())
 		m_cached.m_LevelName = Level().name();
+	if (aiSpace != nullptr)
+		BindAIContext(*aiSpace);
+}
+
+CAI_Space& CMapLocation::ContextAI() const
+{
+	return m_ai_space != nullptr ? *m_ai_space : ai();
+}
+
+void CMapLocation::BindAIContext(CAI_Space& aiSpace)
+{
+	m_ai_space = &aiSpace;
+	m_owner_resolved = true;
+	m_owner_se_object = !IsUserDefined() && aiSpace.get_alife() != nullptr && aiSpace.alife().initialized() ? aiSpace.alife().objects().object(m_objectID, true) : nullptr;
+	if (m_owner_se_object != nullptr)
+	{
+		m_cached.m_graphID = m_owner_se_object->m_tGraphID;
+		CalcLevelName();
+	}
+	else if (IsUserDefined() && m_cached.m_LevelName.size() != 0)
+		InitUserSpot(m_cached.m_LevelName, m_position_global);
 }
 
 ECompassSpotKind CMapLocation::GetCompassSpotKind() const
@@ -133,18 +155,18 @@ void CMapLocation::InitUserSpot(const shared_str& level_name, const Fvector& pos
 	m_cached.m_Position.set(pos.x, pos.z);
 	m_cached.m_Direction.set(0.f, 0.f);
 
-	if (ai().get_alife())
+	if (ContextAI().get_alife() != nullptr && ContextAI().get_game_graph() != nullptr)
 	{
-		const CGameGraph::SLevel& level = ai().game_graph().header().level(*level_name);
+		const CGameGraph::SLevel& level = ContextAI().game_graph().header().level(*level_name);
 		float min_dist = 128; // flt_max;
 
-		GameGraph::_GRAPH_ID n = ai().game_graph().header().vertex_count();
+		GameGraph::_GRAPH_ID n = ContextAI().game_graph().header().vertex_count();
 
 		for (GameGraph::_GRAPH_ID i = 0; i < n; ++i)
 		{
-			if (ai().game_graph().vertex(i)->level_id() == level.id())
+			if (ContextAI().game_graph().vertex(i)->level_id() == level.id())
 			{
-				float distance = ai().game_graph().vertex(i)->game_point().distance_to_sqr(m_position_global);
+				float distance = ContextAI().game_graph().vertex(i)->game_point().distance_to_sqr(m_position_global);
 				if (distance < min_dist)
 				{
 					min_dist = distance;
@@ -152,9 +174,9 @@ void CMapLocation::InitUserSpot(const shared_str& level_name, const Fvector& pos
 				}
 			}
 		}
-		if (!ai().game_graph().vertex(m_cached.m_graphID))
+		if (!ContextAI().game_graph().vertex(m_cached.m_graphID))
 		{
-			R_ASSERT(ai().game_graph().vertex(m_cached.m_graphID));
+			R_ASSERT(ContextAI().game_graph().vertex(m_cached.m_graphID));
 		}
 	}
 }
@@ -473,7 +495,7 @@ Fvector2 CMapLocation::CalcPosition()
 	CObject* pObject = Level().Objects.net_Find(m_objectID);
 	if (!pObject)
 	{
-		CSE_ALifeDynamicObject* owner = (ai().get_alife() && !IsUserDefined()) ? ai().alife().objects().object(m_objectID, true) : nullptr;
+		CSE_ALifeDynamicObject* owner = (ContextAI().get_alife() && !IsUserDefined()) ? ContextAI().alife().objects().object(m_objectID, true) : nullptr;
 		if (owner)
 		{
 			m_position_global = owner->draw_level_position();
@@ -527,15 +549,15 @@ void CMapLocation::CalcLevelName()
 	if (IsUserDefined())
 		return;
 
-	if (m_owner_se_object && ai().get_game_graph())
+	if (m_owner_se_object && ContextAI().get_game_graph())
 	{
 		GameGraph::_GRAPH_ID gid = m_owner_se_object->m_tGraphID;
-		if (ai().game_graph().valid_vertex_id(gid) && m_cached.m_graphID != gid)
+		if (ContextAI().game_graph().valid_vertex_id(gid) && m_cached.m_graphID != gid)
 		{
-			m_cached.m_LevelName = ai().game_graph().header().level(ai().game_graph().vertex(gid)->level_id()).name();
+			m_cached.m_LevelName = ContextAI().game_graph().header().level(ContextAI().game_graph().vertex(gid)->level_id()).name();
 			m_cached.m_graphID = gid;
 		}
-		else if (!ai().game_graph().valid_vertex_id(gid))
+		else if (!ContextAI().game_graph().valid_vertex_id(gid))
 		{
 			m_cached.m_LevelName = Level().name();
 		}
@@ -548,6 +570,12 @@ void CMapLocation::CalcLevelName()
 
 bool CMapLocation::Update() //returns actual
 {
+	if (!m_owner_resolved)
+	{
+		m_owner_resolved = true;
+		if (m_owner_se_object == nullptr && !IsUserDefined() && ContextAI().get_alife() != nullptr && ContextAI().alife().initialized())
+			m_owner_se_object = ContextAI().alife().objects().object(m_objectID, true);
+	}
 	if (m_cached.m_updatedFrame == Device.dwFrame)
 		return true;
 
@@ -589,13 +617,13 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 	{
 		if (!IsUserDefined())
 		{
-			bool b_alife = !!ai().get_alife();
-			if (b_alife && m_flags.test(eHideInOffline) && !m_owner_se_object->m_bOnline)
+			bool b_alife = !!ContextAI().get_alife();
+			if (b_alife && m_owner_se_object != nullptr && m_flags.test(eHideInOffline) && !m_owner_se_object->m_bOnline)
 			{
 				return;
 			}
 
-			if (b_alife && m_owner_se_object->m_flags.test(CSE_ALifeObject::flVisibleForMap) == false)
+			if (b_alife && m_owner_se_object != nullptr && m_owner_se_object->m_flags.test(CSE_ALifeObject::flVisibleForMap) == false)
 			{
 				return;
 			}
@@ -691,7 +719,7 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 		map_point_path.clear();
 
 		VERIFY( Actor() );
-		bool res = ai().game_graph().Search(Actor()->ai_location().game_vertex_id(),dest_graph_id, map_point_path,&Actor()->locations().vertex_types());
+		bool res = ContextAI().game_graph().Search(Actor()->ai_location().game_vertex_id(),dest_graph_id, map_point_path,&Actor()->locations().vertex_types());
 
 		if ( res )
 		{
@@ -720,8 +748,8 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 				xr_vector<u32>::iterator it_			= map_point_path.begin();
 				xr_vector<u32>::iterator it_e_		= map_point_path.end();
 				for(; it_!=it_e_;++it_){
-					//					Msg("%d-%s",(*it),ai().game_graph().vertex(*it));
-					Msg("[%d] level[%s]",(*it_),*ai().game_graph().header().level(ai().game_graph().vertex(*it_)->level_id()).name());
+					//					Msg("%d-%s",(*it),ContextAI().game_graph().vertex(*it));
+					Msg("[%d] level[%s]",(*it_),*ContextAI().game_graph().header().level(ContextAI().game_graph().vertex(*it_)->level_id()).name());
 				}
 				Msg("- Available LevelChangers:");
 				xr_vector<CLevelChanger*>::iterator lit_,lit_e;
@@ -729,8 +757,8 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 				for(lit_=g_lchangers.begin();lit_!=lit_e; ++lit_){
 					GameGraph::_GRAPH_ID gid = (*lit_)->ai_location().game_vertex_id();
 					Msg("[%d]",gid);
-					Fvector p = ai().game_graph().vertex(gid)->level_point();
-					Msg("lch_name=%s pos=%f %f %f",*ai().game_graph().header().level(ai().game_graph().vertex(gid)->level_id()).name(), p.x, p.y, p.z);
+					Fvector p = ContextAI().game_graph().vertex(gid)->level_point();
+					Msg("lch_name=%s pos=%f %f %f",*ContextAI().game_graph().header().level(ContextAI().game_graph().vertex(gid)->level_id()).name(), p.x, p.y, p.z);
 				}
 
 
@@ -748,12 +776,12 @@ void CMapLocation::UpdateSpot(CUICustomMap* map, CMapSpot* sp )
 				xr_vector<u32>::reverse_iterator it_e_ = map_point_path.rend();
 				for(; (it_!=it_e_)&&(!bDone) ;++it_)
 				{
-					if(*ai().game_graph().header().level(ai().game_graph().vertex(*it_)->level_id()).name()==Level().name())
+					if(*ContextAI().game_graph().header().level(ContextAI().game_graph().vertex(*it_)->level_id()).name()==Level().name())
 						break;
 				}
 				if(it_!=it_e_)
 				{
-					Fvector p = ai().game_graph().vertex(*it_)->level_point();
+					Fvector p = ContextAI().game_graph().vertex(*it_)->level_point();
 					if(Actor()->Position().distance_to_sqr(p)>45.0f*45.0f)
 					{
 						Fvector2 position;
@@ -1038,8 +1066,8 @@ CMapSpot* CMapLocation::GetSpotBorder(CMapSpot* sp)
 }
 
 
-CRelationMapLocation::CRelationMapLocation(const shared_str& type, ALife::_OBJECT_ID object_id, ALife::_OBJECT_ID pInvOwnerActorID)
-:CMapLocation(*type,object_id)
+CRelationMapLocation::CRelationMapLocation(const shared_str& type, ALife::_OBJECT_ID object_id, ALife::_OBJECT_ID pInvOwnerActorID, CAI_Space* aiSpace)
+:CMapLocation(*type,object_id, false, aiSpace)
 {
 	m_curr_spot_name	= type;
 	m_pInvOwnerActorID	= pInvOwnerActorID;
@@ -1055,7 +1083,7 @@ xr_vector<CMapLocation*> find_locations_res;
 
 bool CRelationMapLocation::Update()
 {
-	if (m_owner_se_object != nullptr && (g_ai_space == nullptr || ai().get_alife() == nullptr))
+	if (m_owner_se_object != nullptr && (g_ai_space == nullptr || ContextAI().get_alife() == nullptr))
 	{
 		return true;
 	}
@@ -1069,7 +1097,7 @@ bool CRelationMapLocation::Update()
 		CSE_ALifeTraderAbstract*	pEnt = nullptr;
 		CSE_ALifeTraderAbstract*	pAct = nullptr;
 		pEnt = smart_cast<CSE_ALifeTraderAbstract*>(m_owner_se_object);
-		pAct = smart_cast<CSE_ALifeTraderAbstract*>(ai().alife().objects().object(m_pInvOwnerActorID,true));
+		pAct = smart_cast<CSE_ALifeTraderAbstract*>(ContextAI().alife().objects().object(m_pInvOwnerActorID,true));
 		if(!pEnt || !pAct)	
 			return false;
 

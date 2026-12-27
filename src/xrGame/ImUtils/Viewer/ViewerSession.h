@@ -33,6 +33,7 @@
 #include "ViewerRenderer.h"
 #include "../../Sandbox/EmbeddedLevelResources.h"
 #include "ViewerEditor.h"
+#include "ViewerSceneStorage.h"
 
 class CLevel;
 class CScriptIniFile;
@@ -78,6 +79,7 @@ namespace ImUtils::Viewer
 		xr_string               WeatherCycle = "default_clear";
 		EViewerEditorKind       EditorKind = EViewerEditorKind::LevelSandbox;
 		SViewerMemoryConfig     Memory;
+		xr_string               SceneFile;
 
 		SViewerPreset();
 	};
@@ -91,6 +93,7 @@ namespace ImUtils::Viewer
 		int ModeIndex = 1;
 		char HeightmapPath[256] = {};
 		char PrebuiltLevel[64] = {};
+		bool ShowScenePicker = false;
 
 		void SyncToPreset()
 		{
@@ -225,6 +228,7 @@ namespace ImUtils::Viewer
 		float   CamSpeed = 10.f;
 		bool    FreeCamActive = false;    // off: the viewport follows the actor when one exists; on: free camera
 		bool    InputCapture = false;     // forward game input to the session level
+		bool    ViewportHovered = false;  // scene image owns orbit gestures; UI controls never start them
 		int     ViewportSize = 1;         // 0: one-third, 1: one-half, 2: fill the docked viewport
 		u32     ViewportWidth = 600;
 		u32     ViewportHeight = 600;
@@ -273,6 +277,36 @@ namespace ImUtils::Viewer
 		char Control[64] = {};
 		char Window[64] = {};
 		Fvector2 Center = {};
+		Fvector2 QueuedPointer = {};
+		bool QueuedPointerValid = false;
+		u8 GestureStage = 0;
+		s32 GestureFrame = 0;
+	};
+
+	enum class EViewerAssetTestStage : u8
+	{
+		Inactive,
+		CheckPreview,
+		WaitPreview,
+		VerifyHidden,
+		LoadAlternate,
+		WaitAlternate,
+		UndoAlternate,
+		RedoAlternate,
+		SaveScene,
+		WaitSceneRestore,
+		VerifyTerrain,
+		WaitSceneModal,
+		Cleanup,
+	};
+
+	struct SViewerAssetTestState
+	{
+		EViewerAssetTestStage Stage = EViewerAssetTestStage::Inactive;
+		u32 Wait = 0;
+		string_path ScenePath = {};
+		string_path OriginalModel = {};
+		Frect PreviewScreenBounds = {};
 	};
 
 	struct SViewerLifecycleTestState
@@ -294,6 +328,7 @@ namespace ImUtils::Viewer
 
 		EStage Stage = EStage::WaitViewer;
 		u32 Ticks = 0;
+		u32 StageStartMs = 0;
 		int EditorIndex = 0;
 		EViewerEditorKind ExpectedEditor = EViewerEditorKind::LevelSandbox;
 		bool ViewerFirst = false;
@@ -318,6 +353,7 @@ namespace ImUtils::Viewer
 		bool ResourceUiCollisionRestored = false;
 		u32 ResourceUiOpenSections = 0;
 		u64 HistoryChangedId = 0;
+		SViewerAssetTestState AssetTest;
 		SViewerUiProbeState Ui;
 		bool RestoreCapture = false;
 		bool OtherEditorsPending = false;
@@ -353,6 +389,27 @@ namespace ImUtils::Viewer
 		char SaveName[64] = {};
 		char ExpectedLevel[64] = {};
 		char HudNpcSection[64] = {};
+		bool PrimaryOnly = false;
+		bool TransitionOnly = false;
+		u32 PrimaryLoadCount = 0;
+		u32 PrimaryLifetimeWait = 0;
+		bool PrimaryLifetimeRequested = false;
+		bool PrimaryRegressionSpawned = false;
+		bool PrimaryExistingClientChecked = false;
+		struct SPrimaryNavigationState
+		{
+			ALife::_OBJECT_ID ObjectId = ALife::INVALID_OBJECT_ID;
+			u32 Target = 0;
+			u32 Destination = u32(-1);
+			u32 Wait = 0;
+			u32 StartTime = 0;
+			s32 PathType = -1;
+			s32 MovementType = -1;
+			bool Enabled = false;
+			bool Captured = false;
+			Fvector StartPosition = {};
+		};
+		SPrimaryNavigationState PrimaryNavigation;
 	};
 
 	struct SViewerPatrolSoakState
@@ -500,6 +557,7 @@ namespace ImUtils::Viewer
 		friend class CViewerSessionTicker;
 		friend class CViewerSessionManager;
 		friend class CViewerEditor;
+		friend class CViewerSceneStorage;
 	public:
 		// All actions arrive as requests (pushed by the window/console commands),
 		// drained here once per tick on the primary thread.
@@ -519,6 +577,9 @@ namespace ImUtils::Viewer
 		void StartLifecycleTest(const char* args);
 		void StartPatrolSoakTest(const char* args);
 		void StartSimulationStressTest(const char* args);
+		void OpenSavedScenes(const char* folder);
+		void DrawSavedScenes();
+		float FrameDeltaSeconds() const { return TickDeltaSeconds; }
 		void UiProbeStart(const char* control, const char* windowName = nullptr);
 		void UiProbeObserve(const char* control, bool activated);
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
@@ -590,6 +651,7 @@ namespace ImUtils::Viewer
 
 		void UpdateFreeCamera();
 		void UploadTerrainToGpuPool();
+		bool RebuildRuntimeTerrainScene(CViewerGpuPool& pool);
 		// The terrain mesh is also injected into the stock renderer as a runtime
 		// terrain scene (one synthetic outdoor sector) so the deferred pass draws
 		// it; released on session stop. No-op when none was created.
@@ -603,6 +665,7 @@ namespace ImUtils::Viewer
 		void RunAutorunOnce();       // $app_data_root$/viewer_autorun.ltx, once
 		void PrimaryTestNow(const char* args);
 		void TickLifecycleTest();
+		void TickAssetTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
 		void TickSimulationStressTest();
@@ -615,6 +678,12 @@ namespace ImUtils::Viewer
 		void UiProbeTick();
 		void TickEditorChecks();
 		void TickPrimaryGameplayChecks();
+		int TickPrimaryNavigationRegression();
+		bool VerifyMapAndTaskStorageNow();
+		int PreparePrimaryLifetimeProbe(bool requireUnscripted = false);
+		bool SpawnPrimaryRegressionNpc();
+		int ReconcilePrimaryExistingClientForTest();
+		void RestorePrimaryNavigationRegression();
 		void TickToolWindowChecks();
 		void SetLifecycleStage(SViewerLifecycleTestState::EStage stage);
 		void FinishLifecycleTest(bool passed, const char* reason);
@@ -708,6 +777,7 @@ namespace ImUtils::Viewer
 		bool                  AutorunOwner = false;
 		u32                   SessionIndex = 0;
 		SViewerWindowState    WindowState;
+		CViewerSceneStorage SceneBrowser;
 	};
 
 #include "ViewerSessionManager.h"

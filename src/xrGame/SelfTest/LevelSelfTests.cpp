@@ -2,6 +2,8 @@
 #if defined(IXRAY_UNIT_TEST)
 #include "LevelSelfTests.h"
 
+#include <thread>
+
 #include "../Sandbox/SandboxTerrain.h"
 #include "../Sandbox/SandboxLevelBuilder.h"
 #include "../Sandbox/EmbeddedLevelResources.h"
@@ -9,6 +11,7 @@
 #include "../xrEngine/device.h"
 #include "../xrEngine/x_ray.h"
 #include "../xrEngine/Autotest.h"
+#include "../../xrCore/FS_internal.h"
 #include "../xrEngine/std_classes.h"
 #include "../level_graph.h"
 #include "../ParticlesObject.h"
@@ -33,6 +36,7 @@ extern CALifeSimulator* alife();
 #include "../smart_cover_object.h"
 #include "../xrCore/Collision/xr_area.h"
 #include "../xrCore/math/_cylinder.h"
+#include "../../Include/xrRender/LightTrace.h"
 #include "../xrCore/Collision/ISpatial.h"
 #include "../xrCore/FormatParsers/LevelCForm/CFormIO.h"
 #include "../xrCore/OffsetAllocator.h"
@@ -49,6 +53,7 @@ extern CALifeSimulator* alife();
 #include "../ImUtils/Viewer/ViewerSession.h"
 #include "../ImUtils/Viewer/ViewerViewport.h"
 #include "../ImUtils/Viewer/ViewerEditor.h"
+#include "../ImUtils/Viewer/ViewerEditors.h"
 #include "../xrNetServer/BaseClient.h"
 #include "../xrScripts/script_engine.h"
 #include "../xrCore/Kernel/EngineExternal.h"
@@ -150,8 +155,8 @@ void RunStartupTests()
 	{
 		constexpr const char* BootTests[] =
 		{
-			"mask_string_roundtrip", "desc_validate_rules", "terrain_meshes", "heightmap_pgm", "cform_roundtrip", "cylinder_degenerate_intersections", "ini_editable_parent_sections", "physics_list_membership", "fs_alias_lifetime",
-			"aimap_roundtrip", "aimap_out_of_box_clamps", "offset_allocator", "viewer_history_stream", "viewer_cpu_pool",
+			"mask_string_roundtrip", "desc_validate_rules", "terrain_meshes", "heightmap_pgm", "cform_roundtrip", "cylinder_degenerate_intersections", "static_light_degenerate_trace", "ini_editable_parent_sections", "physics_list_membership", "fs_alias_lifetime",
+			"aimap_roundtrip", "aimap_out_of_box_clamps", "offset_allocator", "viewer_history_stream", "viewer_cpu_pool", "viewer_editor_terrain_presets",
 			"tutorial_render_ordering", "loading_screen_render_ordering", "network_processor_registration", "parallel_job_removal", "viewport_resize_crop", "map_registry_fallback",
 		};
 		for (const char* name : BootTests)
@@ -506,6 +511,40 @@ SELFTEST(cylinder_degenerate_intersections, false)
 	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(std::numeric_limits<float>::quiet_NaN(), 0.f, 0.f), Range) == Fcylinder::rpNone && Range == 100.f, "a nonfinite ray must miss safely");
 
 	SELFTEST_CHECK(Cylinder.intersect(Start, Fvector().set(-1.f, 0.f, 0.f), Range) == Fcylinder::rpOriginOutside && fsimilar(Range, 1.5f), "an ordinary ray must still hit the cylinder wall");
+	return true;
+}
+
+SELFTEST(viewer_editor_terrain_presets, false)
+{
+	ImUtils::Viewer::CViewerOgfEditor ogf;
+	ImUtils::Viewer::CViewerParticleEditor particle;
+	ImUtils::Viewer::CViewerAiEditor ai;
+	ImUtils::Viewer::CViewerEditor* editors[] = { &ogf, &particle, &ai };
+	ImUtils::Viewer::SViewerPreset preset;
+	preset.Terrain.Kind = Sandbox::ETerrainKind::Analytic;
+	preset.Terrain.Analytic = Sandbox::EAnalyticPreset::Slope;
+	for (ImUtils::Viewer::CViewerEditor* editor : editors)
+	{
+		editor->Configure(preset);
+		SELFTEST_CHECK(preset.Terrain.Kind == Sandbox::ETerrainKind::Analytic && preset.Terrain.Analytic == Sandbox::EAnalyticPreset::Slope,
+			"editor configuration must preserve the explicitly selected terrain");
+	}
+	return true;
+}
+
+SELFTEST(static_light_degenerate_trace, false)
+{
+	Fvector origin, direction;
+	float distance = 0.f;
+	const Fvector source = Fvector().set(3.f, 4.f, 5.f);
+	SELFTEST_CHECK(!LightTrackDetail::BuildLightTrace(source, source, origin, direction, distance), "a coincident light must use the safe fallback");
+	SELFTEST_CHECK(distance == 0.f && direction.similar(Fvector().set(0.f, 1.f, 0.f)) && origin.similar(source), "a coincident light must not normalize a zero vector or trace a negative range");
+	const Fvector nearby = Fvector().set(3.f + EPS_L * 0.5f, 4.f, 5.f);
+	SELFTEST_CHECK(!LightTrackDetail::BuildLightTrace(source, nearby, origin, direction, distance), "a degenerate light separation must be rejected");
+	const Fvector distant = Fvector().set(6.f, 8.f, 5.f);
+	SELFTEST_CHECK(LightTrackDetail::BuildLightTrace(source, distant, origin, direction, distance), "an ordinary light trace must remain valid");
+	SELFTEST_CHECK(fsimilar(distance, 5.f) && direction.similar(Fvector().set(0.6f, 0.8f, 0.f)), "the ordinary light direction or distance changed");
+	SELFTEST_CHECK(origin.distance_to(source) <= 0.2f + EPS && origin.similar(Fvector().set(3.12f, 4.16f, 5.f)), "the ordinary light origin offset changed");
 	return true;
 }
 
@@ -988,6 +1027,14 @@ SELFTEST(resource_mask_matrix, false)
 	Terrain.Size = 8.f;
 	Terrain.Cell = 2.f;
 
+	Flags32 NoResources;
+	NoResources.zero();
+	Sandbox::EmbeddedLevelRegistration InvalidRegistration;
+	SELFTEST_CHECK(!Sandbox::BuildLevel(Terrain, "..", NoResources, InvalidRegistration), "parent-directory preset must be rejected");
+	SELFTEST_CHECK(!Sandbox::BuildLevel(Terrain, "../escape", NoResources, InvalidRegistration), "relative path traversal must be rejected");
+	SELFTEST_CHECK(!Sandbox::BuildLevel(Terrain, "/absolute", NoResources, InvalidRegistration), "absolute preset paths must be rejected");
+	SELFTEST_CHECK(!InvalidRegistration.IsInstalled(), "an invalid preset must not register a level");
+
 	xr_vector<Flags32> Matrix;
 	{
 		Flags32 None;
@@ -1029,22 +1076,42 @@ SELFTEST(resource_mask_matrix, false)
 
 		string64 Folder;
 		xr_sprintf(Folder, "zz_selftest_matrix_%02u", I);
+		Sandbox::EmbeddedLevelRegistration Registration;
+		const xr_string LevelDirectory = Sandbox::LevelDirectory(Folder);
 		string_path LevelDir;
-		FS.update_path(LevelDir, _game_levels_, Folder);
+		xr_strcpy(LevelDir, LevelDirectory.c_str());
 
 		const xr_string MaskText = LevelResourceMaskToString(Effective);
 		Msg("* [selftest] matrix step %u [%s]", I, MaskText.c_str());
 		xrLogger::FlushLog();
-		SELFTEST_CHECK(Sandbox::BuildLevel(Terrain, Folder, Effective), "build failed for mask [%s]", MaskText.c_str());
+		SELFTEST_CHECK(Sandbox::BuildLevel(Terrain, Folder, Effective, Registration), "build failed for mask [%s]", MaskText.c_str());
 		xrLogger::FlushLog();
 
-		bool Ok = SelfTestDetail::CheckFileExists(LevelDir, "level.ltx", true);
+		SELFTEST_CHECK(LevelDirectory.starts_with(FS.get_path(_app_data_root_)->m_Path), "generated level escaped the isolated appdata profile");
+		bool Ok = Registration.IsInstalled();
+		Ok &= SelfTestDetail::CheckFileExists(LevelDir, "level.ltx", true);
 		Ok &= SelfTestDetail::CheckFileExists(LevelDir, "level.cform", Effective.test(u32(ELevelResource::Collision)));
 		Ok &= SelfTestDetail::CheckFileExists(LevelDir, "level.ai", Effective.test(u32(ELevelResource::AiMap)));
 		Ok &= SelfTestDetail::CheckFileExists(LevelDir, "level.game", Effective.test(u32(ELevelResource::PatrolPaths)));
+		Ok &= SelfTestDetail::CheckFileExists(LevelDir, "level.som", Effective.test(u32(ELevelResource::SoundEnv)));
+		{
+			const xr_string relative = xr_string(Folder) + "\\level.ltx";
+			string_path logicalPath;
+			FS.update_path(logicalPath, _game_levels_, relative.c_str());
+			IReader* reader = FS.r_open(logicalPath);
+			Ok &= reader != nullptr && reader->length() != 0;
+			if (reader != nullptr)
+				FS.r_close(reader);
+		}
 
 		Sandbox::RemoveLevel(Folder);
 		Ok &= !std::filesystem::exists(LevelDir);
+		{
+			const xr_string relative = xr_string(Folder) + "\\level.ltx";
+			string_path logicalPath;
+			FS.update_path(logicalPath, _game_levels_, relative.c_str());
+			Ok &= FS.exist(logicalPath) == nullptr;
+		}
 
 		SELFTEST_CHECK(Ok, "file set mismatch for mask [%s]", MaskText.c_str());
 	}
@@ -1148,11 +1215,29 @@ SELFTEST(offset_allocator, false)
 
 SELFTEST(viewer_history_stream, false)
 {
+	const auto createFixture = [](const char* filePath)
+	{
+		for (u32 attempt = 0; attempt < 20; ++attempt)
+		{
+			std::error_code error;
+			const bool regularFile = std::filesystem::is_regular_file(filePath, error);
+			if (regularFile)
+				std::filesystem::permissions(filePath, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+			if (error && error != std::errc::no_such_file_or_directory)
+				return false;
+			CFileWriter fixture(filePath, EFileWriterMode::Truncate);
+			if (fixture.valid())
+			{
+				fixture.flush();
+				return true;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		}
+		return false;
+	};
 	string_path path;
 	FS.update_path(path, _app_data_root_, "_selftest\\viewer_history\\history.bin");
-	IWriter* fixture = FS.w_open(path);
-	SELFTEST_CHECK(fixture != nullptr && fixture->valid(), "history fixture must be writable");
-	FS.w_close(fixture);
+	SELFTEST_CHECK(createFixture(path), "history fixture must be writable");
 	ImUtils::Viewer::CViewerEditorHistory history;
 	SELFTEST_CHECK(history.Open(path), "history file must open");
 	for (u32 index = 0; index < 25; ++index)
@@ -1163,7 +1248,7 @@ SELFTEST(viewer_history_stream, false)
 		xr_sprintf(label, "state %02u", index);
 		SELFTEST_CHECK(history.Append(label, state), "history append %u failed", index);
 	}
-	SELFTEST_CHECK(history.EntryCount() == 10, "history must retain only ten in-memory records");
+	SELFTEST_CHECK(history.EntryCount() == 25, "history must retain metadata for all states while payloads stay on disk");
 	SELFTEST_CHECK(history.CurrentId() == 25 && !history.CanRedo(), "append cursor must be after the newest record");
 	u32 undone = 0;
 	while (history.CanUndo())
@@ -1190,10 +1275,18 @@ SELFTEST(viewer_history_stream, false)
 		++redone;
 	}
 	SELFTEST_CHECK(redone == 24, "25 states must allow 24 redo transitions");
-	SELFTEST_CHECK(history.Open(path) && history.CurrentId() == 25 && history.EntryCount() == 10, "history must reopen with the same bounded window and cursor");
+	SELFTEST_CHECK(history.Open(path) && history.CurrentId() == 25 && history.EntryCount() == 25, "history must reopen with the full index and cursor");
 	CMemoryWriter state;
 	SELFTEST_CHECK(history.Undo(state) && history.SetCursor(24), "reopened history must restore a previous state");
 	SELFTEST_CHECK(history.Redo(state) && history.SetCursor(25), "reopened history must restore the newest state");
+	SELFTEST_CHECK(history.Restore(12, state) && history.SetCursor(13), "an arbitrary history entry must be selectable");
+	{
+		IReader selected(state.pointer(), state.size());
+		SELFTEST_CHECK(selected.r_u32() == 12 * 17 + 3, "selected history entry contains the wrong state");
+	}
+	SELFTEST_CHECK(history.Append("branch", state), "a new edit after undo must replace the redo branch");
+	SELFTEST_CHECK(history.CurrentId() == 14 && history.EntryCount() == 14 && !history.CanRedo(), "redo branch was not truncated correctly");
+	SELFTEST_CHECK(history.Open(path) && history.CurrentId() == 14 && history.EntryCount() == 14, "truncated history must reopen correctly");
 
 	string_path malformed;
 	FS.update_path(malformed, _app_data_root_, "_selftest\\viewer_history\\malformed.bin");
@@ -1207,13 +1300,64 @@ SELFTEST(viewer_history_stream, false)
 	SELFTEST_CHECK(recovered.Open(malformed), "malformed history must be handled without asserting");
 	SELFTEST_CHECK(recovered.Append("recovered", state), "the next valid record must replace a malformed stream");
 	SELFTEST_CHECK(recovered.CurrentId() == 1 && !recovered.CanUndo(), "a single recorded state must not undo itself");
-	SELFTEST_CHECK(!recovered.SetCursor(0), "the cursor cannot move before the first recorded state");
+	SELFTEST_CHECK(recovered.SetCursor(0) && !recovered.CanUndo() && recovered.CanRedo(), "the initial cursor must allow redo to the first recorded state");
 	SELFTEST_CHECK(recovered.Open(malformed) && recovered.Restore(0, state), "recovered history must reopen correctly");
 	std::error_code error;
 	std::filesystem::remove(malformed, error);
 	SELFTEST_CHECK(!error, "cannot remove the history fixture for the missing-file check");
 	SELFTEST_CHECK(!recovered.Restore(0, state), "a missing history file must fail restoration without asserting");
 	SELFTEST_CHECK(recovered.Open(malformed) && recovered.CurrentId() == 0 && !recovered.CanUndo() && !recovered.CanRedo(), "a missing history file must reopen as an empty history");
+	SELFTEST_CHECK(history.Entry(12) != nullptr, "a valid entry is required for the EOF restoration check");
+	error.clear();
+	std::filesystem::resize_file(path, history.Entry(12)->Offset, error);
+	SELFTEST_CHECK(!error, "cannot truncate history at an entry boundary");
+	SELFTEST_CHECK(!history.Restore(12, state), "an entry exactly at EOF must fail restoration without asserting");
+	string_path malformedScene;
+	FS.update_path(malformedScene, _app_data_root_, "_selftest\\viewer_history\\malformed.scene");
+	{
+		IWriter* writer = FS.w_open(malformedScene);
+		SELFTEST_CHECK(writer != nullptr, "cannot create the truncated scene fixture");
+		writer->w_u32(0x43535658);
+		writer->w_u32(1);
+		writer->w_u32(48);
+		for (u32 index = 0; index < 48; ++index)
+			writer->w_u8(1);
+		FS.w_close(writer);
+	}
+	ImUtils::Viewer::SViewerPreset preset;
+	SELFTEST_CHECK(!ImUtils::Viewer::CViewerSceneStorage::ReadPreset(malformedScene, preset, u32(-1)), "a scene with an unterminated preset string must fail without asserting");
+	string_path persistent;
+	FS.update_path(persistent, _app_data_root_, "_selftest\\viewer_history\\persistent.history");
+	SELFTEST_CHECK(history.SetCursor(12) && history.SaveAs(persistent), "a valid history must be saved persistently before repeated temporary use");
+	for (u32 pass = 0; pass < 2; ++pass)
+	{
+		SELFTEST_CHECK(history.Open(persistent, false) && !history.IsTemporary(), "persistent history must retain its ownership");
+		SELFTEST_CHECK(createFixture(path), "a repeated history fixture must be writable");
+		SELFTEST_CHECK(history.Open(path), "the repeated temporary history must open");
+		for (u32 index = 0; index < 25; ++index)
+		{
+			CMemoryWriter repeated;
+			repeated.w_u32(index);
+			SELFTEST_CHECK(history.Append("repeated", repeated), "repeated history append %u/%u failed", pass, index);
+		}
+		history.Discard();
+	}
+	SELFTEST_CHECK(history.Open(persistent, false) && !history.IsTemporary(), "temporary cleanup must not change the saved scene history");
+	string_path readOnly;
+	FS.update_path(readOnly, _app_data_root_, "_selftest\\viewer_history\\readonly.bin");
+	SELFTEST_CHECK(createFixture(readOnly), "read-only history fixture must be created");
+	error.clear();
+	std::filesystem::permissions(readOnly, std::filesystem::perms::owner_read, std::filesystem::perm_options::replace, error);
+	SELFTEST_CHECK(!error, "cannot make the history fixture read-only");
+	ImUtils::Viewer::CViewerEditorHistory blocked;
+	SELFTEST_CHECK(blocked.Open(readOnly), "a read-only history must still open for reading");
+	CMemoryWriter payload;
+	payload.w_u32(42);
+	SELFTEST_CHECK(!blocked.Append("blocked", payload) && blocked.EntryCount() == 0, "an unwritable history must fail without losing its cursor or fabricating a record");
+	error.clear();
+	std::filesystem::permissions(readOnly, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+	SELFTEST_CHECK(!error, "cannot restore the history fixture permissions");
+	blocked.Discard();
 	return true;
 }
 

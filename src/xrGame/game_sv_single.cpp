@@ -397,9 +397,13 @@ void game_sv_Single::restart_simulator			(const char* saved_game_name)
 	PROF_EVENT("restart_simulator");
 	shared_str				&options = *alife().server_command_line();
 
-	m_alife_simulator->destroy();
-	xr_delete				(m_alife_simulator);
-	server().clear_ids		();
+	{
+		xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+		m_alife_simulator->destroy();
+		xr_delete			(m_alife_simulator);
+		Level().ResetWorldTeardown();
+		server().clear_ids	();
+	}
 
 	xr_strcpy					(g_pGamePersistent->m_game_params.m_game_or_spawn,saved_game_name);
 	xr_strcpy					(g_pGamePersistent->m_game_params.m_new_or_load,"load");

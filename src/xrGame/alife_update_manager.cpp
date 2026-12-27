@@ -360,7 +360,9 @@ void CALifeUpdateManager::load			(const char* game_name, bool no_assert, bool ne
 		new_game						(game_name);
 	}
 
-	if(g_pGameLevel)
+	if (CLevel* owner = server().GetOwnerLevel(); owner != nullptr)
+		owner->OnAlifeSimulatorLoaded();
+	else if (g_pGameLevel != nullptr)
 		Level().OnAlifeSimulatorLoaded();
 
 #ifdef DEBUG

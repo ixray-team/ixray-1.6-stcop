@@ -9,8 +9,11 @@ namespace Sandbox
 	{
 		class CCC_SandboxBuild : public IConsole_Command
 		{
-		public:
-			CCC_SandboxBuild(const char* name) : IConsole_Command(name) {}
+		private:
+				EmbeddedLevelRegistration Registration;
+
+			public:
+				CCC_SandboxBuild(const char* name) : IConsole_Command(name) {}
 
 			void Execute(const char* args) override
 			{
@@ -65,15 +68,16 @@ namespace Sandbox
 				SLevelDesc desc;
 				desc.Resources = mask;
 				const Flags32 effective = desc.Validate();
-				if (!BuildLevel(terrain, folder, effective))
+				if (!BuildLevel(terrain, folder, effective, Registration))
 				{
 					Msg("! sandbox_build: build failed");
 					return;
 				}
 
 				Msg("* sandbox_build: wrote level '%s' with resources [%s]:", folder, LevelResourceMaskToString(effective).c_str());
+				const xr_string levelDirectory = LevelDirectory(folder);
 				string_path levelDir;
-				FS.update_path(levelDir, _game_levels_, folder);
+				xr_strcpy(levelDir, levelDirectory.c_str());
 				std::error_code error;
 				for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(levelDir, error))
 					Msg("*   %s", entry.path().filename().string().c_str());

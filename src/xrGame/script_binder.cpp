@@ -199,7 +199,7 @@ void CScriptBinder::set_object(CScriptBinderObject* object)
 void CScriptBinder::shedule_Update(u32 time_delta)
 {
 	PROF_EVENT("CScriptBinder::shedule_Update");
-	if (m_object)
+	if (m_object && (g_pGameLevel == nullptr || !Level().IsWorldTeardown()))
 	{
 		try {
 			m_object->shedule_Update(time_delta);

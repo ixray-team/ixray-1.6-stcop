@@ -1,22 +1,22 @@
 #pragma once
 
 #include "SandboxTerrain.h"
+#include "EmbeddedLevelResources.h"
 #include "../xrEngine/LevelResources.h"
 
 // Procedural sandbox level builder.
-// Writes a real level folder on disk so the stock loaders read it
-// (1:1 parity — no special read paths).
+// Writes a level bundle in the isolated appdata profile and registers its bytes
+// under the stock level paths without modifying installed game data.
 namespace Sandbox
 {
-	// Writes the bundle under <levels dir>/<folderName>/ using FS path resolution
-	// (_game_levels_ alias). Which files are written is driven by the resource
-	// mask (ELevelResource bits):
+	// Writes the bundle under $appdata$/levels/<folderName>/ and registers its bytes
+	// under the stock level paths while registration is alive.
 	//   always:      level.ltx
-	//   Collision:   level.cform   (via XRay::CForm::CFormatVanilla + XRay::CForm::Write)
-	//   AiMap:       level.ai      (hdrNODES version=XRAI_LARGE_VERSION + raw CVertex array)
-	//   PatrolPaths: level.game    (chunk format read by CPatrolPathStorage::load_raw)
-	// Returns false with a Msg() on failure.
-	bool	BuildLevel(const STerrainParams& terrain, const char* folderName, const Flags32& resourceMask);
+	//   Collision:   level.cform
+	//   AiMap:       level.ai
+	//   PatrolPaths: level.game
+	bool	BuildLevel(const STerrainParams& terrain, const char* folderName, const Flags32& resourceMask, EmbeddedLevelRegistration& registration);
+	xr_string LevelDirectory(const char* folderName);
 	// Best-effort delete of the generated folder.
 	void	RemoveLevel(const char* folderName);
 	void	RegisterConsoleCommands();

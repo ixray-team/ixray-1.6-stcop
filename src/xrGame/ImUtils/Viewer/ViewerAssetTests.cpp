@@ -1,0 +1,525 @@
+#include "StdAfx.h"
+#if defined(IXRAY_UNIT_TEST)
+#include "ViewerSession.h"
+#include "ViewerEditors.h"
+#include "ViewerSceneStorage.h"
+#include "../../Level.h"
+#include "../../LevelInspector.h"
+
+#include <filesystem>
+
+namespace ImUtils::Viewer
+{
+namespace ViewerAssetTestsDetail
+{
+bool FileAtLeast(const char* path, u64 bytes)
+{
+	std::error_code error;
+	return std::filesystem::is_regular_file(path, error) && std::filesystem::file_size(path, error) >= bytes && !error;
+}
+
+bool ProjectPreviewBounds(const CGameObject& preview, const Fmatrix& full, u32 width, u32 height, Frect& bounds)
+{
+	if (preview.Visual() == nullptr || width == 0 || height == 0)
+	{
+		return false;
+	}
+	bounds.set(flt_max, flt_max, -flt_max, -flt_max);
+	const Fbox& box = preview.Visual()->getVisData().box;
+	for (u32 corner = 0; corner < 8; ++corner)
+	{
+		Fvector point = Fvector().set((corner & 1) != 0 ? box.max.x : box.min.x, (corner & 2) != 0 ? box.max.y : box.min.y, (corner & 4) != 0 ? box.max.z : box.min.z);
+		preview.XFORM().transform_tiny(point);
+		Fvector4 clip;
+		full.transform(clip, Fvector4().set(point.x, point.y, point.z, 1.f));
+		if (!_valid(clip) || clip.w <= EPS_S)
+		{
+			return false;
+		}
+		const float x = (clip.x / clip.w * 0.5f + 0.5f) * width;
+		const float y = (0.5f - clip.y / clip.w * 0.5f) * height;
+		bounds.x1 = std::min(bounds.x1, x);
+		bounds.y1 = std::min(bounds.y1, y);
+		bounds.x2 = std::max(bounds.x2, x);
+		bounds.y2 = std::max(bounds.y2, y);
+	}
+	return bounds.x2 > bounds.x1 && bounds.y2 > bounds.y1;
+}
+
+bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& changed, string128& bounds, const Frect& region)
+{
+	changed = 0;
+	bounds[0] = 0;
+	string_path fullPath;
+	FS.update_path(fullPath, "$logs$", path);
+	IReader* reader = FS.r_open(fullPath);
+	if (reader == nullptr || reader->length() < 54)
+	{
+		if (reader != nullptr)
+		{
+			FS.r_close(reader);
+		}
+		return false;
+	}
+	reader->seek(18);
+	const u32 width = reader->r_u32();
+	const u32 height = reader->r_u32();
+	if (width == 0 || height == 0 || reader->length() < 54 + width * height * 3)
+	{
+		FS.r_close(reader);
+		return false;
+	}
+	reader->seek(54);
+	const u8* expected = static_cast<const u8*>(reader->pointer());
+	xr_vector<u8> pixels;
+	pixels.resize(size_t(width) * height * 4);
+	u32 actualWidth = 0, actualHeight = 0, pitch = 0;
+	if (!GRHI->DevicePtr->ReadRenderTargetPixels(target, pixels.data(), u32(pixels.size()), actualWidth, actualHeight, pitch) || actualWidth != width || actualHeight != height)
+	{
+		FS.r_close(reader);
+		return false;
+	}
+	const u8* topLeft = expected + (height - 1) * width * 3;
+	Msg("* [asset-checks] pixel format=%u before=[%u %u %u %u] after=[%u %u %u %u]", u32(target->GetSurface()->GetFormat()), topLeft[0], topLeft[1], topLeft[2], topLeft[3], pixels[0], pixels[1], pixels[2], pixels[3]);
+	const u32 firstX = u32(clampr(iFloor(region.x1), 0, int(width - 1)));
+	const u32 firstY = u32(clampr(iFloor(region.y1), 0, int(height - 1)));
+	const u32 lastX = u32(clampr(iFloor(region.x2) + 1, 0, int(width)));
+	const u32 lastY = u32(clampr(iFloor(region.y2) + 1, 0, int(height)));
+	if (firstX >= lastX || firstY >= lastY)
+	{
+		FS.r_close(reader);
+		return false;
+	}
+	u32 minX = width, minY = height, maxX = 0, maxY = 0;
+	for (u32 y = firstY; y < lastY; ++y)
+	{
+		for (u32 x = firstX; x < lastX; ++x)
+		{
+			const u8* before = expected + ((height - 1 - y) * width + x) * 3;
+			const u8* after = pixels.data() + y * pitch + x * 4;
+			u32 difference = 0;
+			for (u32 channel = 0; channel < 3; ++channel)
+			{
+				difference += before[channel] > after[2 - channel] ? before[channel] - after[2 - channel] : after[2 - channel] - before[channel];
+			}
+			if (difference <= 24)
+			{
+				continue;
+			}
+			++changed;
+			minX = std::min(minX, x);
+			minY = std::min(minY, y);
+			maxX = std::max(maxX, x);
+			maxY = std::max(maxY, y);
+		}
+	}
+	if (changed != 0)
+	{
+		xr_sprintf(bounds, "%u,%u..%u,%u", minX, minY, maxX, maxY);
+	}
+	FS.r_close(reader);
+	return true;
+}
+} // namespace ViewerAssetTestsDetail
+
+void CViewerSession::TickAssetTest()
+{
+	CLevelSlotGuard slotGuard(this, GetLevel(), ViewerState.Primary);
+	SViewerAssetTestState& test = Lifecycle.AssetTest;
+	auto advance = [this](EViewerAssetTestStage stage)
+	{
+		Lifecycle.AssetTest.Stage = stage;
+		Lifecycle.AssetTest.Wait = 0;
+		Lifecycle.CheckWait = 0;
+	};
+	auto cleanupFiles = [this]
+	{
+		if (Lifecycle.AssetTest.ScenePath[0] == 0)
+		{
+			return;
+		}
+		std::error_code error;
+		std::filesystem::path scene(Lifecycle.AssetTest.ScenePath);
+		std::filesystem::remove(scene, error);
+		scene.replace_extension(".history");
+		std::filesystem::remove(scene, error);
+		scene.replace_extension(".bmp");
+		std::filesystem::remove(scene, error);
+	};
+	auto fail = [this, &cleanupFiles](const char* reason)
+	{
+		cleanupFiles();
+		Lifecycle.AssetTest.Stage = EViewerAssetTestStage::Inactive;
+		FinishLifecycleTest(false, reason);
+	};
+	if (++test.Wait > 1800)
+	{
+		fail("asset preview/scene test timed out");
+		return;
+	}
+	Lifecycle.CheckWait = 0;
+	CViewerEditor* editor = dynamic_cast<CViewerEditor*>(Mode());
+	if (editor == nullptr)
+	{
+		fail("asset editor is unavailable");
+		return;
+	}
+	CViewerOgfEditor* ogf = dynamic_cast<CViewerOgfEditor*>(Mode());
+	CViewerMaterialEditor* material = dynamic_cast<CViewerMaterialEditor*>(Mode());
+	CViewerParticleEditor* particle = dynamic_cast<CViewerParticleEditor*>(Mode());
+	const EViewerEditorKind kind = ActivePreset().EditorKind;
+
+	switch (test.Stage)
+	{
+		case EViewerAssetTestStage::CheckPreview:
+		{
+			if (!IsActive())
+			{
+				return;
+			}
+			if (kind == EViewerEditorKind::OgfPreview || kind == EViewerEditorKind::MaterialEditor)
+			{
+				if (ogf == nullptr || ogf->ModelCountForTest() < 2 || ogf->PreviewObject(*this) == nullptr || !ogf->PrivateVisualReadyForTest() || !ogf->LightingReadyForTest() || !ogf->SkeletonReadyForTest() ||
+					SessionPhysicsWorld != nullptr || ResourceState(ELevelResource::PhysicsWorld) != EResourceState::NotLoaded || ResourceState(ELevelResource::RenderScene) != EResourceState::Ready)
+				{
+					fail("OGF catalog, default terrain, skeleton/light state or disabled physics is invalid");
+					return;
+				}
+				if (material != nullptr && (material->ShaderCountForTest() == 0 || material->TextureCountForTest() == 0))
+				{
+					fail("registered shader/texture catalogs are empty");
+					return;
+				}
+				Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, "zoom", -1.f);
+			}
+			else if (particle == nullptr || particle->CatalogCountForTest() == 0 || !particle->PlayingForTest())
+			{
+				fail("installed particle catalog or live preview is unavailable");
+				return;
+			}
+			ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_OBJECTS, false);
+			ViewerState.InspectorSkeletonFlags.set(LevelInspector::ESI_BONES | LevelInspector::ESI_BONES_LINKS | LevelInspector::ESI_BONES_VERTS | LevelInspector::ESI_PH_BBOX | LevelInspector::ESI_ACTOR, true);
+			SetInspectorNow("selection", true);
+			advance(EViewerAssetTestStage::WaitPreview);
+			break;
+		}
+		case EViewerAssetTestStage::WaitPreview:
+		{
+			if (!IsActive())
+			{
+				return;
+			}
+			if (ogf != nullptr && ogf->RenderCallsForTest() == 0)
+			{
+				if (test.Wait < 120)
+				{
+					return;
+				}
+				fail("the OGF visual never reached renderable_Render");
+				return;
+			}
+			if (ogf != nullptr && (SessionInspector == nullptr || SessionInspector->TestSkeletonBonesSubmitted == 0 || SessionInspector->TestSkeletonLinksSubmitted == 0 ||
+								   SessionInspector->TestSkeletonVerticesSubmitted == 0 || SessionInspector->TestPhysicsBoundsSubmitted == 0))
+			{
+				if (test.Wait < 120)
+				{
+					return;
+				}
+				fail("selected skeleton overlays did not submit geometry without the Objects flag");
+				return;
+			}
+			if (ogf != nullptr && (!ogf->CameraBoundsValidForTest(*this) || ogf->PreviewBottomForTest() + 0.001f < ogf->PreviewGroundForTest()))
+			{
+				if (test.Wait < 120)
+				{
+					return;
+				}
+				fail("OGF orbit distance or terrain placement escaped its bounds");
+				return;
+			}
+			if (ogf != nullptr && test.Wait == 1)
+			{
+				CGameObject* preview = ogf->PreviewObject(*this);
+				if (preview == nullptr || preview->Visual() == nullptr)
+				{
+					fail("the OGF visual was lost before the render proof");
+					return;
+				}
+				const vis_data& visual = preview->Visual()->getVisData();
+				Fvector center;
+				preview->XFORM().transform_tiny(center, visual.sphere.P);
+				Fvector forward, right, top, offset;
+				forward.setHP(ViewerState.CamYaw, ViewerState.CamPitch);
+				right.crossproduct(Fvector().set(0.f, 1.f, 0.f), forward).normalize();
+				top.crossproduct(forward, right).normalize();
+				offset.sub(center, ViewerState.CamPos);
+				Fmatrix view, projection, full;
+				view.build_camera_dir(ViewerState.CamPos, forward, top);
+				projection.build_projection(deg2rad(Device.fFOV), float(ViewerState.ViewportWidth) / std::max(1u, ViewerState.ViewportHeight), Device.fViewportNear, 1000.f);
+				full.mul(projection, view);
+				CFrustum frustum;
+				frustum.CreateFromMatrix(full, FRUSTUM_P_ALL);
+				const bool visible = frustum.testSphere_dirty(center, visual.sphere.R) != fcvNone;
+				Msg("* [asset-checks] OGF bounds min=[%.3f %.3f %.3f] max=[%.3f %.3f %.3f] radius=%.3f center=[%.3f %.3f %.3f] camera=[%.3f %.3f %.3f] forward=[%.3f %.3f %.3f] facing=%.3f visible=%d frustum=%d position=[%.3f %.3f %.3f]",
+					VPUSH(visual.box.min),
+					VPUSH(visual.box.max),
+					visual.sphere.R,
+					VPUSH(center),
+					VPUSH(ViewerState.CamPos),
+					VPUSH(forward),
+					offset.dotproduct(forward),
+					preview->getVisible(),
+					visible,
+					VPUSH(preview->Position()));
+				if (!visible)
+				{
+					fail("the actual OGF bounds lie outside the viewport camera frustum");
+					return;
+				}
+				if (!ViewerAssetTestsDetail::ProjectPreviewBounds(*preview, full, ViewerState.ViewportWidth, ViewerState.ViewportHeight, test.PreviewScreenBounds))
+				{
+					fail("the OGF bounds could not be projected into the viewport");
+					return;
+				}
+				const bool submitted = preview->getVisible() && preview->SpatialComponent->node_ptr != nullptr && preview->SpatialComponent->sector != nullptr;
+				Msg("* [asset-checks] OGF type=%u shader='%s' texture='%s' submitted=%d node=%p sector=%p roi=[%.1f %.1f %.1f %.1f]", preview->Visual()->getType(), preview->Visual()->getShaderName().c_str(), preview->Visual()->getTextureName().c_str(), submitted, preview->SpatialComponent->node_ptr, preview->SpatialComponent->sector, test.PreviewScreenBounds.x1, test.PreviewScreenBounds.y1, test.PreviewScreenBounds.x2, test.PreviewScreenBounds.y2);
+				if (!submitted)
+				{
+					fail("the OGF is not registered in a visible scene sector");
+					return;
+				}
+			}
+			SetInspectorNow("all_off", false);
+			if (!editor->VerifyMemoryRollbackForTest(*this))
+			{
+				fail("GPU allocation rollback destroyed the previous terrain or allocator state");
+				return;
+			}
+			Msg("* [asset-checks] catalogs, live preview, skeleton/Selection and camera bounds passed for %s", Mode()->Name());
+			if (ogf == nullptr)
+			{
+				advance(EViewerAssetTestStage::SaveScene);
+				break;
+			}
+			if (!CViewerRenderer::DumpRTVToBmp(Renderer.SceneTargetView(), "viewer_asset_preview.bmp"))
+			{
+				fail("could not capture the actual OGF scene preview");
+				return;
+			}
+			ogf->PreviewObject(*this)->setVisible(false);
+			ogf->PreviewObject(*this)->spatial_unregister();
+			advance(EViewerAssetTestStage::VerifyHidden);
+			break;
+		}
+		case EViewerAssetTestStage::VerifyHidden:
+		{
+			if (test.Wait < 3)
+			{
+				return;
+			}
+			CGameObject* preview = ogf->PreviewObject(*this);
+			if (preview == nullptr)
+			{
+				fail("the preview object disappeared before the pixel comparison");
+				return;
+			}
+			u32 changed = 0;
+			string128 bounds;
+			const bool captured = CViewerRenderer::DumpRTVToBmp(Renderer.SceneTargetView(), "viewer_asset_preview_hidden.bmp");
+			const bool compared = captured && ViewerAssetTestsDetail::CountChangedPixels(Renderer.SceneTargetView(), "viewer_asset_preview.bmp", changed, bounds, test.PreviewScreenBounds);
+			preview->setVisible(true);
+			preview->spatial_register();
+			if (!compared || changed < 8)
+			{
+				fail("the visible and hidden OGF frames have no distinct model pixels");
+				return;
+			}
+			Msg("* [asset-checks] OGF render proof: %u changed pixels, bounds %s", changed, bounds);
+			xr_strcpy(test.OriginalModel, ogf->PreviewPathForTest());
+			advance(EViewerAssetTestStage::LoadAlternate);
+			break;
+		}
+		case EViewerAssetTestStage::LoadAlternate:
+			if (!ogf->LoadAlternateModelForTest(*this))
+			{
+				fail("no alternate OGF could be selected from the VFS catalog");
+				return;
+			}
+			advance(EViewerAssetTestStage::WaitAlternate);
+			break;
+		case EViewerAssetTestStage::WaitAlternate:
+			if (0 == _stricmp(test.OriginalModel, ogf->PreviewPathForTest()))
+			{
+				return;
+			}
+			if (!Mode()->HandleRequest(*this, EViewerEditorCommand::Undo, nullptr, 0.f))
+			{
+				fail("Undo after adding an OGF failed");
+				return;
+			}
+			advance(EViewerAssetTestStage::UndoAlternate);
+			break;
+		case EViewerAssetTestStage::UndoAlternate:
+			if (0 != _stricmp(test.OriginalModel, ogf->PreviewPathForTest()))
+			{
+				fail("Undo did not restore the previous OGF");
+				return;
+			}
+			if (!Mode()->HandleRequest(*this, EViewerEditorCommand::Redo, nullptr, 0.f))
+			{
+				fail("Redo after adding an OGF failed");
+				return;
+			}
+			advance(EViewerAssetTestStage::RedoAlternate);
+			break;
+		case EViewerAssetTestStage::RedoAlternate:
+			if (0 == _stricmp(test.OriginalModel, ogf->PreviewPathForTest()) || !ogf->CameraBoundsValidForTest(*this) || ogf->PreviewBottomForTest() + 0.001f < ogf->PreviewGroundForTest())
+			{
+				fail("Redo did not restore the alternate OGF and its camera/terrain bounds");
+				return;
+			}
+			advance(EViewerAssetTestStage::SaveScene);
+			break;
+		case EViewerAssetTestStage::SaveScene:
+		{
+			const char* folder = CViewerSceneStorage::Folder(kind);
+			if (ogf != nullptr)
+			{
+				xr_strcpy(test.OriginalModel, ogf->PreviewPathForTest());
+			}
+			const xr_string relative = xr_string(folder) + "\\scenes\\_asset_test.scene";
+			FS.update_path(test.ScenePath, _app_data_root_, relative.c_str());
+			if (!Mode()->HandleRequest(*this, EViewerEditorCommand::SaveScene, "_asset_test", 0.f) ||
+				!CViewerSceneStorage::ReadPreset(test.ScenePath, Preset, u32(kind)) || !CViewerSceneStorage::HasScenes(kind) ||
+				!ViewerAssetTestsDetail::FileAtLeast(test.ScenePath, 32) || editor->History.IsTemporary())
+			{
+				fail("scene preset or persistent history could not be saved");
+				return;
+			}
+			std::filesystem::path history(test.ScenePath);
+			history.replace_extension(".history");
+			std::filesystem::path preview(test.ScenePath);
+			preview.replace_extension(".bmp");
+			if (!ViewerAssetTestsDetail::FileAtLeast(history.string().c_str(), 48) || !ViewerAssetTestsDetail::FileAtLeast(preview.string().c_str(), 54))
+			{
+				fail("scene history or its actual BMP preview is missing");
+				return;
+			}
+			SViewerRequest restart;
+			restart.Type = EViewerRequest::StartSession;
+			restart.Preset = Preset;
+			restart.Preset.SceneFile = test.ScenePath;
+			PushRequest(restart);
+			advance(EViewerAssetTestStage::WaitSceneRestore);
+			break;
+		}
+		case EViewerAssetTestStage::WaitSceneRestore:
+		{
+			if (!IsActive())
+			{
+				return;
+			}
+			if (ogf != nullptr && 0 != _stricmp(test.OriginalModel, ogf->PreviewPathForTest()))
+			{
+				fail("scene restore did not reinstate the saved OGF");
+				return;
+			}
+			if (particle != nullptr && !particle->PlayingForTest())
+			{
+				fail("scene restore did not restart the particle simulation");
+				return;
+			}
+			if (editor->History.IsTemporary() || !editor->History.CanUndo())
+			{
+				fail("scene history was not reopened from its persistent file");
+				return;
+			}
+			if (!Mode()->HandleRequest(*this, EViewerEditorCommand::TestHistory, nullptr, 0.f) || editor->History.IsTemporary())
+			{
+				fail("disk-backed undo/redo changed the persistent scene history ownership");
+				return;
+			}
+			OpenSavedScenes(CViewerSceneStorage::Folder(kind));
+			if (!SceneBrowser.PreviewReadyForTest())
+			{
+				if (test.Wait < 120)
+				{
+					return;
+				}
+				fail("saved BMP could not be loaded as an ImGui preview");
+				return;
+			}
+			UiProbeStart("Open selected scene", "Saved scenes");
+			advance(EViewerAssetTestStage::WaitSceneModal);
+			break;
+		}
+		case EViewerAssetTestStage::WaitSceneModal:
+			if (!Lifecycle.Ui.Activated || !IsActive() || PendingRequests() != 0)
+			{
+				return;
+			}
+			if (ogf != nullptr && 0 != _stricmp(test.OriginalModel, ogf->PreviewPathForTest()))
+			{
+				fail("modal scene selection did not restore the saved OGF");
+				return;
+			}
+			if (GetWindowState().ShowScenePicker || editor->History.IsTemporary())
+			{
+				fail("modal scene selection retained a modal or temporary history state");
+				return;
+			}
+			advance(EViewerAssetTestStage::Cleanup);
+			break;
+		case EViewerAssetTestStage::Cleanup:
+		{
+			cleanupFiles();
+			CViewerEditorHistory::DiscardTemporaryFiles();
+			const xr_string relative = xr_string(CViewerSceneStorage::Folder(kind)) + "\\history.bin";
+			string_path temporary;
+			FS.update_path(temporary, _app_data_root_, relative.c_str());
+			if (!editor->History.Open(temporary) || editor->History.EntryCount() != 0 || !editor->CommitHistoryForTest("asset test restored"))
+			{
+				fail("temporary history was not cleared and reopened cleanly");
+				return;
+			}
+			Msg("* [asset-checks] PASS scene, complete history, BMP preview and modal restore for %s", Mode()->Name());
+			SViewerRequest restart;
+			restart.Type = EViewerRequest::StartSession;
+			restart.Preset = ActivePreset();
+			restart.Preset.SceneFile.clear();
+			restart.Preset.Terrain.Kind = Sandbox::ETerrainKind::Analytic;
+			restart.Preset.Terrain.Analytic = Sandbox::EAnalyticPreset::Slope;
+			PushRequest(restart);
+			advance(EViewerAssetTestStage::VerifyTerrain);
+			break;
+		}
+		case EViewerAssetTestStage::VerifyTerrain:
+		{
+			if (!IsActive())
+			{
+				return;
+			}
+			const bool terrainReady = ActivePreset().Terrain.Kind == Sandbox::ETerrainKind::Analytic && ActivePreset().Terrain.Analytic == Sandbox::EAnalyticPreset::Slope &&
+									  ResourceState(ELevelResource::RenderScene) == EResourceState::Ready;
+			if (!terrainReady || (particle != nullptr && !particle->PlayingForTest()) ||
+				(ogf != nullptr && (ogf->PreviewObject(*this) == nullptr || !ogf->CameraBoundsValidForTest(*this) || ogf->PreviewBottomForTest() + 0.001f < ogf->PreviewGroundForTest())))
+			{
+				if (test.Wait < 120)
+				{
+					return;
+				}
+				fail("the selected analytic terrain was not preserved or the preview is outside its bounds");
+				return;
+			}
+			Msg("* [asset-checks] PASS scene, complete history, modal restore and applied analytic terrain for %s", Mode()->Name());
+			Lifecycle.AssetTest.Stage = EViewerAssetTestStage::Inactive;
+			Lifecycle.CheckIndex = 6;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		default:
+			break;
+	}
+}
+} // namespace ImUtils::Viewer
+#endif

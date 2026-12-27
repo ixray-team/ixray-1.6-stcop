@@ -18,10 +18,7 @@
 #include "ai_space.h"
 #include "level_graph.h"
 #include "../xrScripts/script_engine.h"
-
-#ifdef DEBUG
-#	include "Level.h"
-#endif // DEBUG
+#include "Level.h"
 
 using namespace ALife;
 
@@ -221,16 +218,24 @@ void CALifeSwitchManager::try_switch_online	(CSE_ALifeDynamicObject	*I)
 	}
 	PROF_EVENT("ALife/try_switch_online");
 
-	VERIFY2						(
-		(
-			ai().game_graph().vertex(I->m_tGraphID)->level_id()
-			!=
-			ai().level_graph().level_id()
-		) ||
-		!Level().Objects.net_Find(I->ID) ||
-		Level().Objects.dump_all_objects(),
-		make_string<const char*>("frame [%d] time [%d] object [%s] with id [%d] is offline, but is on the level",Device.dwFrame,Device.dwTimeGlobal,I->name_replace(),I->ID)
-	);
+	CObject* client = g_pGameLevel != nullptr ? g_pGameLevel->Objects.net_Find(I->ID) : nullptr;
+	if (client != nullptr && !client->getDestroy() && I->can_switch_online() &&
+		(!I->can_switch_offline() || I->o_Position.distance_to(ai().alife().switch_centre()) <= ai().alife().online_distance()))
+	{
+#ifdef DEBUG
+		Msg("! ALife: existing client object '%s' (%u) was offline; registering it without another spawn", I->s_name, I->ID);
+#endif
+		if (!I->m_bOnline)
+		{
+			I->m_bOnline = true;
+			if (ai().get_alife()->graph().level().object(I->ID, true) == nullptr)
+				ai().get_alife()->graph().add(I, I->m_tGraphID, false);
+#if defined(IXRAY_UNIT_TEST)
+			SwitchStats.Online.fetch_add(1, std::memory_order_relaxed);
+#endif
+		}
+		return;
+	}
 
 	I->try_switch_online		();
 

@@ -60,16 +60,23 @@ namespace ImUtils::Viewer
 		return object != nullptr ? object->cast_game_object() : nullptr;
 	}
 
+	void CViewerOgfEditor::OnEnter(CViewerSession& session)
+	{
+		ModelBrowser.Refresh(nullptr);
+		CViewerEditor::OnEnter(session);
+	}
+
 	void CViewerOgfEditor::Configure(SViewerPreset& preset)
 	{
 		CViewerEditor::Configure(preset);
-		preset.Terrain.Kind = Sandbox::ETerrainKind::Flat;
 		preset.Resources.zero();
-		preset.Resources.set(u32(ELevelResource::LevelConfig) | u32(ELevelResource::Collision) | u32(ELevelResource::PhysicsWorld) | u32(ELevelResource::SoundEnv), true);
+		preset.Resources.set(u32(ELevelResource::LevelConfig) | u32(ELevelResource::RenderScene) | u32(ELevelResource::Collision) | u32(ELevelResource::SoundEnv), true);
 	}
 
 	void CViewerOgfEditor::OnSessionReady(CViewerSession& session)
 	{
+		ModelBrowser.Refresh(session.SceneRenderer());
+		OrbitInitialized = false;
 		CenterCamera(session, Fvector().set(0.f, 1.f, 0.f), 2.5f);
 		const bool restored = RestoreLatest(session);
 		if (!restored || Preview == nullptr)
@@ -89,6 +96,9 @@ namespace ImUtils::Viewer
 
 	void CViewerOgfEditor::ReleasePreview(CViewerSession& session)
 	{
+#if defined(IXRAY_UNIT_TEST)
+		PrivateVisualValidated = false;
+#endif
 		CLevel* level = session.GetLevel();
 		if (Preview != nullptr && level != nullptr && level->Objects.net_Find(PreviewId) == Preview)
 		{
@@ -107,7 +117,7 @@ namespace ImUtils::Viewer
 		PreviewId = ALife::INVALID_OBJECT_ID;
 	}
 
-	bool CViewerOgfEditor::ReplacePreview(CViewerSession& session, const char* path, bool duplicateVisual)
+	bool CViewerOgfEditor::ReplacePreview(CViewerSession& session, const char* path)
 	{
 		if (!session.IsActive() || session.SceneRenderer() == nullptr || path == nullptr || path[0] == 0)
 			return false;
@@ -177,33 +187,96 @@ namespace ImUtils::Viewer
 			return false;
 		}
 		PreviewId = description->ID;
-		if (duplicateVisual)
+		IRenderVisual* original = Preview->Visual();
+		IRenderVisual* duplicate = original != nullptr ? session.SceneRenderer()->model_Duplicate(original) : nullptr;
+		if (duplicate == nullptr)
 		{
-			IRenderVisual* original = Preview->Visual();
-			IRenderVisual* duplicate = original != nullptr ? session.SceneRenderer()->model_Duplicate(original) : nullptr;
-			if (duplicate == nullptr)
-			{
-				Msg("! %s: cannot duplicate the model's visual", Name());
-				ReleasePreview(session);
-				F_entity_Destroy(entity);
-				return false;
-			}
-			session.SceneRenderer()->model_Delete(original);
-			Preview->renderable.visual = duplicate;
-			Preview->OnChangeVisual();
+			Msg("! %s: cannot duplicate the model's visual", Name());
+			ReleasePreview(session);
+			F_entity_Destroy(entity);
+			return false;
+		}
+#if defined(IXRAY_UNIT_TEST)
+		const bool distinctVisual = original != duplicate;
+#endif
+		session.SceneRenderer()->model_Delete(original);
+		Preview->renderable.visual = duplicate;
+		Preview->OnChangeVisual();
+		if (IKinematics* skeleton = duplicate->dcast_PKinematics())
+		{
+			skeleton->LL_RestoreShader();
+		}
+		else
+		{
+			duplicate->restore_shader();
 		}
 		F_entity_Destroy(entity);
 		xr_strcpy(PreviewPath, modelPath);
+		OrbitInitialized = false;
+		Preview->renderable_ROS();
+		UpdateOrbitCamera(session);
 		Preview->spatial_move();
-		Msg("* %s: loaded '%s' (id %u)%s", Name(), PreviewPath, PreviewId, duplicateVisual ? ", private visual" : "");
+#if defined(IXRAY_UNIT_TEST)
+		PrivateVisualValidated = distinctVisual && Preview->Visual() == duplicate;
+#endif
+		Msg("* %s: loaded '%s' (id %u), private visual", Name(), PreviewPath, PreviewId);
 		return true;
 	}
 
 	bool CViewerOgfEditor::LoadPreview(CViewerSession& session, const char* path)
 	{
-		if (!ReplacePreview(session, path, dynamic_cast<CViewerMaterialEditor*>(this) != nullptr))
+		if (!ReplacePreview(session, path))
 			return false;
 		return CommitHistory("load model");
+	}
+
+	void CViewerOgfEditor::UpdateOrbitCamera(CViewerSession& session)
+	{
+		CGameObject* object = PreviewObject(session);
+		if (object == nullptr || object->Visual() == nullptr)
+			return;
+		const vis_data& visual = object->Visual()->getVisData();
+		Fvector localCenter, halfSize;
+		visual.box.get_CD(localCenter, halfSize);
+		OrbitRadius = std::max(0.05f, std::max(visual.sphere.R, halfSize.magnitude()));
+		OrbitMinimumDistance = OrbitRadius + std::max(0.1f, Device.fViewportNear * 4.f);
+		if (!OrbitInitialized)
+		{
+			PreviewGroundHeight = Sandbox::SampleHeight(session.ActivePreset().Terrain, 0.f, 0.f);
+			collide::rq_result hit;
+			if (session.GetLevel()->GetResourceState(ELevelResource::Collision) == EResourceState::Ready &&
+				session.GetLevel()->ObjectSpace.RayPick(Fvector().set(0.f, PreviewGroundHeight + 1000.f, 0.f), Fvector().set(0.f, -1.f, 0.f), 2000.f, collide::rqtStatic, hit, nullptr))
+				PreviewGroundHeight += 1000.f - hit.range;
+			PreviewPosition.set(0.f, PreviewGroundHeight - visual.box.min.y + 0.02f, 0.f);
+			OrbitFocusTarget.add(PreviewPosition, localCenter);
+			const float fitDistance = OrbitRadius / std::max(0.1f, std::tan(deg2rad(Device.fFOV) * 0.5f)) * 1.2f + OrbitRadius;
+			OrbitFocus = OrbitFocusTarget;
+			OrbitTargetDistance = OrbitDistance = std::max(OrbitMinimumDistance, fitDistance);
+			Fvector direction;
+			direction.setHP(0.f, -0.25f);
+			OrbitCameraPosition.mad(OrbitFocus, direction, -OrbitDistance);
+			OrbitInitialized = true;
+		}
+		OrbitFocusTarget.add(PreviewPosition, localCenter);
+		OrbitTargetDistance = clampr(OrbitTargetDistance, OrbitMinimumDistance, std::max(OrbitMinimumDistance * 4.f, OrbitRadius * 20.f));
+		const float blend = 1.f - std::exp(-12.f * std::max(0.001f, session.FrameDeltaSeconds()));
+		OrbitFocus.lerp(OrbitFocus, OrbitFocusTarget, blend);
+		OrbitDistance = clampr(OrbitDistance + (OrbitTargetDistance - OrbitDistance) * blend, OrbitMinimumDistance, OrbitRadius * 20.f);
+		Fvector desired, direction;
+		direction.setHP(0.f, -0.25f);
+		desired.mad(OrbitFocus, direction, -OrbitDistance);
+		OrbitCameraPosition.lerp(OrbitCameraPosition, desired, blend);
+		Fvector offset;
+		offset.sub(OrbitCameraPosition, OrbitFocus);
+		const float distance = offset.magnitude();
+		if (distance < OrbitMinimumDistance)
+			OrbitCameraPosition.mad(OrbitFocus, offset.normalize_safe(), OrbitMinimumDistance);
+		else if (distance > 0.f)
+			OrbitCameraPosition.mad(OrbitFocus, offset.div(distance), distance);
+		session.ViewerState.CamPos = OrbitCameraPosition;
+		session.ViewerState.CamYaw = 0.f;
+		session.ViewerState.CamPitch = -0.25f;
+		session.ViewerState.FreeCamActive = true;
 	}
 
 	void CViewerOgfEditor::TickEditor(CViewerSession& session)
@@ -216,25 +289,112 @@ namespace ImUtils::Viewer
 			return;
 		}
 		Preview = static_cast<CViewerPreviewObject*>(object);
-		if (RotationChanged && !ImGui::IsMouseDown(ImGuiMouseButton_Right))
+		if (RotationChanged && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
 			CommitHistory("rotate model");
 		RotationChanged = false;
-		if (ImGui::IsMouseDown(ImGuiMouseButton_Right) && GImGUIManager->IsCapturingInputs())
+		if (!GImGUIManager->IsCapturingInputs())
 		{
-			Ivector2 delta = {};
-			pInput->iGetLastMouseDelta(delta);
-			if (delta.x != 0 || delta.y != 0)
+			OrbitLeftDrag = false;
+			OrbitRightDrag = false;
+		}
+		else if (LastOrbitInputFrame != ImGui::GetFrameCount())
+		{
+			LastOrbitInputFrame = ImGui::GetFrameCount();
+			const ImGuiIO& io = ImGui::GetIO();
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				OrbitLeftDrag = false;
+			else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && session.GetState().ViewportHovered)
+				OrbitLeftDrag = true;
+			if (!ImGui::IsMouseDown(ImGuiMouseButton_Right))
+				OrbitRightDrag = false;
+			else if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && session.GetState().ViewportHovered)
+				OrbitRightDrag = true;
+			if (OrbitLeftDrag && (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f))
 			{
-				RotationYaw += delta.x * 0.005f;
-				RotationPitch = clampr(RotationPitch + delta.y * 0.005f, -PI_DIV_2, PI_DIV_2);
+				RotationYaw += io.MouseDelta.x * deg2rad(RotationDegreesPerPixel);
+				RotationPitch = clampr(RotationPitch + io.MouseDelta.y * deg2rad(RotationDegreesPerPixel), -PI_DIV_2, PI_DIV_2);
 				RotationChanged = true;
 			}
+			if (OrbitRightDrag)
+				OrbitTargetDistance *= std::exp(io.MouseDelta.y * 0.008f);
+			if (session.GetState().ViewportHovered && io.MouseWheel != 0.f)
+				OrbitTargetDistance *= std::exp(-io.MouseWheel * 0.15f);
 		}
-		Fmatrix transform = object->XFORM();
-		transform.setXYZ(RotationPitch, RotationYaw, 0.f);
-		object->XFORM() = transform;
-		object->spatial_move();
+		if (object->Visual() != nullptr)
+		{
+			const Fbox& bounds = object->Visual()->getVisData().box;
+			Fvector center;
+			bounds.getcenter(center);
+			Fmatrix pivot, rotation, transform;
+			pivot.translate(-center);
+			rotation.setXYZ(RotationPitch, RotationYaw, 0.f);
+			transform.mul_43(pivot, rotation);
+			float minimumY = flt_max;
+			for (u32 corner = 0; corner < 8; ++corner)
+			{
+				Fvector point;
+				point.set((corner & 1) != 0 ? bounds.max.x : bounds.min.x, (corner & 2) != 0 ? bounds.max.y : bounds.min.y, (corner & 4) != 0 ? bounds.max.z : bounds.min.z);
+				transform.transform_tiny(point);
+				minimumY = std::min(minimumY, point.y);
+			}
+			PreviewPosition.set(0.f, PreviewGroundHeight + 0.02f - center.y - minimumY, 0.f);
+			transform.c.add(PreviewPosition, center);
+			object->XFORM() = transform;
+			object->renderable_ROS();
+			object->spatial_move();
+		}
+		UpdateOrbitCamera(session);
 	}
+
+#if defined(IXRAY_UNIT_TEST)
+	bool CViewerOgfEditor::LoadAlternateModelForTest(CViewerSession& session)
+	{
+		for (u32 index = 0; index < ModelBrowser.Count(); ++index)
+		{
+			const char* path = ModelBrowser.Path(index);
+			if (path != nullptr && strstr(path, "wpn_") != nullptr && 0 != _stricmp(path, PreviewPath))
+				return LoadPreview(session, path);
+		}
+		return false;
+	}
+
+	bool CViewerOgfEditor::CameraBoundsValidForTest(const CViewerSession& session) const
+	{
+		return OrbitInitialized && OrbitDistance + 0.001f >= OrbitMinimumDistance && session.ViewerState.CamPos.distance_to(OrbitFocus) + 0.001f >= OrbitMinimumDistance;
+	}
+
+	float CViewerOgfEditor::PreviewBottomForTest() const
+	{
+		if (Preview == nullptr || Preview->Visual() == nullptr)
+			return -flt_max;
+		const Fbox& bounds = Preview->Visual()->getVisData().box;
+		float minimum = flt_max;
+		for (u32 corner = 0; corner < 8; ++corner)
+		{
+			Fvector point;
+			point.set((corner & 1) != 0 ? bounds.max.x : bounds.min.x, (corner & 2) != 0 ? bounds.max.y : bounds.min.y, (corner & 4) != 0 ? bounds.max.z : bounds.min.z);
+			Preview->XFORM().transform_tiny(point);
+			minimum = std::min(minimum, point.y);
+		}
+		return minimum;
+	}
+
+	bool CViewerOgfEditor::LightingReadyForTest()
+	{
+		return Preview != nullptr && Preview->Visual() != nullptr && Preview->renderable_ROS() != nullptr && Preview->renderable_ShadowReceive();
+	}
+
+	bool CViewerOgfEditor::SkeletonReadyForTest()
+	{
+		if (Preview == nullptr || Preview->Visual() == nullptr)
+			return false;
+		IKinematics* skeleton = Preview->Visual()->dcast_PKinematics();
+		if (skeleton == nullptr || skeleton->LL_BoneCount() == 0)
+			return true;
+		const Fmatrix& transform = skeleton->LL_GetTransform(0);
+		return _valid(transform) && std::abs(DET(transform)) > EPS_S;
+	}
+#endif
 
 	bool CViewerOgfEditor::VerifyHistoryTestState(CViewerSession& session, u32 index)
 	{
@@ -255,6 +415,11 @@ namespace ImUtils::Viewer
 		}
 		if (command == EViewerEditorCommand::SetParameter)
 		{
+			if (argument != nullptr && 0 == _stricmp(argument, "zoom"))
+			{
+				OrbitTargetDistance = value;
+				return true;
+			}
 			if (argument != nullptr && 0 == _stricmp(argument, "pitch"))
 				RotationPitch = clampr(deg2rad(value), -PI_DIV_2, PI_DIV_2);
 			else
@@ -288,7 +453,7 @@ namespace ImUtils::Viewer
 
 	void CViewerOgfEditor::Restored(CViewerSession& session)
 	{
-		ReplacePreview(session, PreviewPath, dynamic_cast<CViewerMaterialEditor*>(this) != nullptr);
+		ReplacePreview(session, PreviewPath);
 	}
 
 	void CViewerOgfEditor::DrawEditor(CViewerSession& session)
@@ -309,7 +474,9 @@ namespace ImUtils::Viewer
 		float pitchDegrees = rad2deg(RotationPitch);
 		if (ImGui::DragFloat("Pitch (degrees)", &pitchDegrees, 0.25f, -90.f, 90.f))
 			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "pitch", pitchDegrees);
-		ImGui::TextDisabled("Hold RMB and move the mouse to rotate the real game visual. Rotation history is recorded on release.");
+		ModelBrowser.Draw("Installed OGF models", PreviewPath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
+			[&session](const char* path) { session.RequestEditorCommand(EViewerEditorCommand::Load, path); });
+		ImGui::TextDisabled("LMB rotates the model around its center. RMB drag / mouse wheel zooms smoothly.\nPhysics is disabled; the model is placed above the selected terrain using its bounds.");
 		ImGui::Text("Preview object: %u", PreviewId);
 	}
 
@@ -320,6 +487,10 @@ namespace ImUtils::Viewer
 
 	void CViewerMaterialEditor::OnSessionReady(CViewerSession& session)
 	{
+		ShaderBrowser.Reset(AssetBrowser::EKind::Shaders);
+		ShaderBrowser.Refresh(session.SceneRenderer());
+		TextureBrowser.Reset(AssetBrowser::EKind::Textures);
+		TextureBrowser.Refresh(session.SceneRenderer());
 		CViewerOgfEditor::OnSessionReady(session);
 		if (ApplyMaterial(session))
 			CommitHistory("apply material");
@@ -378,6 +549,10 @@ namespace ImUtils::Viewer
 		if (command == EViewerEditorCommand::SetParameter &&
 			(argument == nullptr || (0 != _stricmp(argument, "yaw") && 0 != _stricmp(argument, "pitch"))))
 		{
+			if (argument != nullptr && 0 == strncmp(argument, "shader ", 7))
+				xr_strcpy(ShaderPath, argument + 7);
+			else if (argument != nullptr && 0 == strncmp(argument, "texture ", 8))
+				xr_strcpy(TexturePath, argument + 8);
 			if (!ApplyMaterial(session))
 				return false;
 			return CommitHistory("apply material");
@@ -421,23 +596,37 @@ namespace ImUtils::Viewer
 
 	void CViewerMaterialEditor::DrawEditor(CViewerSession& session)
 	{
+		if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			if (PreviewObject(session) == nullptr)
+				ImGui::TextDisabled("A material preview requires an object on the scene.");
+			ImGui::InputText("Shader (advanced)", ShaderPath, sizeof(ShaderPath));
+			ImGui::InputText("Texture (advanced)", TexturePath, sizeof(TexturePath));
+			if (ImGui::Button("Apply to private visual"))
+				session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply", 0.f);
+			const bool restore = ImGui::Button("Restore original material");
+			session.UiProbeObserve("Restore original material", restore);
+			if (restore)
+				session.RequestEditorCommand(EViewerEditorCommand::Reset, nullptr, 0.f);
+			ShaderBrowser.Draw("Registered shaders", ShaderPath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
+				[&session](const char* path)
+				{
+					const xr_string argument = xr_string("shader ") + path;
+					session.RequestEditorCommand(EViewerEditorCommand::SetParameter, argument.c_str());
+				});
+			TextureBrowser.Draw("Registered textures", TexturePath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
+				[&session](const char* path)
+				{
+					const xr_string argument = xr_string("texture ") + path;
+					session.RequestEditorCommand(EViewerEditorCommand::SetParameter, argument.c_str());
+				});
+		}
 		CViewerOgfEditor::DrawEditor(session);
-		if (!ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
-			return;
-		ImGui::InputText("Shader", ShaderPath, sizeof(ShaderPath));
-		ImGui::InputText("Texture", TexturePath, sizeof(TexturePath));
-		if (ImGui::Button("Apply to private visual"))
-			session.RequestEditorCommand( EViewerEditorCommand::SetParameter, "apply", 0.f);
-		const bool restore = ImGui::Button("Restore original material");
-		session.UiProbeObserve("Restore original material", restore);
-		if (restore)
-			session.RequestEditorCommand(EViewerEditorCommand::Reset, nullptr, 0.f);
 	}
 
 	void CViewerAiEditor::Configure(SViewerPreset& preset)
 	{
 		CViewerEditor::Configure(preset);
-		preset.Terrain.Kind = Sandbox::ETerrainKind::Flat;
 		preset.Resources.set(u32(ELevelResource::AiMap) | u32(ELevelResource::PatrolPaths), true);
 	}
 
@@ -495,7 +684,7 @@ namespace ImUtils::Viewer
 				Probe.Distance = Probe.StartPosition.distance_to(stalker->Position());
 				Probe.ClosestVertex = graph != nullptr && graph->has_nodes() ? graph->vertex_id(stalker->Position()) : u32(-1);
 				const bool destinationBound = stalker->movement().level_dest_vertex_id() == Probe.Destination;
-				Probe.Passed = Probe.Distance > 0.25f && graph != nullptr && graph->valid_vertex_id(Probe.ClosestVertex) && destinationBound;
+				Probe.Passed = Probe.Distance > 0.25f && graph != nullptr && graph->valid_vertex_id(Probe.ClosestVertex) && destinationBound && !stalker->movement().path().empty();
 				Probe.Completed = true;
 				Msg("* AI Editor: navigation probe id=%u destination=%u closest=%u bound=%d distance=%.3f path=%u actual=%d path-type=%d movement-type=%d -> %s",
 					Probe.ObjectId, Probe.Destination, Probe.ClosestVertex, destinationBound, Probe.Distance,

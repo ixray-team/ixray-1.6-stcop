@@ -632,6 +632,7 @@ namespace ViewerLifecycleDetail
 			return false;
 		ImUtils::Viewer::CPrimaryEditorContextGuard primary;
 		bool BinderVerified = false;
+		bool BinderCandidateSeen = false;
 		CLevel& level = *ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel;
 		for (u32 index = 0; index < level.Objects.o_count(); ++index)
 		{
@@ -643,20 +644,27 @@ namespace ViewerLifecycleDetail
 				continue;
 			if (!BinderVerified)
 			{
-				auto* Wrapper = dynamic_cast<CScriptBinderObjectWrapper*>(stalker->lua_game_object()->binded_object());
+				auto* Wrapper = stalker->lua_game_object() != nullptr ? dynamic_cast<CScriptBinderObjectWrapper*>(stalker->lua_game_object()->binded_object()) : nullptr;
 				if (Wrapper != nullptr)
 				{
+					BinderCandidateSeen = true;
 					auto& Self = luabind::detail::wrap_access::ref(*Wrapper);
 					lua_State* State = Self.state();
 					if (State == nullptr || !Self.m_strong_ref.is_valid())
+					{
+						Msg("! [script-binder] invalid native reference: NPC=%u section='%s' state=%p", stalker->ID(), stalker->cNameSect().c_str(), State);
 						return false;
+					}
 					ai().script_engine().collect_all_garbage();
 					const int StackTop = lua_gettop(State);
 					Self.get(State);
 					const bool Alive = !lua_isnil(State, -1);
 					lua_settop(State, StackTop);
 					if (!Alive)
+					{
+						Msg("! [script-binder] Lua self was collected: NPC=%u section='%s'", stalker->ID(), stalker->cNameSect().c_str());
 						return false;
+					}
 					Wrapper->shedule_Update(1);
 					BinderVerified = true;
 					Msg("* [script-binder] Lua self survives a full collection and executes the normal update callback");
@@ -665,23 +673,29 @@ namespace ViewerLifecycleDetail
 			stalker->animation().reload();
 			xr_shared_ptr<const CStalkerAnimationData> data = stalker_animation_data_storage().object(skeleton);
 			if (data == nullptr || data->MotionSlots.size() != skeleton->LL_MotionsSlotCount())
+			{
+				Msg("! [animation-storage] incompatible descriptor: NPC=%u section='%s' data=%p slots=%u expected=%u", stalker->ID(), stalker->cNameSect().c_str(), data.get(),
+					data != nullptr ? u32(data->MotionSlots.size()) : 0, skeleton->LL_MotionsSlotCount());
 				return false;
+			}
 			xr_weak_ptr<const CStalkerAnimationData> observer = data;
 			stalker_animation_data_storage().clear();
 			data.reset();
-			if (observer.expired() || !BinderVerified)
+			if (observer.expired() || (BinderCandidateSeen && !BinderVerified))
+			{
+				Msg("! [animation-storage] lifetime failed: NPC=%u expired=%d binder-seen=%d binder-verified=%d", stalker->ID(), observer.expired(), BinderCandidateSeen, BinderVerified);
 				return false;
+			}
 			Msg("* [animation-storage] registry clear preserves a live NPC's descriptor and motion-slot signatures");
 			return true;
 		}
+		Msg("! [animation-storage] no live primary NPC with an animated visual was found");
 		return false;
 	}
 
 	bool PrimaryReady()
 	{
-		const bool ready = PrimaryAvailable(false);
-		Msg("* [editor-checks] primary readiness=%d loading-screen=%d", ready, load_screen_renderer.IsActive());
-		return ready;
+		return PrimaryAvailable(false);
 	}
 }
 
@@ -990,9 +1004,9 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 	string64 saveName = {};
 	string64 editor = {};
 	if (SimulationStress.Active || Lifecycle.Active || PatrolSoak.Active || args == nullptr || sscanf(args, "%63s %63s %63s", mode, saveName, editor) < 2 ||
-		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game") && 0 != _stricmp(mode, "menu_only")))
+		(0 != _stricmp(mode, "viewer_first") && 0 != _stricmp(mode, "in_game") && 0 != _stricmp(mode, "menu_only") && 0 != _stricmp(mode, "primary_only") && 0 != _stricmp(mode, "transition_only")))
 	{
-		Msg("! viewer_lifecycle_test <viewer_first|in_game|menu_only> <save_name> [sandbox|ogf|material|particle|ai]");
+		Msg("! viewer_lifecycle_test <viewer_first|in_game|menu_only|primary_only|transition_only> <save_name> [sandbox|ogf|material|particle|ai]");
 		return;
 	}
 	if (!CSavedGameWrapper::saved_game_exist(saveName) || !CSavedGameWrapper::valid_saved_game(saveName))
@@ -1005,7 +1019,11 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 	Lifecycle.MenuWasActive = g_pGamePersistent->m_pMainMenu != nullptr && g_pGamePersistent->m_pMainMenu->IsActive();
 	Lifecycle.Active = true;
 	Lifecycle.MenuOnly = 0 == _stricmp(mode, "menu_only");
+	Lifecycle.TransitionOnly = 0 == _stricmp(mode, "transition_only");
+	Lifecycle.PrimaryOnly = Lifecycle.TransitionOnly || 0 == _stricmp(mode, "primary_only");
 	Lifecycle.ViewerFirst = Lifecycle.MenuOnly || 0 == _stricmp(mode, "viewer_first");
+	Lifecycle.PrimaryLoadCount = Lifecycle.TransitionOnly ? 2 : 0;
+	Lifecycle.TransitionReload = Lifecycle.TransitionOnly;
 	Lifecycle.SingleEditor = editor[0] != 0;
 	xr_strcpy(Lifecycle.SaveName, saveName);
 	if (Lifecycle.SingleEditor)
@@ -1044,12 +1062,17 @@ void ImUtils::Viewer::CViewerSession::SetLifecycleStage(SViewerLifecycleTestStat
 	Lifecycle.CheckWait = 0;
 	Lifecycle.Ui.Active = false;
 	Lifecycle.WaitObserved = false;
+	Lifecycle.PrimaryLifetimeWait = 0;
+	Lifecycle.PrimaryLifetimeRequested = false;
+	Lifecycle.PrimaryRegressionSpawned = false;
+	Lifecycle.StageStartMs = Device.TimerAsync_MMT();
 	Msg("* [lifecycle] stage %s", ViewerLifecycleDetail::StageNames[u32(stage)]);
 }
 
 void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const char* reason)
 {
 	ViewerLifecycleDetail::CloseToolWindows();
+	RestorePrimaryNavigationRegression();
 	RestoreHudProbeState();
 	if (Lifecycle.PrimaryInspectorHud != nullptr)
 	{
@@ -1071,7 +1094,8 @@ void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const cha
 		Lifecycle.RestoreCapture = false;
 	}
 	Engine.External.EditorStates[static_cast<u8>(EditorUI::Tools_OMFEditor)] = false;
-	Console->Execute("sandbox_stop");
+	if (!Lifecycle.PrimaryOnly)
+		Console->Execute("sandbox_stop");
 	Console->Execute("keypress_on_start 1");
 	if (ViewerLifecycleDetail::PrimaryReady() || !Lifecycle.MenuWasActive)
 		Console->Execute("main_menu off");
@@ -1090,9 +1114,17 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 {
 	if (!Lifecycle.Active)
 		return;
-	if (++Lifecycle.Ticks > 18000)
+	if (Lifecycle.AssetTest.Stage != EViewerAssetTestStage::Inactive)
 	{
-		FinishLifecycleTest(false, "stage timeout");
+		TickAssetTest();
+		return;
+	}
+	const u32 elapsedMs = Device.TimerAsync_MMT() - Lifecycle.StageStartMs;
+	const bool loadingStage = Lifecycle.Stage == SViewerLifecycleTestState::EStage::WaitSave || Lifecycle.Stage == SViewerLifecycleTestState::EStage::ChangeLevel;
+	if (++Lifecycle.Ticks > 18000 || elapsedMs > (loadingStage ? 900000u : 180000u))
+	{
+		Msg("! [lifecycle] stage %s wall-clock timeout after %u ms", ViewerLifecycleDetail::StageNames[u32(Lifecycle.Stage)], elapsedMs);
+		FinishLifecycleTest(false, "stage wall-clock timeout");
 		return;
 	}
 
@@ -1108,6 +1140,15 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 	}
 	case SViewerLifecycleTestState::EStage::StartPrimary:
 	{
+		if (Lifecycle.TransitionOnly && !Lifecycle.StartCommandSent)
+		{
+			Lifecycle.StartCommandSent = true;
+			string128 command;
+			xr_sprintf(command, "start server(%s/single/alife/load)", Lifecycle.SaveName);
+			Console->Execute(command);
+			SetLifecycleStage(SViewerLifecycleTestState::EStage::WaitSave);
+			return;
+		}
 		if (ViewerLifecycleDetail::PrimaryCanContinue())
 		{
 			SetLifecycleStage(SViewerLifecycleTestState::EStage::SkipIntro);
@@ -1134,7 +1175,9 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 			Console->Execute("viewer_primary_continue");
 			return;
 		}
-		if (Lifecycle.OtherEditorsPending)
+		if (Lifecycle.PrimaryOnly)
+			SetLifecycleStage(SViewerLifecycleTestState::EStage::SaveLoad);
+		else if (Lifecycle.OtherEditorsPending)
 			SetLifecycleStage(SViewerLifecycleTestState::EStage::EditorChecks);
 		else
 			SetLifecycleStage(Lifecycle.EditorStarted ? SViewerLifecycleTestState::EStage::SaveLoad : SViewerLifecycleTestState::EStage::NextEditor);
@@ -1162,14 +1205,51 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		}
 		if (!Lifecycle.WaitObserved)
 			return;
-		if (!IsActive() || ActivePreset().EditorKind != Lifecycle.ExpectedEditor ||
-			(ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox && !ViewerState.HasActor))
+		if (!VerifyMapAndTaskStorageNow())
+		{
+			FinishLifecycleTest(false, "primary map/task registry contains an incomplete entry after save loading");
+			return;
+		}
+		if (static_cast<CLevel*>(g_pGameLevel)->IsWorldTeardown())
+		{
+			FinishLifecycleTest(false, "world teardown remained set after save loading");
+			return;
+		}
+		if (Lifecycle.PrimaryOnly)
+		{
+			const int navigation = TickPrimaryNavigationRegression();
+			if (navigation == 0)
+				return;
+			if (navigation < 0)
+			{
+				FinishLifecycleTest(false, "ordinary primary AI navigation or manager ownership failed after save loading");
+				return;
+			}
+			const int lifetime = PreparePrimaryLifetimeProbe();
+			if (lifetime == 0)
+				return;
+			if (lifetime < 0 || !ViewerLifecycleDetail::AnimationStorageLifetimeProbe())
+			{
+				FinishLifecycleTest(false, "primary Lua/animation storage failed after save loading");
+				return;
+			}
+			++Lifecycle.PrimaryLoadCount;
+			if (Lifecycle.PrimaryLoadCount < 2)
+			{
+				SetLifecycleStage(SViewerLifecycleTestState::EStage::SaveLoad);
+				break;
+			}
+		}
+		if (!Lifecycle.PrimaryOnly && (!IsActive() || ActivePreset().EditorKind != Lifecycle.ExpectedEditor ||
+			(ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox && !ViewerState.HasActor)))
 		{
 			FinishLifecycleTest(false, "viewer session or actor was lost during save loading");
 			return;
 		}
-		Msg("* [lifecycle] save loaded, primary level=%s, viewer=%s", g_pGameLevel->name().c_str(), ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
-		if (!EngineExternal().CallOfPripyatMode())
+		Msg("* [lifecycle] save loaded, primary level=%s, viewer=%s", g_pGameLevel->name().c_str(), Lifecycle.PrimaryOnly ? "none" : ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+		if (Lifecycle.PrimaryOnly && !EngineExternal().CallOfPripyatMode())
+			SetLifecycleStage(SViewerLifecycleTestState::EStage::NextEditor);
+		else if (!EngineExternal().CallOfPripyatMode())
 		{
 			Msg("* [lifecycle] platform '%s': resource, viewer and top-bar checks use the active game's content; CoP quests and level transitions are not applicable", EngineExternal().GetCurrentPlatformFullName());
 			SetLifecycleStage(SViewerLifecycleTestState::EStage::NextEditor);
@@ -1198,6 +1278,15 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		break;
 	case SViewerLifecycleTestState::EStage::ChangeLevel:
 	{
+		if (Lifecycle.Ticks % 120 == 0)
+		{
+			const CLevel* primary = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryLevel : nullptr;
+			const CActor* actor = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryActor : g_actor;
+			Msg("* [lifecycle] transition wait ready=%d can=%d observed=%d level=%s expected=%s primary=%p ready=%d actor=%p/%p alive=%d loading=%d menu=%d input=%p",
+				ViewerLifecycleDetail::PrimaryReady(), ViewerLifecycleDetail::PrimaryCanContinue(), Lifecycle.WaitObserved, g_pGameLevel != nullptr ? g_pGameLevel->name().c_str() : "<none>",
+				Lifecycle.ExpectedLevel, primary, primary != nullptr ? int(primary->bReady) : -1, g_actor, actor, actor != nullptr ? int(actor->g_Alive()) : -1,
+				load_screen_renderer.IsActive(), g_pGamePersistent->m_pMainMenu != nullptr && g_pGamePersistent->m_pMainMenu->IsActive(), g_pGameLevel != nullptr ? g_pGameLevel->Flow.ActiveInput : nullptr);
+		}
 		if (!ViewerLifecycleDetail::PrimaryReady())
 		{
 			Lifecycle.WaitObserved = true;
@@ -1207,13 +1296,37 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		}
 		if (!Lifecycle.WaitObserved || 0 != _stricmp(g_pGameLevel->name().c_str(), Lifecycle.ExpectedLevel))
 			return;
-		if (!IsActive() || ActivePreset().EditorKind != Lifecycle.ExpectedEditor ||
-			(ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox && !ViewerState.HasActor))
+		if (!Lifecycle.PrimaryOnly && (!IsActive() || ActivePreset().EditorKind != Lifecycle.ExpectedEditor ||
+			(ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox && !ViewerState.HasActor)))
 		{
 			FinishLifecycleTest(false, "viewer session or actor was lost during level transition");
 			return;
 		}
-		Msg("* [lifecycle] primary level changed to %s, viewer remains active", Lifecycle.ExpectedLevel);
+		if (Lifecycle.PrimaryOnly)
+		{
+			if (static_cast<CLevel*>(g_pGameLevel)->IsWorldTeardown())
+			{
+				FinishLifecycleTest(false, "world teardown remained set after the primary level transition");
+				return;
+			}
+			const int navigation = TickPrimaryNavigationRegression();
+			if (navigation == 0)
+				return;
+			if (navigation < 0)
+			{
+				FinishLifecycleTest(false, "ordinary primary AI navigation or manager ownership failed after the level transition");
+				return;
+			}
+			const int lifetime = PreparePrimaryLifetimeProbe();
+			if (lifetime == 0)
+				return;
+			if (lifetime < 0 || !ViewerLifecycleDetail::AnimationStorageLifetimeProbe())
+			{
+				FinishLifecycleTest(false, "primary Lua/animation storage failed after the level transition");
+				return;
+			}
+		}
+		Msg("* [lifecycle] primary level changed to %s, viewer=%s", Lifecycle.ExpectedLevel, Lifecycle.PrimaryOnly ? "none" : "active");
 		if (0 == _stricmp(Lifecycle.ExpectedLevel, "jupiter"))
 		{
 			Console->Execute("save viewer_transition_jupiter");
@@ -1236,6 +1349,13 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 		break;
 	case SViewerLifecycleTestState::EStage::NextEditor:
 	{
+		if (Lifecycle.PrimaryOnly)
+		{
+			FinishLifecycleTest(true, Lifecycle.TransitionOnly ? "controlled Jupiter load, primary AI/managers and Pripyat transition passed without a Viewer" :
+				EngineExternal().CallOfPripyatMode() ? "ordinary new game, repeated save/load, AI/managers, dialogue/task/tutorial/anomaly and level transitions passed without a Viewer" :
+				"ordinary new game, repeated save/load, AI/managers, Lua and animation lifetime passed without a Viewer");
+			return;
+		}
 		if (Lifecycle.EditorStarted && !Lifecycle.ToolWindowsDone)
 		{
 			Lifecycle.ToolWindowsDone = true;

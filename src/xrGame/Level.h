@@ -592,6 +592,7 @@ private:
 	bool WorldTeardown = false;
 public:
 	bool IsWorldTeardown() const { return WorldTeardown; }
+	void ResetWorldTeardown() { WorldTeardown = false; }
 	xr_vector<SLevelStatisticHuman> StatisticHumans;
 			void			remove_objects				();
 			void			remove_objects				(bool PreserveTeardown);

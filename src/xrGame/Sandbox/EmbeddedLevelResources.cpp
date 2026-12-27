@@ -52,7 +52,7 @@ EmbeddedLevelRegistration::~EmbeddedLevelRegistration()
 }
 
 EmbeddedLevelRegistration::EmbeddedLevelRegistration(EmbeddedLevelRegistration&& other) noexcept :
-	Registered(std::move(other.Registered)), Count(other.Count), Installed(other.Installed)
+	Registered(std::move(other.Registered)), GeneratedBytes(std::move(other.GeneratedBytes)), Count(other.Count), Installed(other.Installed)
 {
 	other.Registered = {};
 	other.Count = 0;
@@ -67,6 +67,7 @@ EmbeddedLevelRegistration& EmbeddedLevelRegistration::operator=(EmbeddedLevelReg
 	}
 	Reset();
 	Registered = std::move(other.Registered);
+	GeneratedBytes = std::move(other.GeneratedBytes);
 	Count = other.Count;
 	Installed = other.Installed;
 	other.Registered = {};
@@ -130,6 +131,49 @@ bool EmbeddedLevelRegistration::Install(const EmbeddedLevel& level)
 	return true;
 }
 
+bool EmbeddedLevelRegistration::InstallDirectory(const char* folder)
+{
+	if (folder == nullptr || Count >= Registered.size())
+		return false;
+	xr_string relative = folder;
+	if (!relative.empty() && relative.back() != '\\' && relative.back() != '/')
+		relative += '\\';
+	string_path fullPath;
+	FS.update_path(fullPath, _game_levels_, relative.c_str());
+	SRegisteredFile& registered = Registered[Count];
+	registered.Path = fullPath;
+	registered.Restore = FS.RegisterMemoryFile(registered.Path.c_str(), nullptr, 0);
+	if (!FS.exist(registered.Path.c_str()))
+		return false;
+	++Count;
+	Installed = true;
+	return true;
+}
+
+bool EmbeddedLevelRegistration::InstallFile(const char* folder, const char* name, xr_vector<u8>&& bytes)
+{
+	if (folder == nullptr || folder[0] == 0 || name == nullptr || name[0] == 0 || Count + 1 >= Registered.size())
+		return false;
+	if (Count == 0 && !InstallDirectory(""))
+		return false;
+	GeneratedBytes.emplace_back(std::move(bytes));
+	const xr_vector<u8>& contents = GeneratedBytes.back();
+	SRegisteredFile& registered = Registered[Count];
+	const xr_string relative = xr_string(folder) + "\\" + name;
+	string_path fullPath;
+	FS.update_path(fullPath, _game_levels_, relative.c_str());
+	registered.Path = fullPath;
+	registered.Restore = FS.RegisterMemoryFile(registered.Path.c_str(), contents.data(), contents.size());
+	if (!FS.exist(registered.Path.c_str()))
+	{
+		Reset();
+		return false;
+	}
+	++Count;
+	Installed = true;
+	return true;
+}
+
 void EmbeddedLevelRegistration::Reset()
 {
 	while (Count != 0)
@@ -139,5 +183,6 @@ void EmbeddedLevelRegistration::Reset()
 		Registered[Count] = {};
 	}
 	Installed = false;
+	GeneratedBytes.clear();
 }
 }

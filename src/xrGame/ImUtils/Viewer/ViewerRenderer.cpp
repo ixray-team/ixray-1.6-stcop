@@ -8,6 +8,8 @@
 
 #include "../../../xrEngine/device.h"
 
+#include <filesystem>
+
 #ifdef _WIN32
 #include <d3d11.h>
 #endif
@@ -322,7 +324,7 @@ float CViewerRenderer::VerifyReadback(const char* bmpPath)
 	const float lowerFraction = lowerSamples != 0 ? float(lowerCovered) / float(lowerSamples) : 0.f;
 	const float lowerMean = lowerSamples != 0 ? float(lowerLuminance) / float(lowerSamples * 3) : 0.f;
 
-	// BMP dump (bottom-up BGRA->BGR rows) for visual inspection.
+	// BMP dump (RGBA8 to bottom-up BGR rows) for visual inspection.
 	if (bmpPath != nullptr && bmpPath[0] != 0)
 	{
 		IWriter* writer = FS.w_open(bmpPath);
@@ -351,9 +353,9 @@ float CViewerRenderer::VerifyReadback(const char* bmpPath)
 				for (u32 x = 0; x < outW; ++x)
 				{
 					const u8* px = row + x * 4;
-					writer->w_u8(px[0]); // B
+					writer->w_u8(px[2]); // B
 					writer->w_u8(px[1]); // G
-					writer->w_u8(px[2]); // R
+					writer->w_u8(px[0]); // R
 				}
 			}
 			FS.w_close(writer);
@@ -381,7 +383,10 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 	}
 
 	string_path fullPath;
-	FS.update_path(fullPath, "$logs$", bmpPath);
+	if (std::filesystem::path(bmpPath).is_absolute())
+		xr_strcpy(fullPath, bmpPath);
+	else
+		FS.update_path(fullPath, "$logs$", bmpPath);
 	IWriter* writer = FS.w_open(fullPath);
 	if (writer == nullptr)
 	{
@@ -403,7 +408,7 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 		for (u32 x = 0; x < outW; ++x)
 		{
 			const u8* px = row + x * 4;
-			writer->w_u8(px[0]); writer->w_u8(px[1]); writer->w_u8(px[2]);
+			writer->w_u8(px[2]); writer->w_u8(px[1]); writer->w_u8(px[0]);
 		}
 	}
 	FS.w_close(writer);

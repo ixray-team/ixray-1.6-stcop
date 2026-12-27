@@ -4,6 +4,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 namespace ImUtils::Viewer
 {
@@ -13,6 +14,8 @@ namespace ImUtils::Viewer
 
 		bool ReadHeader(IReader& reader, SViewerHistoryEntry& entry, u32& payloadBytes)
 		{
+			if (reader.elapsed() < HeaderBytes)
+				return false;
 			const u32 recordBytes = reader.r_u32();
 			if (recordBytes < HeaderBytes || recordBytes > CViewerEditorHistory::MaximumRecordBytes || reader.elapsed() < HeaderBytes)
 				return false;
@@ -36,22 +39,21 @@ namespace ImUtils::Viewer
 			if (data.empty())
 				return true;
 			stream.read(reinterpret_cast<char*>(data.data()), std::streamsize(data.size()));
-			return stream.good();
+			return stream.good() || stream.gcount() == std::streamsize(data.size());
 		}
 	}
 
-	bool CViewerEditorHistory::Open(const char* path)
+	bool CViewerEditorHistory::Open(const char* path, bool temporary)
 	{
 		if (path == nullptr || path[0] == 0)
 			return false;
 		xr_strcpy(FilePath, path);
-		WindowCount = 0;
-		WindowNext = 0;
+		Entries.clear();
 		NextId = 0;
 		Cursor = 0;
 		HasInitial = false;
-		NextAvailable = false;
 		NeedsReplace = false;
+		Temporary = temporary;
 		std::error_code error;
 		std::filesystem::create_directories(std::filesystem::path(FilePath).parent_path(), error);
 		if (error)
@@ -64,165 +66,163 @@ namespace ImUtils::Viewer
 
 		xr_vector<u8> data;
 		if (!ViewerEditorHistoryDetail::ReadFile(FilePath, data))
+		{
+			Msg("! viewer history: cannot read '%s'", FilePath);
 			return false;
-		IReader file(data.data(), intptr_t(data.size()));
-		IReader* reader = &file;
-		if (reader == nullptr)
-			return false;
+		}
+		IReader reader(data.data(), intptr_t(data.size()));
 		bool valid = true;
-		while (!reader->eof())
+		while (!reader.eof())
 		{
 			SViewerHistoryEntry entry;
-			entry.Offset = reader->tell();
-			if (reader->elapsed() < 4)
+			entry.Offset = reader.tell();
+			if (reader.elapsed() < 4)
 			{
 				valid = false;
 				break;
 			}
 			u32 payloadBytes = 0;
-			if (!ViewerEditorHistoryDetail::ReadHeader(*reader, entry, payloadBytes) || reader->elapsed() < payloadBytes || entry.Id != NextId || entry.Id == u64(-1))
+			if (!ViewerEditorHistoryDetail::ReadHeader(reader, entry, payloadBytes) || reader.elapsed() < payloadBytes || entry.Id != NextId || entry.Id == u64(-1))
 			{
 				valid = false;
 				break;
 			}
-			reader->advance(payloadBytes);
-			NextId = entry.Id + 1;
-			Cursor = NextId;
-			if (!reader->eof())
-				PushWindow(entry);
+			reader.advance(payloadBytes);
+			Entries.push_back(entry);
+			++NextId;
 		}
+		Cursor = NextId;
 		HasInitial = valid && NextId != 0;
 		if (!valid)
 		{
 			Msg("! viewer history: malformed stream '%s'; it will be replaced by the next recorded state", FilePath);
+			Entries.clear();
 			NextId = 0;
 			Cursor = 0;
-			WindowCount = 0;
-			WindowNext = 0;
 			NeedsReplace = true;
-			return true;
 		}
-		NextAvailable = false;
 		return true;
-	}
-
-	void CViewerEditorHistory::PushWindow(const SViewerHistoryEntry& entry)
-	{
-		Window[WindowNext] = entry;
-		WindowNext = (WindowNext + 1) % WindowCapacity;
-		WindowCount = std::min(WindowCount + 1, WindowCapacity);
 	}
 
 	bool CViewerEditorHistory::Append(const char* label, const CMemoryWriter& state)
 	{
-		if (label == nullptr || state.size() > MaximumRecordBytes - ViewerEditorHistoryDetail::HeaderBytes)
+		if (label == nullptr || FilePath[0] == 0 || state.size() > MaximumRecordBytes - ViewerEditorHistoryDetail::HeaderBytes)
 			return false;
-		const bool Replacing = NeedsReplace;
-		CFileWriter file(FilePath, Replacing ? EFileWriterMode::Truncate : EFileWriterMode::Append);
-		IWriter* writer = &file;
-		if (!writer->valid())
+		if (Cursor < NextId)
 		{
-			Msg("! viewer history: cannot append '%s'", FilePath);
-			return false;
+			std::error_code error;
+			const u64 truncateAt = Entries[Cursor].Offset;
+			std::filesystem::resize_file(FilePath, truncateAt, error);
+			if (error)
+			{
+				Msg("! viewer history: cannot discard redo branch in '%s'", FilePath);
+				return false;
+			}
+			Entries.resize(Cursor);
+			NextId = Cursor;
 		}
 		SViewerHistoryEntry entry;
-		entry.Offset = writer->tell();
-		entry.Id = NextId;
-		xr_strcpy(entry.Label, sizeof(entry.Label), label);
-		writer->w_u32(ViewerEditorHistoryDetail::HeaderBytes + state.size());
-		writer->w(entry.Label, sizeof(entry.Label));
-		writer->w_u64(entry.Id);
-		writer->w_u32(state.size());
-		if (state.size() != 0)
-			writer->w(const_cast<CMemoryWriter&>(state).pointer(), state.size());
-		writer->flush();
-		if (Replacing || NextId == 0)
+		xr_unique_ptr<CFileWriter> file;
 		{
-			FS.file_update(FilePath);
+			for (u32 attempt = 0;; ++attempt)
+			{
+				file = xr_make_unique<CFileWriter>(FilePath, NeedsReplace ? EFileWriterMode::Truncate : EFileWriterMode::Append);
+				if (file->valid())
+					break;
+				std::error_code fileError;
+				const bool regularFile = std::filesystem::is_regular_file(FilePath, fileError);
+				if (attempt == 19 || (NextId != 0 && !regularFile))
+				{
+					std::error_code attributeError;
+					const auto status = std::filesystem::status(FilePath, attributeError);
+					Msg("! viewer history: cannot append '%s': exists=%d directory=%d permissions=%04x temporary=%d replace=%d next=%llu cursor=%llu error='%s'", FilePath,
+						std::filesystem::exists(status), std::filesystem::is_directory(status), unsigned(status.permissions()), Temporary, NeedsReplace, (unsigned long long)NextId, (unsigned long long)Cursor, attributeError.message().c_str());
+					return false;
+				}
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+			}
+			std::error_code sizeError;
+			entry.Offset = NeedsReplace ? 0 : std::filesystem::file_size(FilePath, sizeError);
+			if (sizeError == std::errc::no_such_file_or_directory)
+				entry.Offset = 0;
+			else if (sizeError)
+			{
+				Msg("! viewer history: cannot determine append offset for '%s'", FilePath);
+				return false;
+			}
+			entry.Id = NextId;
+			xr_strcpy(entry.Label, sizeof(entry.Label), label);
+			file->w_u32(ViewerEditorHistoryDetail::HeaderBytes + state.size());
+			file->w(entry.Label, sizeof(entry.Label));
+			file->w_u64(entry.Id);
+			file->w_u32(state.size());
+			if (state.size() != 0)
+				file->w(const_cast<CMemoryWriter&>(state).pointer(), state.size());
+			file->flush();
 		}
+		if (NeedsReplace || NextId == 0)
+			FS.file_update(FilePath);
 		NeedsReplace = false;
-		NextId = entry.Id + 1;
+		Entries.push_back(entry);
+		++NextId;
 		Cursor = NextId;
-		NextAvailable = false;
-		PushWindow(entry);
 		HasInitial = true;
 		return true;
 	}
 
-	bool CViewerEditorHistory::ReadRecord(u64 id, SViewerHistoryEntry& entry, CMemoryWriter* state) const
+	bool CViewerEditorHistory::ReadRecord(const SViewerHistoryEntry& entry, CMemoryWriter* state) const
 	{
 		xr_vector<u8> data;
 		if (!ViewerEditorHistoryDetail::ReadFile(FilePath, data))
 			return false;
-		IReader file(data.data(), intptr_t(data.size()));
-		IReader* reader = &file;
-		if (reader == nullptr)
+		IReader reader(data.data(), intptr_t(data.size()));
+		if (entry.Offset < reader.length())
 		{
-			Msg("! viewer history: cannot open '%s' to restore id %llu", FilePath, (unsigned long long)id);
-			return false;
-		}
-		u64 requestedOffset = u64(-1);
-		for (u32 index = 0; index < WindowCount; ++index)
-		{
-			const SViewerHistoryEntry* cached = Entry(index);
-			if (cached != nullptr && cached->Id == id)
-			{
-				requestedOffset = cached->Offset;
-				reader->seek(cached->Offset);
-				break;
-			}
-		}
-		bool success = false;
-		while (!reader->eof())
-		{
+			reader.seek(entry.Offset);
 			SViewerHistoryEntry current;
-			current.Offset = reader->tell();
-			if (reader->elapsed() < 4)
-				break;
 			u32 payloadBytes = 0;
-			if (!ViewerEditorHistoryDetail::ReadHeader(*reader, current, payloadBytes) || reader->elapsed() < payloadBytes)
-				break;
-			if (current.Id == id)
+			if (ViewerEditorHistoryDetail::ReadHeader(reader, current, payloadBytes) && current.Id == entry.Id && reader.elapsed() >= payloadBytes)
 			{
-				entry = current;
 				if (state != nullptr)
 				{
 					state->clear();
-					state->w(reader->pointer(), payloadBytes);
+					state->w(reader.pointer(), payloadBytes);
 				}
-				reader->advance(payloadBytes);
-				success = true;
-				break;
+				return true;
 			}
-			reader->advance(payloadBytes);
 		}
-		const intptr_t fileBytes = reader->length();
-		if (!success)
-			Msg("! viewer history: cannot restore id %llu from '%s' (offset %lld, file bytes %lld)", (unsigned long long)id, FilePath, (long long)requestedOffset, (long long)fileBytes);
-		return success;
+		reader.seek(0);
+		while (reader.elapsed() >= sizeof(u32))
+		{
+			SViewerHistoryEntry current;
+			u32 payloadBytes = 0;
+			if (!ViewerEditorHistoryDetail::ReadHeader(reader, current, payloadBytes) || reader.elapsed() < payloadBytes)
+				break;
+			if (current.Id == entry.Id)
+			{
+				if (state != nullptr)
+				{
+					state->clear();
+					state->w(reader.pointer(), payloadBytes);
+				}
+				return true;
+			}
+			reader.advance(payloadBytes);
+		}
+		Msg("! viewer history: cannot restore id %llu from '%s'", (unsigned long long)entry.Id, FilePath);
+		return false;
 	}
 
 	bool CViewerEditorHistory::Restore(u64 id, CMemoryWriter& state) const
 	{
-		SViewerHistoryEntry entry;
-		return ReadRecord(id, entry, &state);
+		return id < Entries.size() && ReadRecord(Entries[id], &state);
 	}
 
 	bool CViewerEditorHistory::SetCursor(u64 id)
 	{
-		if (NextId == 0 || id == 0 || id > NextId)
+		if (id > NextId)
 			return false;
-		bool cached = false;
-		for (u32 index = 0; index < WindowCount; ++index)
-			cached = cached || Window[index].Id == id;
-		if (id < NextId && !cached)
-		{
-			SViewerHistoryEntry entry;
-			if (!ReadRecord(id, entry, nullptr))
-				return false;
-		}
 		Cursor = id;
-		NextAvailable = id < NextId;
 		return true;
 	}
 
@@ -234,5 +234,52 @@ namespace ImUtils::Viewer
 	bool CViewerEditorHistory::Redo(CMemoryWriter& state)
 	{
 		return CanRedo() && Restore(Cursor, state);
+	}
+
+	bool CViewerEditorHistory::SaveAs(const char* path)
+	{
+		if (path == nullptr || path[0] == 0 || FilePath[0] == 0 || !HasInitial)
+			return false;
+		const u64 cursor = Cursor;
+		std::error_code error;
+		std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
+		if (!error)
+			std::filesystem::copy_file(FilePath, path, std::filesystem::copy_options::overwrite_existing, error);
+		if (error)
+		{
+			Msg("! viewer history: cannot save '%s'", path);
+			return false;
+		}
+		return Open(path, false) && SetCursor(cursor);
+	}
+
+	void CViewerEditorHistory::Discard()
+	{
+		const bool remove = Temporary && FilePath[0] != 0;
+		if (remove)
+		{
+			std::error_code error;
+			std::filesystem::remove(FilePath, error);
+			if (error)
+				Msg("! viewer history: cannot remove temporary file '%s': %s", FilePath, error.message().c_str());
+		}
+		FilePath[0] = 0;
+		Entries.clear();
+		NextId = 0;
+		Cursor = 0;
+		HasInitial = false;
+		NeedsReplace = false;
+	}
+
+	void CViewerEditorHistory::DiscardTemporaryFiles()
+	{
+		for (const char* folder : { "ogf_viewer", "material_editor", "particle_editor" })
+		{
+			string_path path;
+			const xr_string file = xr_string(folder) + "\\history.bin";
+			FS.update_path(path, _app_data_root_, file.c_str());
+			std::error_code error;
+			std::filesystem::remove(path, error);
+		}
 	}
 }

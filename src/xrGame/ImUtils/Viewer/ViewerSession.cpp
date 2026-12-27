@@ -2,6 +2,7 @@
 #include "ViewerSession.h"
 #include "ViewerEditors.h"
 #include "ViewerViewport.h"
+#include "ViewerSceneStorage.h"
 
 extern ENGINE_API ref_light precache_light;
 
@@ -292,6 +293,8 @@ void RenderParallelPass(CLevel* level)
 		const u32 mask = rsDrawStatic | rsDrawDynamic | rsDetails | rsOcclusion | rsWireframe;
 		psDeviceFlags.flags = (psDeviceFlags.flags & ~mask) | (state.RenderPassFlags.flags & mask);
 	}
+	else
+		psDeviceFlags.set(rsDrawDynamic, true);
 
 	if (!session->SceneRenderer()->begin_scene_render())
 	{
@@ -911,6 +914,7 @@ void CViewerSessionTicker::OnAppEnd()
 {
 	if (ViewerSessionDetail::Manager == nullptr)
 		return;
+	CViewerEditorHistory::DiscardTemporaryFiles();
 	for (u32 index = CViewerSessionManager::MaxSessions; index-- > 0;)
 		ViewerSessionDetail::Manager->Sessions[index].HandleStop();
 	RestoreViewerPrimaryContext();
@@ -928,6 +932,18 @@ bool CViewerRequestQueue::Push(const SViewerRequest& request)
 	Tail = (Tail + 1) % Capacity;
 	++Count;
 	return true;
+}
+
+void CViewerSession::OpenSavedScenes(const char* folder)
+{
+	SceneBrowser.Refresh(folder);
+	SceneBrowser.Open();
+	WindowState.ShowScenePicker = true;
+}
+
+void CViewerSession::DrawSavedScenes()
+{
+	SceneBrowser.DrawOpenModal(*this);
 }
 
 SViewerPreset::SViewerPreset()
@@ -1326,7 +1342,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 	}
 
 	EmbeddedResources.Reset();
-	const bool prebuilt = preset.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel;
+	bool prebuilt = preset.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel;
 
 	// Resolve the level folder. Embedded presets use the stock VFS/loader path;
 	// other procedural presets are generated as needed, and prebuilt retail
@@ -1360,8 +1376,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 	}
 	else if (!prebuilt && preset.Role != EViewerRole::Client)
 	{
-		Sandbox::RemoveLevel(folder.c_str());
-		if (!Sandbox::BuildLevel(preset.Terrain, folder.c_str(), preset.Resources))
+		if (!Sandbox::BuildLevel(preset.Terrain, folder.c_str(), preset.Resources, EmbeddedResources))
 		{
 			Msg("! Level viewer: Sandbox::BuildLevel failed for folder '%s'.", folder.c_str());
 			return;
@@ -1395,6 +1410,23 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 	}
 
 	SViewerPreset configured = preset;
+	if (!configured.SceneFile.empty())
+	{
+		SViewerPreset restored;
+		if (CViewerSceneStorage::ReadPreset(configured.SceneFile.c_str(), restored, u32(configured.EditorKind)))
+		{
+			configured = restored;
+			configured.SceneFile = preset.SceneFile;
+			prebuilt = configured.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel;
+		}
+		else
+		{
+			Msg("! Level viewer: saved scene '%s' could not be decoded", configured.SceneFile.c_str());
+			configured.SceneFile.clear();
+		}
+	}
+	if (configured.EditorKind == EViewerEditorKind::OgfPreview || configured.EditorKind == EViewerEditorKind::MaterialEditor)
+		configured.Resources.set(u32(ELevelResource::PhysicsWorld), false);
 	ModeInstance = CreateViewerEditor(configured.EditorKind);
 	if (ModeInstance != nullptr)
 		ModeInstance->Configure(configured);
@@ -1407,6 +1439,10 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 
 	Preset = configured;
 	WindowState.Preset = configured;
+	WindowState.TerrainKind = int(configured.Terrain.Kind);
+	WindowState.AnalyticPreset = int(configured.Terrain.Analytic);
+	xr_strcpy(WindowState.HeightmapPath, configured.Terrain.HeightmapPath.c_str());
+	xr_strcpy(WindowState.PrebuiltLevel, configured.Terrain.PrebuiltLevel.c_str());
 	ViewerState.RequestedEditorKind = configured.EditorKind;
 	if (ModeInstance != nullptr)
 		ModeInstance->OnEnter(*this);
@@ -1730,6 +1766,12 @@ EResourceState CViewerSession::ResourceState(ELevelResource res) const
 
 bool CViewerSession::SetResourceNow(ELevelResource resource, bool enabled)
 {
+	if (resource == ELevelResource::PhysicsWorld && enabled && IsActive() && GetLevel() != nullptr && (Preset.EditorKind == EViewerEditorKind::OgfPreview || Preset.EditorKind == EViewerEditorKind::MaterialEditor))
+	{
+		GetLevel()->LevelDesc.Resources.set(u32(ELevelResource::PhysicsWorld), false);
+		GetLevel()->SetResourceState(ELevelResource::PhysicsWorld, EResourceState::NotLoaded);
+		return true;
+	}
 	if (!IsActive())
 	{
 		Msg("! Level viewer: resource toggle ignored - no active sandbox session");
@@ -2760,53 +2802,52 @@ void CViewerSession::ReleaseSessionRender()
 void CViewerSession::UploadTerrainToGpuPool()
 {
 	ReleaseRuntimeTerrainScene();
+	if (!RebuildRuntimeTerrainScene(GpuPool) && IsActive() && GetLevel() != nullptr)
+	{
+		SessionTerrainScene = false;
+		GetLevel()->SetResourceState(ELevelResource::RenderScene, EResourceState::Failed);
+	}
+}
 
+bool CViewerSession::RebuildRuntimeTerrainScene(CViewerGpuPool& pool)
+{
 	if (Preset.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel)
-		return;
+		return true;
 	if (!IsActive() || GetLevel() == nullptr || !GetLevel()->GetLevelDesc().Resources.test(u32(ELevelResource::RenderScene)))
 	{
 		if (IsActive() && GetLevel() != nullptr)
 			GetLevel()->SetResourceState(ELevelResource::RenderScene, EResourceState::NotLoaded);
-		return;
+		return true;
 	}
 
 	Sandbox::STerrainMesh mesh = Sandbox::BuildTerrainMesh(Preset.Terrain);
-	if (!mesh.Verts.empty() && !mesh.Tris.empty())
+	if (mesh.Verts.empty() || mesh.Tris.empty() || g_dedicated_server || SessionRender == nullptr)
+		return false;
+	// CDB::TRI carries a 4-byte material field after the 3 indices - pack plain
+	// u32 indices for the GPU.
+	xr_vector<u32> indices;
+	indices.resize(mesh.Tris.size() * 3);
+	for (size_t t = 0; t < mesh.Tris.size(); ++t)
 	{
-		// CDB::TRI carries a 4-byte material field after the 3 indices - pack plain
-		// u32 indices for the GPU.
-		xr_vector<u32> indices;
-		indices.resize(mesh.Tris.size() * 3);
-		for (size_t t = 0; t < mesh.Tris.size(); ++t)
-		{
-			indices[t * 3 + 0] = mesh.Tris[t].verts[0];
-			indices[t * 3 + 1] = mesh.Tris[t].verts[1];
-			indices[t * 3 + 2] = mesh.Tris[t].verts[2];
-		}
-
-		// Inject the same mesh into the stock deferred pipeline as level static
-		// geometry: the renderer wraps it in one synthetic outdoor sector, so the
-		// parallel pass draws the terrain lit and textured and dynamic objects get a
-		// valid sector. The UV scale keeps the format's [-32, 32) texcoord range for
-		// any terrain size.
-		if (!g_dedicated_server && SessionRender != nullptr)
-		{
-			const float uvScale = std::min(0.25f, 30.f / std::max(Preset.Terrain.Size * 0.5f, 1.f));
-			SessionTerrainScene = SessionRender->CreateRuntimeTerrainScene(
-				mesh.Verts.data(), u32(mesh.Verts.size()),
-				indices.data(), u32(indices.size()),
-				uvScale, ViewerSessionDetail::TerrainTextureName(), &GpuPool) != nullptr;
-			if (SessionTerrainScene)
-				Msg("* Level viewer: terrain injected into the deferred pipeline (%u verts, %u tris)", u32(mesh.Verts.size()), u32(mesh.Tris.size()));
-		}
+		indices[t * 3 + 0] = mesh.Tris[t].verts[0];
+		indices[t * 3 + 1] = mesh.Tris[t].verts[1];
+		indices[t * 3 + 2] = mesh.Tris[t].verts[2];
 	}
 
-	if (IsActive() && GetLevel() != nullptr)
-	{
-		if (SessionTerrainScene)
-			GetLevel()->LevelDesc.Resources.set(u32(ELevelResource::RenderScene), true);
-		GetLevel()->SetResourceState(ELevelResource::RenderScene, SessionTerrainScene ? EResourceState::Ready : EResourceState::Failed);
-	}
+	// Inject the same mesh into the stock deferred pipeline as level static
+	// geometry: the renderer wraps it in one synthetic outdoor sector, so the
+	// parallel pass draws the terrain lit and textured and dynamic objects get a
+	// valid sector. The UV scale keeps the format's [-32, 32) texcoord range for
+	// any terrain size.
+	const float uvScale = std::min(0.25f, 30.f / std::max(Preset.Terrain.Size * 0.5f, 1.f));
+	if (SessionRender->CreateRuntimeTerrainScene(mesh.Verts.data(), u32(mesh.Verts.size()), indices.data(), u32(indices.size()), uvScale,
+		ViewerSessionDetail::TerrainTextureName(), &pool) == nullptr)
+		return false;
+	SessionTerrainScene = true;
+	GetLevel()->LevelDesc.Resources.set(u32(ELevelResource::RenderScene), true);
+	GetLevel()->SetResourceState(ELevelResource::RenderScene, EResourceState::Ready);
+	Msg("* Level viewer: terrain injected into the deferred pipeline (%u verts, %u tris)", u32(mesh.Verts.size()), u32(mesh.Tris.size()));
+	return true;
 }
 
 void CViewerSession::SetCameraFocus(const Fvector& focus, float distance, float pitch)
@@ -2844,7 +2885,7 @@ void CViewerSession::UpdateFreeCamera()
 	// Free camera. Movement input is applied only while the free cam is active and
 	// the viewer captures input, but the session-local view matrix is rebuilt every
 	// tick regardless so the viewport always renders from a valid transform.
-	if (ViewerState.FreeCamActive && GImGUIManager->IsCapturingInputs())
+	if (ViewerState.FreeCamActive && (ModeInstance == nullptr || ModeInstance->FreeCameraEnabled()) && GImGUIManager->IsCapturingInputs())
 	{
 		const ImGuiIO& io = ImGui::GetIO();
 		const float dt = Device.fTimeDelta;

@@ -12,6 +12,7 @@ enum class ECompassSpotKind : u8
     Npc
 };
 
+class CAI_Space;
 class CMapSpot;
 class CMiniMapSpot;
 class CMapSpotPointer;
@@ -58,7 +59,9 @@ protected:
 	CMapSpot*				m_complex_spot_border_na;
 
 	ALife::_OBJECT_ID		m_objectID;
-	CSE_ALifeDynamicObject*	m_owner_se_object;
+	CSE_ALifeDynamicObject*	m_owner_se_object = nullptr;
+	CAI_Space* m_ai_space = nullptr;
+	bool m_owner_resolved = false;
 	int						m_ttl;
 	u32						m_actual_time;
 	Fvector					m_position_global; //last global position, actual time only current frame 
@@ -96,7 +99,12 @@ protected:
 	CMapSpotPointer*		GetSpotPointer					(CMapSpot* sp);
 	CMapSpot*				GetSpotBorder					(CMapSpot* sp);
 public:
-							CMapLocation					(const char* type, ALife::_OBJECT_ID object_id, bool is_user_loc = false);
+							CMapLocation					(const char* type, ALife::_OBJECT_ID object_id, bool is_user_loc = false, CAI_Space* aiSpace = nullptr);
+	void BindAIContext(CAI_Space& aiSpace);
+	CAI_Space& ContextAI() const;
+#if defined(IXRAY_UNIT_TEST)
+	const CAI_Space* AIContextForTest() const { return m_ai_space; }
+#endif
 virtual ~CMapLocation					() override;
 virtual void			destroy							() override;
 
@@ -177,7 +185,7 @@ class CRelationMapLocation : public CMapLocation
 protected:
 	bool					IsVisible							() const {return m_b_visible;};
 public:
-							CRelationMapLocation			(const shared_str& type, ALife::_OBJECT_ID object_id, ALife::_OBJECT_ID pInvOwnerActorID);
+							CRelationMapLocation			(const shared_str& type, ALife::_OBJECT_ID object_id, ALife::_OBJECT_ID pInvOwnerActorID, CAI_Space* aiSpace = nullptr);
 	virtual ~CRelationMapLocation			() override;
 	virtual bool			Update							() override;
 

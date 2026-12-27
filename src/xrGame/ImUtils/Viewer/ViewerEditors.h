@@ -3,8 +3,10 @@
 #include "../../GameObject.h"
 #include "../../ParticlesObject.h"
 #include "../../../Include/xrRender/ParticleDefinition.h"
+#include "../../../Include/xrRender/Kinematics.h"
 
 #include "ViewerModes.h"
+#include "../AssetBrowser.h"
 
 class CGameObject;
 class CParticlesObject;
@@ -22,6 +24,24 @@ namespace ImUtils::Viewer
 		bool ScriptCallbacksEnabled() const override { return false; }
 		bool UsedAI_Locations() override { return false; }
 		bool register_schedule() const override { return false; }
+		bool renderable_ShadowGenerate() override { return true; }
+		bool renderable_ShadowReceive() override { return true; }
+		void OnChangeVisual() override
+		{
+			CGameObject::OnChangeVisual();
+			if (IKinematics* skeleton = Visual() != nullptr ? Visual()->dcast_PKinematics() : nullptr)
+			{
+				skeleton->CalculateBones_Invalidate();
+				skeleton->CalculateBones(true);
+			}
+		}
+		void renderable_Render() override
+		{
+			++RenderCalls;
+			::Render->set_Object(this);
+			CGameObject::renderable_Render();
+		}
+		u32 RenderCallsForTest() const { return RenderCalls; }
 
 	protected:
 		void spawn_supplies() override {}
@@ -29,13 +49,17 @@ namespace ImUtils::Viewer
 	private:
 		bool Spawned = false;
 		bool Registered = false;
+		u32 RenderCalls = 0;
 	};
 
 	class CViewerOgfEditor : public CViewerEditor
 	{
 	public:
+		static constexpr float RotationDegreesPerPixel = 0.3f;
 		const char* Name() const override { return "OGF Viewer"; }
+		bool FreeCameraEnabled() const override { return false; }
 		void Configure(SViewerPreset& preset) override;
+		void OnEnter(CViewerSession& session) override;
 		void OnSessionReady(CViewerSession& session) override;
 		void OnExit(CViewerSession& session) override;
 		void TickEditor(CViewerSession& session) override;
@@ -52,6 +76,18 @@ namespace ImUtils::Viewer
 		float RotationPitchAngle() const { return RotationPitch; }
 		void ReleasePreview(CViewerSession& session);
 		CGameObject* PreviewObject(CViewerSession& session) const;
+#if defined(IXRAY_UNIT_TEST)
+		u32 ModelCountForTest() const { return ModelBrowser.Count(); }
+		const char* PreviewPathForTest() const { return PreviewPath; }
+		bool LoadAlternateModelForTest(CViewerSession& session);
+		bool CameraBoundsValidForTest(const CViewerSession& session) const;
+		float PreviewBottomForTest() const;
+		float PreviewGroundForTest() const { return PreviewGroundHeight; }
+		bool LightingReadyForTest();
+		bool SkeletonReadyForTest();
+		u32 RenderCallsForTest() const { return Preview != nullptr ? Preview->RenderCallsForTest() : 0; }
+		bool PrivateVisualReadyForTest() const { return PrivateVisualValidated; }
+#endif
 
 	protected:
 		void DrawEditor(CViewerSession& session) override;
@@ -65,7 +101,25 @@ namespace ImUtils::Viewer
 
 	private:
 		bool RotationChanged = false;
-		bool ReplacePreview(CViewerSession& session, const char* path, bool duplicateVisual);
+		bool OrbitInitialized = false;
+		bool OrbitLeftDrag = false;
+		bool OrbitRightDrag = false;
+		s32 LastOrbitInputFrame = -1;
+		Fvector PreviewPosition = {};
+		Fvector OrbitFocus = {};
+		Fvector OrbitFocusTarget = {};
+		Fvector OrbitCameraPosition = {};
+		float OrbitDistance = 2.5f;
+		float OrbitTargetDistance = 2.5f;
+		float OrbitMinimumDistance = 0.2f;
+		float OrbitRadius = 0.1f;
+		float PreviewGroundHeight = 0.f;
+		AssetBrowser::CBrowser ModelBrowser;
+		void UpdateOrbitCamera(CViewerSession& session);
+		bool ReplacePreview(CViewerSession& session, const char* path);
+#if defined(IXRAY_UNIT_TEST)
+		bool PrivateVisualValidated = false;
+#endif
 	};
 
 	class CViewerMaterialEditor : public CViewerOgfEditor
@@ -79,6 +133,8 @@ namespace ImUtils::Viewer
 		bool WriteState(IWriter& state) override;
 		bool ReadState(IReader& state) override;
 		void Restored(CViewerSession& session) override;
+		u32 ShaderCountForTest() const { return ShaderBrowser.Count(); }
+		u32 TextureCountForTest() const { return TextureBrowser.Count(); }
 
 	protected:
 		void DrawEditor(CViewerSession& session) override;
@@ -87,6 +143,8 @@ namespace ImUtils::Viewer
 		bool ApplyMaterial(CViewerSession& session);
 		char ShaderPath[128] = {};
 		char TexturePath[256] = {};
+		AssetBrowser::CBrowser ShaderBrowser;
+		AssetBrowser::CBrowser TextureBrowser;
 	};
 
 	class CViewerParticleEditor : public CViewerEditor
@@ -122,6 +180,8 @@ namespace ImUtils::Viewer
 		void StopEffect(CViewerSession& session, bool destroy = true);
 		bool PlayingForTest() const { return Effect != nullptr && Effect->IsPlaying(); }
 		float SourceRateForTest() const { return SourceRate; }
+		u32 CatalogCountForTest() const { return ParticleBrowser.Count(); }
+		const char* EffectNameForTest() const { return EffectName; }
 
 	protected:
 		void DrawEditor(CViewerSession& session) override;
@@ -141,6 +201,8 @@ namespace ImUtils::Viewer
 		float Scale = 2.f;
 		float SourceRate = -1.f;
 		u32 NextStatsMs = 0;
+		bool LoopPreview = true;
+		AssetBrowser::CBrowser ParticleBrowser;
 	};
 
 	class CViewerAiEditor : public CViewerEditor

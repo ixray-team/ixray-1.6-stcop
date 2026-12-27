@@ -135,8 +135,8 @@ CLevel::CLevel() :
 	m_pBulletManager			= new CBulletManager();
 	shell_manager				= new SShellManager();
 
-	m_map_manager				= new CMapManager();
-	m_game_task_manager			= new CGameTaskManager();
+	m_map_manager				= new CMapManager(this);
+	m_game_task_manager			= new CGameTaskManager(this);
 
 //----------------------------------------------------
 	m_bNeed_CrPr				= false;
@@ -1701,6 +1701,7 @@ void CLevel::ReleaseAlifeScriptBindings()
 
 void CLevel::OnAlifeSimulatorUnLoaded()
 {
+	xrCriticalSectionGuard guard(MapManager().UpdateCS);
 	MapManager().ReleaseStorage();
 	GameTaskManager()->ReleaseStorage();
 }
@@ -1708,8 +1709,12 @@ void CLevel::OnAlifeSimulatorUnLoaded()
 void CLevel::OnAlifeSimulatorLoaded()
 {
 	PROF_EVENT(__FUNCTION__);
-	MapManager().ResetStorage();
-	GameTaskManager()->ResetStorage();
+	{
+		xrCriticalSectionGuard guard(MapManager().UpdateCS);
+		MapManager().ResetStorage();
+		MapManager().BindStorageContext();
+		GameTaskManager()->ResetStorage();
+	}
 
 	if ((IsGameTypeSingle() || IsServer()) && m_upgrade_manager == nullptr)
 		m_upgrade_manager = new inventory::upgrade::Manager();

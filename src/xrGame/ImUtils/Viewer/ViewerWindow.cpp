@@ -17,6 +17,7 @@
 #include "../../Actor.h"
 #include "../../../xrEngine/CameraManager.h"
 #include "../../../xrEngine/x_ray.h"
+#include "../../../xrEngine/Autotest.h"
 #include "../../../xrPhysics/IPHWorld.h"
 #include "../../ActorEffector.h"
 
@@ -1000,6 +1001,10 @@ namespace ViewerWindowDetail
 				clientView != nullptr && clientView->Local(), serverPlayer != nullptr ? serverPlayer->ID() : 0, clientPlayer != nullptr ? clientPlayer->ID() : 0,
 				independentCameras ? serverPlayer->Cameras().Position().distance_to(clientPlayer->Cameras().Position()) : 0.f,
 				server->ActorMovementDistance(), client->ActorMovementDistance(), passed ? "PASS" : "FAIL");
+#if defined(IXRAY_UNIT_TEST)
+			if (Autotest::Active())
+				Autotest::Complete(passed);
+#endif
 		}
 	};
 
@@ -1024,6 +1029,7 @@ namespace ViewerWindowDetail
 	// Panel dimensions are applied to the target through the request queue.
 	void DrawViewport(CViewerSession& session)
 	{
+		session.ViewerState.ViewportHovered = false;
 		if (!ImGui::CollapsingHeader("Viewport", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
@@ -1036,11 +1042,21 @@ namespace ViewerWindowDetail
 		const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
 		const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		const auto drawScene = [&session, canvasSize](ImTextureRef texture, const ImVec2& uv0, const ImVec2& uv1)
+		{
+			const ImVec2 position = ImGui::GetCursorScreenPos();
+			ImGui::Image(texture, canvasSize, uv0, uv1);
+			ImGui::SetCursorScreenPos(position);
+			ImGui::SetNextItemAllowOverlap();
+			ImGui::InvisibleButton("##ViewerSceneInput", canvasSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+			session.ViewerState.ViewportHovered = ImGui::IsItemHovered();
+			session.UiProbeObserve("Viewport orbit", false);
+		};
 
 		if (state.Primary && state.HasRenderScene)
 		{
 			const auto Crop = ViewerViewport::CenteredCoverCrop(float(Device.Width), float(Device.Height), canvasSize.x, canvasSize.y);
-			ImGui::Image(GRHI->DevicePtr->RenderSRV, canvasSize, ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
+			drawScene(GRHI->DevicePtr->RenderSRV, ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
 		}
 		else
 		{
@@ -1048,7 +1064,7 @@ namespace ViewerWindowDetail
 			const float SourceHeight = float(session.Renderer.IsReady() ? session.Renderer.ViewportHeight() : state.ViewportHeight);
 			const auto Crop = ViewerViewport::CenteredCoverCrop(SourceWidth, SourceHeight, canvasSize.x, canvasSize.y);
 			if (session.Renderer.IsReady())
-				ImGui::Image(session.Renderer.ViewSRV(), canvasSize, ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
+				drawScene(session.Renderer.ViewSRV(), ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
 			else
 				drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), IM_COL32(12, 16, 20, 255));
 			if (!session.IsActive())
@@ -1087,12 +1103,12 @@ namespace ViewerWindowDetail
 		}
 	}
 
-	void DrawTerrainEditor(SViewerWindowState& ui, bool sessionBusy)
+	void DrawTerrainEditor(CViewerSession& session, SViewerWindowState& ui)
 	{
 		if (!ImGui::CollapsingHeader("Terrain", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
-		ImGui::BeginDisabled(sessionBusy);
+		ImGui::BeginDisabled(session.State() == EViewerSessionState::Starting);
 
 		const char* terrainKinds[] = { "Flat", "Analytic", "Heightmap", "Prebuilt level" };
 		ImGui::Combo("Kind", &ui.TerrainKind, terrainKinds, IM_ARRAYSIZE(terrainKinds));
@@ -1133,6 +1149,16 @@ namespace ViewerWindowDetail
 		}
 
 		ImGui::EndDisabled();
+		ImGui::TextDisabled("Terrain is editable in every viewer. Apply it explicitly to recreate the level without touching the primary game.");
+		if (ImGui::Button("Apply terrain and restart"))
+		{
+			ui.SyncToPreset();
+			ui.Preset.SceneFile.clear();
+			SViewerRequest request;
+			request.Type = EViewerRequest::StartSession;
+			request.Preset = ui.Preset;
+			session.PushRequest(request);
+		}
 	}
 
 	void DrawResourceMaskEditor(SViewerWindowState& ui, bool sessionBusy)
@@ -1252,7 +1278,10 @@ namespace ViewerWindowDetail
 		auto resourceToggle = [&session](ELevelResource resource, const char* label)
 		{
 			bool enabled = session.GetLevel()->GetLevelDesc().Resources.test(u32(resource));
+			const bool previewPhysics = resource == ELevelResource::PhysicsWorld && (session.ActivePreset().EditorKind == EViewerEditorKind::OgfPreview || session.ActivePreset().EditorKind == EViewerEditorKind::MaterialEditor);
+			ImGui::BeginDisabled(previewPhysics);
 			const bool changed = ImGui::Checkbox(label, &enabled);
+			ImGui::EndDisabled();
 			session.UiProbeObserve(label, changed);
 			if (changed)
 			{
@@ -1549,6 +1578,12 @@ namespace ViewerWindowDetail
 		}
 		ui.Preset.EditorKind = kind;
 		ui.SyncToPreset();
+		if (CViewerSceneStorage::HasScenes(kind))
+		{
+			session.OpenSavedScenes(CViewerSceneStorage::Folder(kind));
+			return;
+		}
+		ui.Preset.SceneFile.clear();
 		SViewerRequest request;
 		request.Type = EViewerRequest::StartSession;
 		request.Preset = ui.Preset;
@@ -1641,6 +1676,7 @@ void RegisterViewerConsoleCommand()
 	// the viewer opens only when the user clicks the menu item (that click is
 	// the open edge that auto-starts the session).
 	ViewerWindowVisible() = false;
+	CViewerEditorHistory::DiscardTemporaryFiles();
 
 	CMD1(CCC_LevelViewer, "level_viewer");
 	CMD1(CCC_ViewerSpawn, "viewer_spawn");
@@ -1740,7 +1776,7 @@ namespace ViewerWindowDetail
 						ImGui::TableNextRow();
 						ImGui::TableSetColumnIndex(0);
 						ImGui::SeparatorText("Level preset and resources");
-						ViewerWindowDetail::DrawTerrainEditor(ui, session.State() != EViewerSessionState::Idle);
+						ViewerWindowDetail::DrawTerrainEditor(session, ui);
 						ViewerWindowDetail::DrawResourceMaskEditor(ui, session.State() != EViewerSessionState::Idle);
 						ViewerWindowDetail::DrawResourceStates(session);
 						ViewerWindowDetail::DrawLiveToggles(session);
@@ -1787,11 +1823,14 @@ void RenderViewerWindow()
 		}
 		if (visible)
 		{
-			if (CViewerSession* session = ViewerSessionAt(0); session != nullptr && session->ActivePreset().EditorKind == binding.Kind)
+			CViewerSession* session = ViewerSessionAt(0);
+			if (session != nullptr && (session->ActivePreset().EditorKind == binding.Kind || session->ViewerState.RequestedEditorKind == binding.Kind))
 			{
 				string64 title;
-				xr_sprintf(title, "%s##LevelViewer0", session->Mode() != nullptr ? session->Mode()->Name() : "Level Sandbox");
+				xr_sprintf(title, "%s##LevelViewer0", session->Mode() != nullptr ? session->Mode()->Name() : binding.Name);
 				ViewerWindowDetail::DrawEditorWindow(*session, visible, title);
+				if (session->GetWindowState().ShowScenePicker)
+					session->DrawSavedScenes();
 			}
 		}
 	}

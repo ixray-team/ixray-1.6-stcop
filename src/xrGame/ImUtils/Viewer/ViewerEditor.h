@@ -25,6 +25,8 @@ namespace ImUtils::Viewer
 		Redo,
 		ApplyMemory,
 		TestHistory,
+		SelectHistory,
+		SaveScene,
 		Play,
 		Stop,
 		Save,
@@ -64,6 +66,7 @@ namespace ImUtils::Viewer
 	public:
 		virtual ~IViewerMode() = default;
 		virtual const char* Name() const = 0;
+		virtual bool FreeCameraEnabled() const { return true; }
 		virtual void Configure(SViewerPreset& preset) {}
 		virtual void OnEnter(CViewerSession& session) {}
 		virtual void OnExit(CViewerSession& session) {}
@@ -86,9 +89,16 @@ namespace ImUtils::Viewer
 		SViewerMemoryConfig MemoryConfig;
 		CViewerCpuPool CpuPool;
 		CViewerEditorHistory History;
+#if defined(IXRAY_UNIT_TEST)
+		bool CommitHistoryForTest(const char* label) { return CommitHistory(label); }
+		bool VerifyMemoryRollbackForTest(CViewerSession& session);
+#endif
 
 	protected:
 		CViewerSession* EditorSession = nullptr;
+		char SceneName[64] = "scene";
+		CMemoryWriter PendingSceneState;
+		int HistoryVisibleEntries = 10;
 		virtual const char* HistoryFolder() const { return "viewer"; }
 		virtual bool HasPersistentState() const { return false; }
 		virtual bool WriteState(IWriter& state) { return true; }
@@ -100,6 +110,7 @@ namespace ImUtils::Viewer
 		virtual void TickEditor(CViewerSession& session) {}
 		virtual bool EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) { return false; }
 		bool CommitHistory(const char* label);
+		bool RestoreEntry(CViewerSession& session, u64 id);
 		bool RestoreLatest(CViewerSession& session);
 		bool Undo(CViewerSession& session);
 		bool Redo(CViewerSession& session);

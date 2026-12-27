@@ -27,30 +27,32 @@
 
 const char* alife_section = "alife";
 
-void restart_all				()
+void restart_all(CAI_Space& aiSpace, CLevel* owner)
 {
 	PROF_EVENT("restart_all");
 	if (Core.ParamsData.test(ECoreParams::keep_lua))
-	{
 		return;
-	}
 
-	const bool parallel = g_pGameLevel != nullptr && g_pGameLevel->IsParallel();
+	const bool parallel = owner != nullptr ? owner->IsParallel() : g_pGameLevel != nullptr && g_pGameLevel->IsParallel();
 	if (!parallel && !g_AppInfo.IsAsyncLoadThread())
-		MainMenu()->DestroyInternal	(true);
+		MainMenu()->DestroyInternal(true);
 
-	Level().ReleaseAlifeScriptBindings();
+	if (owner != nullptr)
+	{
+		owner->ReleaseAlifeScriptBindings();
+		owner->FrameworkOnFrame.reset();
+	}
 	object_factory();
 	if (g_object_factory != nullptr)
-		g_object_factory->release_script_engine(ai().get_script_engine());
+		g_object_factory->release_script_engine(aiSpace.get_script_engine());
 
 	ClearCachedIniFiles();
-	Level().FrameworkOnFrame.reset();
-	ai().script_engine().init	();
-	ai().script_engine().functor("___ixr_engine_callbacks.on_frame", Level().FrameworkOnFrame);
+	aiSpace.script_engine().init();
+	if (owner != nullptr)
+		aiSpace.script_engine().functor("___ixr_engine_callbacks.on_frame", owner->FrameworkOnFrame);
 
 #ifdef DEBUG
-	ai().moving_objects().clear	();
+	aiSpace.moving_objects().clear();
 #endif // DEBUG
 }
 
@@ -60,9 +62,12 @@ CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
 	CALifeSimulatorBase(server, alife_section)
 {
 	PROF_EVENT("CALifeSimulator::CALifeSimulator");
-	restart_all();
-
-	ai().set_alife				(this);
+	CLevel* owner = m_server->GetOwnerLevel();
+	if (owner == nullptr && g_pGameLevel != nullptr)
+		owner = static_cast<CLevel*>(g_pGameLevel);
+	CAI_Space& aiSpace = owner != nullptr && owner->Services.AI != nullptr ? *owner->Services.AI : ai();
+	restart_all(aiSpace, owner);
+	aiSpace.set_alife(this);
 
 	setup_command_line			(command_line);
 
@@ -85,7 +90,7 @@ CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
 
 	const char*						start_game_callback = pSettings->r_string(alife_section,"start_game_callback");
 	luabind::functor<void>		functor;
-	R_ASSERT2					(ai().script_engine().functor(start_game_callback,functor),"failed to get start game callback");
+	R_ASSERT2					(aiSpace.script_engine().functor(start_game_callback,functor),"failed to get start game callback");
 	functor						();
 
 	if (Device.IsEditorMode())
@@ -104,7 +109,9 @@ CALifeSimulator::CALifeSimulator(xrServer* server, shared_str* command_line) :
 
 CALifeSimulator::~CALifeSimulator		()
 {
-	VERIFY						(!ai().get_alife());
+	CLevel* owner = m_server->GetOwnerLevel();
+	CAI_Space* aiSpace = owner != nullptr ? owner->Services.AI : nullptr;
+	VERIFY((aiSpace != nullptr ? aiSpace : &ai())->get_alife() == nullptr);
 
 	configs_type::iterator i	= m_configs_lru.begin();
 	configs_type::iterator const e	= m_configs_lru.end();
@@ -115,8 +122,10 @@ CALifeSimulator::~CALifeSimulator		()
 void CALifeSimulator::destroy			()
 {
 	CALifeUpdateManager::destroy();
-	VERIFY						(ai().get_alife());
-	ai().set_alife				(0);
+	CLevel* owner = m_server->GetOwnerLevel();
+	CAI_Space& aiSpace = owner != nullptr && owner->Services.AI != nullptr ? *owner->Services.AI : ai();
+	VERIFY(aiSpace.get_alife());
+	aiSpace.set_alife(nullptr);
 }
 
 void CALifeSimulator::setup_simulator	(CSE_ALifeObject *object)

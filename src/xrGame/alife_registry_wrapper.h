@@ -19,10 +19,12 @@ public:
 	IC	void		init					(ALife::_OBJECT_ID id) {holder_id = id;}
 	
 	typename _registry_type::_data&			objects					();
+	typename _registry_type::_data&			objects					(CAI_Space& aiSpace);
 	typename _registry_type::_data&			objects_local			();
 	const typename _registry_type::_data*	objects_ptr				();
 
 	typename _registry_type::_data&			objects					(ALife::_OBJECT_ID id);
+	typename _registry_type::_data&			objects					(CAI_Space& aiSpace, ALife::_OBJECT_ID id);
 	typename _registry_type::_data&			objects_local			(ALife::_OBJECT_ID id);
 	const typename _registry_type::_data*	objects_ptr				(ALife::_OBJECT_ID id);
 
@@ -90,6 +92,23 @@ typename _registry_type::_data& CALifeRegistryWrapper<_registry_type>::objects(A
 
 
 template <typename _registry_type>
+typename _registry_type::_data& CALifeRegistryWrapper<_registry_type>::objects(CAI_Space& aiSpace, ALife::_OBJECT_ID id)
+{
+	if (aiSpace.get_alife() == nullptr || !aiSpace.alife().initialized())
+		return objects_local(id);
+
+	typename _registry_type::_data* registry = aiSpace.alife().registry((_registry_type*)nullptr).object(id, true);
+	if (registry == nullptr)
+	{
+		typename _registry_type::_data new_registry;
+		aiSpace.alife().registry((_registry_type*)nullptr).add(id, new_registry, false);
+		registry = aiSpace.alife().registry((_registry_type*)nullptr).object(id, true);
+		VERIFY(registry);
+	}
+	return *registry;
+}
+
+template <typename _registry_type>
 const typename _registry_type::_data* CALifeRegistryWrapper<_registry_type>::objects_ptr	()
 {
 	return objects_ptr(holder_id);
@@ -99,6 +118,12 @@ template <typename _registry_type>
 typename _registry_type::_data& CALifeRegistryWrapper<_registry_type>::objects	()
 {
 	return objects(holder_id);
+}
+
+template <typename _registry_type>
+typename _registry_type::_data& CALifeRegistryWrapper<_registry_type>::objects(CAI_Space& aiSpace)
+{
+	return objects(aiSpace, holder_id);
 }
 
 template <typename _registry_type>

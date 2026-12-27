@@ -882,6 +882,12 @@ void LevelInspector::OnRender()
 	PROF_EVENT(__FUNCTION__);
 	if (g_pGameLevel == nullptr)
 		return;
+#if defined(IXRAY_UNIT_TEST)
+	TestSkeletonBonesSubmitted = 0;
+	TestSkeletonLinksSubmitted = 0;
+	TestSkeletonVerticesSubmitted = 0;
+	TestPhysicsBoundsSubmitted = 0;
+#endif
 	if (Streaming)
 		key_toggle_mode = true;
 	Fmatrix Pold, Vold, FTold;
@@ -2582,7 +2588,26 @@ void LevelInspector::DrawAttachmentSkeletons(CInventoryItem* item, bool hud)
 void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform, CGameObject* GO)
 {
 	if (m_skeleton_flags.test(ESKELETON_INFO::ESI_NONE))
+		return;
+	if (pKinematics == nullptr)
 	{
+		if (GO != nullptr && GO->Visual() != nullptr && m_skeleton_flags.test(ESKELETON_INFO::ESI_PH_BBOX))
+		{
+			Fvector center, halfSize;
+			GO->Visual()->getVisData().box.get_CD(center, halfSize);
+			Fobb bounds;
+			bounds.m_translate = center;
+			bounds.m_halfsize = halfSize;
+			bounds.m_rotate.identity();
+			Fmatrix world;
+			bounds.xform_get(world);
+			world.mulA_43(GO->XFORM());
+			bounds.xform_set(world);
+			append_obb(bounds, color_rgba(255, 180, 30, 255), color_rgba(255, 180, 30, 20));
+#if defined(IXRAY_UNIT_TEST)
+			++TestPhysicsBoundsSubmitted;
+#endif
+		}
 		return;
 	}
 	u32 lines_color = color_rgba(0, 255, 0, 255);
@@ -2681,7 +2706,7 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 					DrawObjectInfo(GO, obb.m_translate, { 0.f, 0.f });
 			}
 
-			if (dist_to_cam_sqr < _sqr(box_hs.magnitude() * 5.f))
+			if (dist_to_cam_sqr < _sqr(std::max(1.5f, box_hs.magnitude() * 8.f)))
 			{
 				if (m_skeleton_flags.test(ESKELETON_INFO::ESI_BONES))
 				{
@@ -2692,6 +2717,9 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 					bone_xform.mulA_43(xform);
 					append_axis(bone_xform, 1.0f);
 					append_ellipse(bone_xform, color_rgba(0, 0, 0, 255), color_rgba(255, 100, 10, 50));
+#if defined(IXRAY_UNIT_TEST)
+					++TestSkeletonBonesSubmitted;
+#endif
 				}
 				if (m_skeleton_flags.test(ESKELETON_INFO::ESI_BONES_INFO))
 				{
@@ -2708,6 +2736,9 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 					CBoneData& bone_data = pKinematics->LL_GetData(bone.second);
 					IBoneData& ibone_data = bone_data;
 					u16	num_children = ibone_data.GetNumChildren();
+#if defined(IXRAY_UNIT_TEST)
+					TestSkeletonLinksSubmitted += num_children;
+#endif
 					for (int i = 0; i < num_children; ++i)
 					{
 						child_xform = pKinematics->LL_GetTransform(ibone_data.GetChild(i).GetSelfID());
@@ -2724,6 +2755,9 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 			m_vertices.reserve(pKinematics->GetFacesCount() * 3);
 
 			pKinematics->EnumBoneVertices(m_vertices);
+#if defined(IXRAY_UNIT_TEST)
+			TestSkeletonVerticesSubmitted += u32(m_vertices.size());
+#endif
 			int counter = 0;
 			Fvector buff[3];
 			for (Fvector& vert : m_vertices)
@@ -2839,6 +2873,23 @@ void LevelInspector::DrawSkeleton(IKinematics* pKinematics, const Fmatrix& xform
 				aabb.setb(box_c, box_hs);
 				append_aabb(aabb, lines_color, triangles_color);
 			}
+		}
+		else if (GO->Visual() != nullptr && m_skeleton_flags.test(ESKELETON_INFO::ESI_PH_BBOX))
+		{
+			Fvector center, halfSize;
+			GO->Visual()->getVisData().box.get_CD(center, halfSize);
+			Fobb bounds;
+			bounds.m_translate = center;
+			bounds.m_halfsize = halfSize;
+			bounds.m_rotate.identity();
+			Fmatrix world;
+			bounds.xform_get(world);
+			world.mulA_43(GO->XFORM());
+			bounds.xform_set(world);
+			append_obb(bounds, color_rgba(255, 180, 30, 255), color_rgba(255, 180, 30, 20));
+#if defined(IXRAY_UNIT_TEST)
+			++TestPhysicsBoundsSubmitted;
+#endif
 		}
 	}
 }
@@ -3452,9 +3503,11 @@ void LevelInspector::DrawObjectsInfo()
 
 	if (!visible_currents)
 	{
-		if (!RQ.IsStatic())
+		if (RQ.valid() && !RQ.IsStatic())
 		{
 			auto Obj = const_cast<CObject*>(RQ.GetDynamic());
+			if (Obj == nullptr)
+				return;
 			if ((Obj->SpatialComponent->type & ESPATIAL_TYPE::SHAPE) != ESPATIAL_TYPE::NONE)
 			{
 				CCF_Shape* ccfshape = (CCF_Shape*)(Obj->CFORM());
@@ -3627,6 +3680,8 @@ void LevelInspector::DrawObjects()
 		ESPATIAL_TYPE::PHYSIC_SHELL_HOLDER |
 		ESPATIAL_TYPE::PHYSIC_OBJECT_BRKBL)
 		: ESPATIAL_TYPE::NONE;
+	if (m_skeleton_flags.flags != 0)
+		dyn_flags |= ESPATIAL_TYPE::RENDERABLE | ESPATIAL_TYPE::RENDERABLESHADOW;
 
 	ESPATIAL_TYPE zone_flags = 
 		m_flags.test(ESCENE_FLAGS::ESF_DRAW_ZONES) ? 
@@ -3661,7 +3716,7 @@ void LevelInspector::DrawObjects()
 			CGameObject* GO = (_O && !_O->getDestroy()) ? _O->cast_game_object() : nullptr;
 			if (!GO) continue;
 
-			if (GO->Visual() && m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS))
+			if (GO->Visual() && (m_flags.test(ESCENE_FLAGS::ESF_DRAW_OBJECTS) || m_skeleton_flags.flags != 0))
 			{
 				if (!m_skeleton_flags.test(ESKELETON_INFO::ESI_ACTOR) && g_actor == GO->cast_actor())
 				{

@@ -260,16 +260,15 @@ void CALifeStorageManager::load(IReader* stream, const char* file_name)
 		}
 	}
 
-	if (!g_pGameLevel)
-	{
+	CLevel* owner = server().GetOwnerLevel();
+	if (owner == nullptr)
+		owner = g_pGameLevel != nullptr ? static_cast<CLevel*>(g_pGameLevel) : nullptr;
+	if (owner == nullptr)
 		return;
-	}
 
-	Level().autosave_manager().on_game_loaded();
-	if (Level().dynamic_anomaly_manager() != nullptr)
-	{
-		Level().dynamic_anomaly_manager()->OnGameLoaded();
-	}
+	owner->autosave_manager().on_game_loaded();
+	if (owner->dynamic_anomaly_manager() != nullptr)
+		owner->dynamic_anomaly_manager()->OnGameLoaded();
 }
 
 // Loading a save in game does not reload the level, so the load scope is opened here.

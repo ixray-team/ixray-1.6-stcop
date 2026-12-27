@@ -23,9 +23,13 @@ namespace ImUtils::Viewer
 			bool        IsValid() const { return Buffer != nullptr && Offset != COffsetAllocator::InvalidOffset; }
 		};
 
+		CViewerGpuPool() = default;
+		CViewerGpuPool(const CViewerGpuPool&) = delete;
+		CViewerGpuPool& operator=(const CViewerGpuPool&) = delete;
 		~CViewerGpuPool() { Shutdown(); }
 		bool	Init(u32 budgetBytes);
 		void	Shutdown();
+		void	Swap(CViewerGpuPool& other);
 		bool	IsReady() const { return VertexAllocator.IsInitialized() && VertexBuffer != nullptr && IndexBuffer != nullptr && ConstantBuffer != nullptr; }
 
 		// All three return an invalid SBuffer on budget exhaustion (and log it).

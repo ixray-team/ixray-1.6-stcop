@@ -33,13 +33,13 @@ bool task_prio_pred(const SGameTaskKey& k1, const SGameTaskKey& k2)
 	return k1.getGameTask() && k2.getGameTask() && k1.getGameTask()->m_priority > k2.getGameTask()->m_priority;
 }
 
-CGameTaskManager::CGameTaskManager()
+CGameTaskManager::CGameTaskManager(CLevel* owner) : m_owner(owner)
 {
 	m_gametasks_wrapper			= new CGameTaskWrapper();
 	m_gametasks_wrapper->registry().init(0);// actor's id
 	m_flags.zero				();
 	m_flags.set					(eChanged, true);
-	m_gametasks					= nullptr;
+	m_force_local.store(false, std::memory_order_relaxed);
 
 	for (auto& taskId : g_active_task_id)
 	{
@@ -61,27 +61,21 @@ CGameTaskManager::~CGameTaskManager()
 
 void CGameTaskManager::ResetStorage()
 {
-	m_gametasks.store(nullptr, std::memory_order_release);
+	m_force_local.store(false, std::memory_order_release);
 }
 
 void CGameTaskManager::ReleaseStorage()
 {
-	m_gametasks.store(&m_gametasks_wrapper->registry().objects_local(), std::memory_order_release);
+	m_force_local.store(true, std::memory_order_release);
 }
 
-vGameTasks&	CGameTaskManager::GetGameTasks	() 
+vGameTasks& CGameTaskManager::GetGameTasks()
 {
-	vGameTasks* Selected = m_gametasks.load(std::memory_order_acquire);
-	if (Selected == nullptr)
-	{
-		Selected = &m_gametasks_wrapper->registry().objects();
-		m_gametasks.store(Selected, std::memory_order_release);
-#ifdef DEBUG
-		Msg("m_gametasks size=%d",Selected->size());
-#endif // #ifdef DEBUG
-	}
-
-	return *Selected;
+	CAI_Space* aiSpace = m_owner != nullptr && m_owner->Services.AI != nullptr ? m_owner->Services.AI : g_ai_space;
+	const bool linkedClient = m_owner != nullptr && m_owner->GetLevelDesc().RemoteTransport && !m_owner->IsServer();
+	if (m_force_local.load(std::memory_order_acquire) || linkedClient || aiSpace == nullptr)
+		return m_gametasks_wrapper->registry().objects_local();
+	return m_gametasks_wrapper->registry().objects(*aiSpace);
 }
 
 CGameTask* CGameTaskManager::HasGameTask(const shared_str& id, bool only_inprocess)
@@ -106,6 +100,7 @@ CGameTask* CGameTaskManager::GiveGameTaskToActor(const shared_str& id,
 
 CGameTask*	CGameTaskManager::GiveGameTaskToActor(CGameTask* t, u32 timeToComplete, bool bCheckExisting, u32 timer_ttl)
 {
+	xrCriticalSectionGuard guard(Level().MapManager().UpdateCS);
 	t->CommitScriptHelperContents	();
 	if(/* bCheckExisting &&*/ HasGameTask(t->m_ID, true) ) 
 	{
@@ -187,6 +182,7 @@ void CGameTaskManager::test_groid()
 void CGameTaskManager::SetTaskState(CGameTask* t, ETaskState state, u16 objective_id /*= ROOT_TASK_OBJECTIVE*/)
 {
 	PROF_EVENT("CGameTaskManager::SetTaskState");
+	xrCriticalSectionGuard guard(Level().MapManager().UpdateCS);
 	m_flags.set						(eChanged, true);
 
     ETaskType type = eTaskTypeStoryline;
@@ -289,6 +285,7 @@ void CGameTaskManager::UpdateTasks						()
 		
 	PROF_EVENT("CGameTaskManager::UpdateTasks");
 
+	xrCriticalSectionGuard guard(Level().MapManager().UpdateCS);
 	Level().MapManager().DisableAllPointers();
 
 	if(GetGameTasks().empty())	

@@ -317,85 +317,122 @@ static bool WriteLevelSom(const char* levelDir)
 	return true;
 }
 
-bool BuildLevel(const STerrainParams& terrain, const char* folderName, const Flags32& resourceMask)
+xr_string LevelDirectory(const char* folderName)
 {
-	if (folderName == nullptr || folderName[0] == 0)
+	string_path path;
+	const xr_string relative = xr_string("levels\\") + folderName;
+	FS.update_path(path, _app_data_root_, relative.c_str());
+	return path;
+}
+
+bool BuildLevel(const STerrainParams& terrain, const char* folderName, const Flags32& resourceMask, EmbeddedLevelRegistration& registration)
+{
+	if (folderName == nullptr || folderName[0] == 0 || 0 == xr_strcmp(folderName, ".") || 0 == xr_strcmp(folderName, "..") || std::filesystem::path(folderName).filename() != folderName)
 	{
-		Msg("! Sandbox::BuildLevel: empty folder name");
+		Msg("! Sandbox::BuildLevel: invalid generated-level folder name");
 		return false;
 	}
 
-	string_path LevelDir;
-	FS.update_path(LevelDir, _game_levels_, folderName);
-	Msg("* Sandbox::BuildLevel: building '%s' -> '%s'", folderName, LevelDir);
+	registration.Reset();
+	RemoveLevel(folderName);
+	const xr_string directory = LevelDirectory(folderName);
+	Msg("* Sandbox::BuildLevel: building '%s' -> '%s'", folderName, directory.c_str());
 
 	std::error_code Ec;
-	std::filesystem::create_directories(LevelDir, Ec);
+	std::filesystem::create_directories(directory.c_str(), Ec);
 	if (Ec)
 	{
-		Msg("! Sandbox::BuildLevel: cannot create '%s': %s", LevelDir, Ec.message().c_str());
+		Msg("! Sandbox::BuildLevel: cannot create '%s': %s", directory.c_str(), Ec.message().c_str());
 		return false;
 	}
 
-	// level.ltx is always written; a config-less level is legal (the loader
-	// falls back to an empty config) but a minimal one keeps the log clean.
-	if (!WriteLevelLtx(LevelDir))
+	if (!WriteLevelLtx(directory.c_str()))
 		return false;
 
 	Msg("* Sandbox::BuildLevel: '%s' collision", folderName);
-	if (resourceMask.test(u32(ELevelResource::Collision)) && !WriteLevelCform(terrain, LevelDir))
+	if (resourceMask.test(u32(ELevelResource::Collision)) && !WriteLevelCform(terrain, directory.c_str()))
 		return false;
 
 	Msg("* Sandbox::BuildLevel: '%s' AI-map", folderName);
 	if (resourceMask.test(u32(ELevelResource::AiMap)))
 	{
-		const xr_string AiPath = xr_string(LevelDir) + "\\level.ai";
+		const xr_string AiPath = directory + "\\level.ai";
 		if (!WriteLevelAi(terrain, AiPath.c_str()))
 			return false;
 	}
 
 	Msg("* Sandbox::BuildLevel: '%s' patrol and sound", folderName);
-	if (resourceMask.test(u32(ELevelResource::PatrolPaths)) && !WriteLevelGameFile(terrain, LevelDir))
+	if (resourceMask.test(u32(ELevelResource::PatrolPaths)) && !WriteLevelGameFile(terrain, directory.c_str()))
 		return false;
 
-	if (resourceMask.test(u32(ELevelResource::SoundEnv)) && !WriteLevelSom(LevelDir))
+	if (resourceMask.test(u32(ELevelResource::SoundEnv)) && !WriteLevelSom(directory.c_str()))
 		return false;
 	Msg("* Sandbox::BuildLevel: '%s' VFS registration", folderName);
 
-	// The FS caches directory listings at boot; newly created folders and files
-	// are invisible to it until registered. Register the folder entry and every
-	// written file explicitly.
-	FS.RegisterFolder(LevelDir);
+	FS.RegisterFolder(directory.c_str());
+	std::error_code dirEc;
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(directory.c_str(), dirEc))
 	{
-		std::error_code dirEc;
-		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(LevelDir, dirEc))
-			FS.file_update(entry.path().string().c_str());
+		const xr_string physicalPath = entry.path().string().c_str();
+		FS.file_update(physicalPath.c_str());
+		IReader* reader = FS.r_open(physicalPath.c_str());
+		if (reader == nullptr)
+		{
+			registration.Reset();
+			return false;
+		}
+		xr_vector<u8> bytes(reader->length());
+		if (!bytes.empty())
+			reader->r(bytes.data(), static_cast<u32>(bytes.size()));
+		FS.r_close(reader);
+		if (!registration.InstallFile(folderName, entry.path().filename().string().c_str(), std::move(bytes)))
+		{
+			registration.Reset();
+			return false;
+		}
 	}
-
+	if (dirEc)
+	{
+		registration.Reset();
+		return false;
+	}
+	if (!registration.InstallDirectory(folderName))
+	{
+		registration.Reset();
+		return false;
+	}
 	return true;
 }
 
 void RemoveLevel(const char* folderName)
 {
-	if (folderName == nullptr || folderName[0] == 0)
+	if (folderName == nullptr || folderName[0] == 0 || 0 == xr_strcmp(folderName, ".") || 0 == xr_strcmp(folderName, "..") || std::filesystem::path(folderName).filename() != folderName)
 		return;
 
-	string_path LevelDir;
-	FS.update_path(LevelDir, _game_levels_, folderName);
-
-	// Drop every file from the VFS index AND disk (file_delete does both), so a
-	// later rebuild with a different resource mask leaves no stale VFS entries
-	// (FS.exist would otherwise report a deleted file and r_open would fatal).
+	constexpr const char* FileNames[] = { "level.ai", "level.cform", "level.game", "level.ltx", "level.som" };
+	for (const char* fileName : FileNames)
 	{
-		std::error_code listEc;
-		for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(LevelDir, listEc))
-			FS.file_delete(entry.path().string().c_str());
+		const xr_string relative = xr_string(folderName) + "\\" + fileName;
+		string_path logicalPath;
+		FS.update_path(logicalPath, _game_levels_, relative.c_str());
+		FS.UnregisterMemoryFile(logicalPath, {});
+	}
+	{
+		const xr_string folder = xr_string(folderName) + "\\";
+		string_path logicalPath;
+		FS.update_path(logicalPath, _game_levels_, folder.c_str());
+		FS.UnregisterMemoryFile(logicalPath, {});
 	}
 
+	const xr_string directory = LevelDirectory(folderName);
+	std::error_code listEc;
+	for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(directory.c_str(), listEc))
+		FS.file_delete(entry.path().string().c_str());
+
 	std::error_code Ec;
-	std::filesystem::remove_all(LevelDir, Ec);
+	std::filesystem::remove_all(directory.c_str(), Ec);
 	if (Ec)
-		Msg("! Sandbox::RemoveLevel: failed to remove '%s': %s", LevelDir, Ec.message().c_str());
+		Msg("! Sandbox::RemoveLevel: failed to remove '%s': %s", directory.c_str(), Ec.message().c_str());
 }
 
 } // namespace Sandbox

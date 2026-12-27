@@ -44,6 +44,7 @@ void CLevel::remove_objects()
 void CLevel::remove_objects	(bool PreserveTeardown)
 {
 	PROF_EVENT("remove_objects");
+	xr_unique_ptr<xrCriticalSectionGuard> SchedulerGuard = xr_make_unique<xrCriticalSectionGuard>(&Engine.Sheduler.UpdateMutex());
 	// Only the whole-world removal path suppresses cross-object script/squad
 	// notifications. Ordinary ALife switches continue through net_Relcase.
 	struct CTeardownScope
@@ -136,6 +137,7 @@ void CLevel::remove_objects	(bool PreserveTeardown)
 		client_spawn_manager().clear			();
 	}
 
+	SchedulerGuard.reset();
 	g_pGamePersistent->destroy_particles		(false);
 	if (!IsParallel())
 		::Sound->stop_emitters();

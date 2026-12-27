@@ -113,6 +113,14 @@ namespace ImUtils::Viewer
 				return;
 			if (!passed)
 			{
+				if (Lifecycle.CheckWait % 120 == 0)
+				{
+					const auto* editor = dynamic_cast<const CViewerOgfEditor*>(Mode());
+					Msg("! [editor-checks] UI state expected=%u active=%u probe-editor=%u active=%d activated=%d window-seen=%d window='%s' preview=%p yaw=%.5f pitch=%.5f renderer=%d",
+						u32(Lifecycle.ExpectedEditor), u32(ActivePreset().EditorKind), u32(Lifecycle.Ui.Editor), Lifecycle.Ui.Active, Lifecycle.Ui.Activated, Lifecycle.Ui.WindowSeen, Lifecycle.Ui.Window,
+						editor != nullptr ? editor->PreviewObject(*this) : nullptr, editor != nullptr ? editor->RotationYawAngle() : flt_max, editor != nullptr ? editor->RotationPitchAngle() : flt_max,
+						SceneRenderer() != nullptr && SceneRenderer()->ValidateStaticLightingForTest());
+				}
 				if (Lifecycle.CheckWait > 120 && (Lifecycle.ExpectedEditor == EViewerEditorKind::OgfPreview || Lifecycle.ExpectedEditor == EViewerEditorKind::MaterialEditor))
 				{
 					const auto* editor = dynamic_cast<const CViewerOgfEditor*>(Mode());
@@ -139,11 +147,10 @@ namespace ImUtils::Viewer
 			case EViewerEditorKind::MaterialEditor:
 				if (Lifecycle.ExpectedEditor == EViewerEditorKind::OgfPreview)
 				{
-					if (!Mode()->HandleRequest(*this, EViewerEditorCommand::Rotate, "yaw", 30.f))
-					{
-						fail("OGF rotation request failed");
-						return;
-					}
+					UiProbeStart("Viewport orbit");
+					Lifecycle.CheckIndex = 20;
+					Lifecycle.CheckWait = 0;
+					return;
 				}
 				else if (!Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, "apply", 0.f))
 				{
@@ -213,6 +220,22 @@ namespace ImUtils::Viewer
 				}
 			}
 			advance();
+			break;
+		}
+		case 20:
+		{
+			if (Lifecycle.CheckWait < 20 || Lifecycle.Ui.GestureStage != 4)
+				return;
+			const auto* editor = dynamic_cast<const CViewerOgfEditor*>(Mode());
+			Msg("* [viewport-orbit] final yaw=%.6f pitch=%.6f expected-yaw=%.6f", editor != nullptr ? editor->RotationYawAngle() : flt_max, editor != nullptr ? editor->RotationPitchAngle() : flt_max, -PI_DIV_2 + deg2rad(30.f));
+			if (Lifecycle.ExpectedEditor != EViewerEditorKind::OgfPreview || editor == nullptr || !fsimilar(editor->RotationYawAngle(), -PI_DIV_2 + deg2rad(30.f)) || !fsimilar(editor->RotationPitchAngle(), 0.f))
+			{
+				fail("the real viewport drag did not produce exactly 30 degrees of yaw");
+				return;
+			}
+			Lifecycle.Ui.Active = false;
+			Lifecycle.CheckIndex = 3;
+			Lifecycle.CheckWait = 0;
 			break;
 		}
 		case 4:
@@ -299,6 +322,14 @@ namespace ImUtils::Viewer
 				return;
 			}
 			Msg("* [editor-checks] history and memory checks passed for %s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
+			if (Lifecycle.ExpectedEditor == EViewerEditorKind::OgfPreview || Lifecycle.ExpectedEditor == EViewerEditorKind::MaterialEditor || Lifecycle.ExpectedEditor == EViewerEditorKind::ParticleEditor)
+			{
+				Lifecycle.AssetTest.Stage = EViewerAssetTestStage::CheckPreview;
+				Lifecycle.AssetTest.Wait = 0;
+				Lifecycle.CheckIndex = 19;
+				Lifecycle.CheckWait = 0;
+				break;
+			}
 			advance();
 			break;
 		}
@@ -533,10 +564,16 @@ namespace ImUtils::Viewer
 		case 10:
 			Msg("* [editor-checks] PASS editor=%s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
 			Lifecycle.InitialEditorChecksDone = true;
-			if (!Lifecycle.MenuOnly && ViewerLifecycleDetail::PrimaryReady() && !ViewerLifecycleDetail::AnimationStorageLifetimeProbe())
+			if (!Lifecycle.MenuOnly && ViewerLifecycleDetail::PrimaryReady())
 			{
-				fail("live stalker animation storage did not survive registry cleanup");
-				return;
+				const int lifetime = PreparePrimaryLifetimeProbe();
+				if (lifetime == 0)
+					return;
+				if (lifetime < 0 || !ViewerLifecycleDetail::AnimationStorageLifetimeProbe())
+				{
+					fail("live stalker animation storage did not survive registry cleanup");
+					return;
+				}
 			}
 			if (Lifecycle.MenuOnly)
 			{

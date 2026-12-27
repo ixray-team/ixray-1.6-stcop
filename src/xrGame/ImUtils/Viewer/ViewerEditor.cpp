@@ -1,8 +1,11 @@
 #include "StdAfx.h"
 #include "ViewerEditor.h"
 #include "ViewerSession.h"
+#include "ViewerSceneStorage.h"
+#include "../../../xrCore/FS_internal.h"
 
 #include <filesystem>
+#include <thread>
 
 namespace ImUtils::Viewer
 {
@@ -61,18 +64,31 @@ namespace ImUtils::Viewer
 	{
 		EditorSession = &session;
 		CpuPool.Init(MemoryConfig.CpuBytes);
-		if (HasPersistentState())
+		if (!HasPersistentState())
+			return;
+		if (!session.ActivePreset().SceneFile.empty())
 		{
-			string_path path;
-			xr_string file = xr_string(HistoryFolder()) + "\\history.bin";
-			FS.update_path(path, _app_data_root_, file.c_str());
-			History.Open(path);
+			xr_string historyPath;
+			u64 cursor = 0;
+			const bool loaded = CViewerSceneStorage::Load(session.ActivePreset().SceneFile.c_str(), u32(session.ActivePreset().EditorKind), PendingSceneState, historyPath, cursor);
+			const bool opened = loaded && History.Open(historyPath.c_str(), false);
+			const bool cursorValid = opened && History.SetCursor(cursor);
+			Msg("* %s: scene state loaded=%d bytes=%u history='%s' opened=%d cursor=%llu valid=%d", Name(), loaded, PendingSceneState.size(), historyPath.c_str(), opened, (unsigned long long)cursor, cursorValid);
+			if (cursorValid)
+				return;
+			Msg("! %s: cannot restore scene '%s'; starting with temporary history", Name(), session.ActivePreset().SceneFile.c_str());
+			PendingSceneState.clear();
 		}
+		string_path path;
+		const xr_string file = xr_string(HistoryFolder()) + "\\history.bin";
+		FS.update_path(path, _app_data_root_, file.c_str());
+		History.Open(path);
 	}
 
 	void CViewerEditor::OnExit(CViewerSession& session)
 	{
 		CpuPool.Shutdown();
+		PendingSceneState.clear();
 		EditorSession = nullptr;
 	}
 
@@ -96,68 +112,52 @@ namespace ImUtils::Viewer
 			return false;
 		if (!History.Append(label, state))
 		{
-			Msg("! %s: history append failed", Name());
+			Msg("! %s: history append failed for '%s' in '%s'", Name(), label, History.Path());
 			return false;
 		}
 		return true;
+	}
+
+	bool CViewerEditor::RestoreEntry(CViewerSession& session, u64 id)
+	{
+		CMemoryWriter state;
+		if (!History.Restore(id, state))
+		{
+			Msg("! %s: cannot restore history entry %llu, cursor %llu, records %u, file '%s'", Name(), (unsigned long long)id, (unsigned long long)History.CurrentId(), History.EntryCount(), History.Path());
+			return false;
+		}
+		IReader reader(state.pointer(), state.size());
+		if (!ReadState(reader) || !reader.eof())
+		{
+			Msg("! %s: state decode failed at history entry %llu", Name(), (unsigned long long)id);
+			return false;
+		}
+		Restored(session);
+		return History.SetCursor(id + 1);
 	}
 
 	bool CViewerEditor::RestoreLatest(CViewerSession& session)
 	{
-		if (!History.HasInitialState())
-			return false;
-		CMemoryWriter state;
-		if (!History.Restore(History.CurrentId() - 1, state))
-			return false;
-		IReader reader(state.pointer(), state.size());
-		if (!ReadState(reader) || !reader.eof())
-			return false;
-		Restored(session);
-		return true;
+		if (PendingSceneState.size() != 0)
+		{
+			IReader reader(PendingSceneState.pointer(), PendingSceneState.size());
+			if (!ReadState(reader) || !reader.eof())
+				return false;
+			Restored(session);
+			PendingSceneState.clear();
+			return true;
+		}
+		return History.CurrentId() != 0 && RestoreEntry(session, History.CurrentId() - 1);
 	}
 
 	bool CViewerEditor::Undo(CViewerSession& session)
 	{
-		if (!History.CanUndo())
-			return false;
-		CMemoryWriter state;
-		if (!History.Undo(state))
-		{
-			Msg("! %s: history restore failed at cursor %llu", Name(), (unsigned long long)History.CurrentId());
-			return false;
-		}
-		IReader reader(state.pointer(), state.size());
-		if (!ReadState(reader))
-		{
-			Msg("! %s: state decode failed at cursor %llu", Name(), (unsigned long long)History.CurrentId());
-			return false;
-		}
-		if (!reader.eof())
-		{
-			Msg("! %s: trailing state bytes at cursor %llu", Name(), (unsigned long long)History.CurrentId());
-			return false;
-		}
-		Restored(session);
-		if (!History.SetCursor(History.CurrentId() - 1))
-		{
-			Msg("! %s: cursor update failed", Name());
-			return false;
-		}
-		return true;
+		return History.CanUndo() && RestoreEntry(session, History.CurrentId() - 2);
 	}
 
 	bool CViewerEditor::Redo(CViewerSession& session)
 	{
-		if (!History.CanRedo())
-			return false;
-		CMemoryWriter state;
-		if (!History.Redo(state))
-			return false;
-		IReader reader(state.pointer(), state.size());
-		if (!ReadState(reader) || !reader.eof())
-			return false;
-		Restored(session);
-		return History.SetCursor(History.CurrentId() + 1);
+		return History.CanRedo() && RestoreEntry(session, History.CurrentId());
 	}
 
 	bool CViewerEditor::ApplyMemory(CViewerSession& session)
@@ -176,21 +176,56 @@ namespace ImUtils::Viewer
 				Msg("! %s: GPU resize is disabled", Name());
 				return false;
 			}
-			session.ReleaseRuntimeTerrainScene();
-			session.GpuPool.Shutdown();
-			if (!session.GpuPool.Init(MemoryConfig.GpuBytes))
+			CViewerGpuPool replacement;
+			if (!replacement.Init(MemoryConfig.GpuBytes) || !session.RebuildRuntimeTerrainScene(replacement))
 			{
-				session.GpuPool.Init(previous);
-				session.UploadTerrainToGpuPool();
+				Msg("! %s: GPU reallocation failed; preserving the previous pool and terrain", Name());
 				return false;
 			}
-			session.UploadTerrainToGpuPool();
+			session.GpuPool.Swap(replacement);
+			if (session.SceneRenderer() != nullptr)
+				session.SceneRenderer()->SetRuntimeTerrainBufferAllocator(&session.GpuPool);
 		}
 		session.Preset.Memory = MemoryConfig;
 		session.GetWindowState().Preset.Memory = MemoryConfig;
 		Msg("* %s: GPU pool %u bytes; CPU scratch %u bytes", Name(), session.GpuPool.BudgetBytes(), CpuPool.Capacity());
 		return true;
 	}
+
+#if defined(IXRAY_UNIT_TEST)
+	bool CViewerEditor::VerifyMemoryRollbackForTest(CViewerSession& session)
+	{
+		if (!session.IsActive() || session.SceneRenderer() == nullptr || session.Preset.Terrain.Kind == Sandbox::ETerrainKind::PrebuiltLevel || !session.SessionTerrainScene)
+			return false;
+		CViewerGpuPool pool;
+		u8 data[16] = {};
+		const bool initialized = pool.Init(64 * 1024);
+		CViewerGpuPool::SBuffer allocation = pool.CreateVertexBuffer(data, sizeof(data));
+		const bool invalidRejected = initialized && allocation.IsValid() && !pool.Init(1) && pool.BudgetBytes() == 64 * 1024 && pool.VertexStats().Used == sizeof(data);
+		pool.Destroy(allocation);
+		pool.Shutdown();
+
+		const Sandbox::STerrainParams originalTerrain = session.Preset.Terrain;
+		const SViewerMemoryConfig originalMemory = MemoryConfig;
+		const u32 originalBudget = session.GpuPool.BudgetBytes();
+		const COffsetAllocator::SStats originalStats = session.GpuPool.VertexStats();
+		session.Preset.Terrain.Kind = Sandbox::ETerrainKind::Analytic;
+		session.Preset.Terrain.Analytic = Sandbox::EAnalyticPreset::Slope;
+		session.Preset.Terrain.Size = 128.f;
+		session.Preset.Terrain.Cell = 1.f;
+		MemoryConfig.GpuBytes = 64 * 1024;
+		MemoryConfig.AllowGpuResize = true;
+		const bool rejected = !ApplyMemory(session);
+		const bool preserved = rejected && session.GpuPool.BudgetBytes() == originalBudget && session.GpuPool.VertexStats().Used == originalStats.Used &&
+			session.GpuPool.VertexStats().AllocationCount == originalStats.AllocationCount && session.SessionTerrainScene && session.SceneRenderer()->HasRuntimeTerrainScene();
+		session.Preset.Terrain = originalTerrain;
+		MemoryConfig = originalMemory;
+		CpuPool.Reset();
+		CpuPool.Resize(originalMemory.CpuBytes, true);
+		Msg("* %s: GPU allocation rollback -> %s", Name(), invalidRejected && preserved ? "PASS" : "FAIL");
+		return invalidRejected && preserved;
+	}
+#endif
 
 	bool CViewerEditor::HandleRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value)
 	{
@@ -200,6 +235,20 @@ namespace ImUtils::Viewer
 			return Undo(session);
 		case EViewerEditorCommand::Redo:
 			return Redo(session);
+		case EViewerEditorCommand::SelectHistory:
+		{
+			if (argument == nullptr || argument[0] == 0)
+				return false;
+			const u64 id = strtoull(argument, nullptr, 10);
+			return RestoreEntry(session, id);
+		}
+		case EViewerEditorCommand::SaveScene:
+		{
+			if (!CommitHistory("save scene"))
+				return false;
+			CMemoryWriter state;
+			return WriteState(state) && CViewerSceneStorage::Save(session, HistoryFolder(), argument != nullptr && argument[0] != 0 ? argument : SceneName, state, History);
+		}
 		case EViewerEditorCommand::ApplyMemory:
 		{
 			u32 gpuBytes = 0;
@@ -241,8 +290,17 @@ namespace ImUtils::Viewer
 			if (ImGui::Button("Apply memory limits"))
 				session.RequestEditorCommand(EViewerEditorCommand::ApplyMemory);
 		}
-		if (HasPersistentState() && ImGui::CollapsingHeader("History", ImGuiTreeNodeFlags_DefaultOpen))
+		if (HasPersistentState() && ImGui::CollapsingHeader("Scene and history", ImGuiTreeNodeFlags_DefaultOpen))
 		{
+			ImGui::InputText("Scene name", SceneName, sizeof(SceneName));
+			const bool saveScene = ImGui::Button("Save scene");
+			session.UiProbeObserve("Save scene", saveScene);
+			if (saveScene)
+				session.RequestEditorCommand(EViewerEditorCommand::SaveScene, SceneName);
+			ImGui::SameLine();
+			if (ImGui::Button("Saved scenes"))
+				session.OpenSavedScenes(HistoryFolder());
+			ImGui::Separator();
 			ImGui::BeginDisabled(!History.CanUndo());
 			const bool undo = ImGui::Button("Undo");
 			session.UiProbeObserve("Undo", undo);
@@ -256,14 +314,38 @@ namespace ImUtils::Viewer
 			if (redo)
 				session.RequestEditorCommand(EViewerEditorCommand::Redo);
 			ImGui::EndDisabled();
-			ImGui::Text("Current state: %llu; only %u window entries are kept in memory", (unsigned long long)History.CurrentId(), History.EntryCount());
-			for (u32 index = 0; index < History.EntryCount(); ++index)
+			ImGui::Text("Cursor: %llu / %u states. Select any entry to restore it.", (unsigned long long)History.CurrentId(), History.EntryCount());
+			ImGui::SetNextItemWidth(180.f);
+			ImGui::SliderInt("Visible history entries", &HistoryVisibleEntries, 5, 100);
+			if (ImGui::BeginChild("HistoryEntries", ImVec2(0.f, ImGui::GetFrameHeightWithSpacing() * HistoryVisibleEntries), true, ImGuiWindowFlags_HorizontalScrollbar))
 			{
-				const SViewerHistoryEntry* entry = History.Entry(index);
-				if (entry != nullptr)
-					ImGui::Text("%llu %s", (unsigned long long)entry->Id, entry->Label);
+				ImGuiListClipper clipper;
+				clipper.Begin(History.EntryCount());
+				while (clipper.Step())
+				{
+					for (int index = clipper.DisplayStart; index < clipper.DisplayEnd; ++index)
+					{
+						const SViewerHistoryEntry* entry = History.Entry(index);
+						if (entry == nullptr)
+							continue;
+						ImGui::PushID(int(entry->Id));
+						char label[96];
+						xr_sprintf(label, "%llu %s", (unsigned long long)entry->Id, entry->Label);
+						const bool selected = History.CurrentId() == entry->Id + 1;
+						const bool restore = ImGui::Selectable(label, selected);
+						session.UiProbeObserve("History entry", restore);
+						if (restore && !selected)
+						{
+							char id[32];
+							xr_sprintf(id, "%llu", (unsigned long long)entry->Id);
+							session.RequestEditorCommand(EViewerEditorCommand::SelectHistory, id);
+						}
+						ImGui::PopID();
+					}
+				}
 			}
-			ImGui::TextDisabled("%s", History.Path());
+			ImGui::EndChild();
+			ImGui::TextDisabled("Only visible rows are drawn; full states stay on disk.\n%s", History.Path());
 		}
 	}
 
@@ -274,16 +356,28 @@ namespace ImUtils::Viewer
 			return false;
 		string_path originalPath;
 		xr_strcpy(originalPath, History.Path());
+		const bool originalTemporary = History.IsTemporary();
 		const xr_string relative = xr_string(HistoryFolder()) + "\\history.selftest.bin";
 		string_path testPath;
 		FS.update_path(testPath, _app_data_root_, relative.c_str());
-		IWriter* fixture = FS.w_open(testPath);
-		if (fixture == nullptr || !fixture->valid())
+		bool fixtureReady = false;
+		for (u32 attempt = 0; attempt < 20 && !fixtureReady; ++attempt)
 		{
-			FS.w_close(fixture);
-			return false;
+			std::error_code error;
+			const bool regularFile = std::filesystem::is_regular_file(testPath, error);
+			if (regularFile)
+				std::filesystem::permissions(testPath, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, error);
+			if (error && error != std::errc::no_such_file_or_directory)
+				return false;
+			CFileWriter fixture(testPath, EFileWriterMode::Truncate);
+			fixtureReady = fixture.valid();
+			if (fixtureReady)
+				fixture.flush();
+			else
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
-		FS.w_close(fixture);
+		if (!fixtureReady)
+			return false;
 		if (!History.Open(testPath))
 			return false;
 		bool passed = true;
@@ -295,7 +389,7 @@ namespace ImUtils::Viewer
 			passed &= VerifyHistoryTestState(session, index);
 			passed &= CommitHistory(label);
 		}
-		passed &= History.EntryCount() == CViewerEditorHistory::WindowCapacity;
+		passed &= History.EntryCount() == 25;
 		u32 undone = 0;
 		while (History.CanUndo())
 		{
@@ -320,12 +414,15 @@ namespace ImUtils::Viewer
 			++redone;
 		}
 		passed &= redone == 24 && VerifyHistoryTestState(session, 24);
+		passed &= RestoreEntry(session, 12) && VerifyHistoryTestState(session, 12) && History.CanUndo() && History.CanRedo();
+		passed &= RestoreEntry(session, 24) && VerifyHistoryTestState(session, 24);
 		const u64 cursor = History.CurrentId();
 		History.Open(History.Path());
 		passed &= History.CurrentId() == cursor && History.CanUndo();
 		passed &= RestoreLatest(session) && VerifyHistoryTestState(session, 24);
-		History.Open(originalPath);
-		Msg("* %s: 25 records, undo %u, redo %u, reopen cursor %llu -> %s", Name(), undone, redone, (unsigned long long)cursor, passed ? "PASS" : "FAIL");
+		History.Discard();
+		passed &= History.Open(originalPath, originalTemporary) && History.IsTemporary() == originalTemporary;
+		Msg("* %s: 25 records, undo %u, redo %u, selectable cursor %llu -> %s", Name(), undone, redone, (unsigned long long)cursor, passed ? "PASS" : "FAIL");
 		return passed;
 	}
 #endif

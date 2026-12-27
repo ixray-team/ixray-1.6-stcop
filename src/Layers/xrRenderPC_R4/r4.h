@@ -297,8 +297,8 @@ public:
 				L_Projector->setup(light_state.shadow_recv_slot);
 			return;
 		}
-		if (0==O)					return;
-		if (0==O->renderable_ROS())	return;
+		if (O == nullptr || O->renderable_ROS() == nullptr)
+			return;
 		CROS_impl& LT				= *((CROS_impl*)O->renderable_ROS());
 		LT.update_smooth			(O)								;
 		o_hemi						= 0.75f*LT.get_hemi			()	;
@@ -518,6 +518,7 @@ public:
 	// Models
 	virtual IRenderVisual*			model_CreateParticles		(const char* name) override;
 	particles_systems::library_interface* particle_library() override { return &PSLibrary; }
+	void get_blender_names(xr_vector<shared_str>& names) override;
 	IParticleDefinition* find_particle_definition(const char* name) override;
 	IParticleDefinition* create_particle_definition(IReader& reader) override;
 	bool validate_particle_definition(IReader& reader) override;
@@ -545,6 +546,7 @@ public:
 	virtual IRenderVisual*			CreateRuntimeTerrainScene	(const Fvector* positions, u32 vertCount, const u32* indices, u32 indexCount, float uvWorldScale, const char* textureName, IRenderRuntimeBufferAllocator* bufferAllocator = nullptr) override;
 	virtual void					DestroyRuntimeTerrainScene	() override;
 	virtual bool					HasRuntimeTerrainScene		() const override	{ return RuntimeTerrainVisual != nullptr; }
+	virtual void					SetRuntimeTerrainBufferAllocator(IRenderRuntimeBufferAllocator* bufferAllocator) override { RuntimeTerrainBufferAllocator = bufferAllocator; }
 
 	CSector*						RuntimeTerrainSector = nullptr;
 	ISpatial_DB*					RuntimeTerrainSpatial = nullptr;

@@ -363,6 +363,7 @@ public:
 	// Models
 	virtual IRenderVisual*			model_CreateParticles	(const char* name)								{return nullptr;}
 	virtual particles_systems::library_interface* particle_library() { return nullptr; }
+	virtual void get_blender_names(xr_vector<shared_str>& names) { (void)names; }
 	virtual IParticleDefinition* find_particle_definition(const char* name) { return nullptr; }
 	virtual IParticleDefinition* create_particle_definition(IReader& reader) { return nullptr; }
 	virtual bool validate_particle_definition(IReader& reader) { return false; }
@@ -385,6 +386,7 @@ public:
 	virtual IRenderVisual* CreateRuntimeTerrainScene(const Fvector* positions, u32 vertCount, const u32* indices, u32 indexCount, float uvWorldScale, const char* textureName, IRenderRuntimeBufferAllocator* bufferAllocator = nullptr) { return nullptr; }
 	virtual void DestroyRuntimeTerrainScene() {}
 	virtual bool HasRuntimeTerrainScene() const { return false; }
+	virtual void SetRuntimeTerrainBufferAllocator(IRenderRuntimeBufferAllocator* bufferAllocator) { (void)bufferAllocator; }
 	virtual void set_wireframe_mode(u32 mode, u16 objectId) { (void)mode; (void)objectId; }
 	static constexpr u16 RenderWireframeAll = u16(-1);
 	static constexpr u16 RenderWireframeTerrain = u16(-2);

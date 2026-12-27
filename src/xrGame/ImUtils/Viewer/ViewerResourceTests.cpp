@@ -226,6 +226,14 @@ int CViewerSession::RunResourceMatrixNow()
 		const ELevelResource resource = ViewerResourceTestsDetail::Resources[index];
 		const char* name = LevelResourceName(resource).data();
 		Lifecycle.ResourceUiIndex = index;
+		if (resource == ELevelResource::PhysicsWorld && (Preset.EditorKind == EViewerEditorKind::OgfPreview || Preset.EditorKind == EViewerEditorKind::MaterialEditor))
+		{
+			if (requested(resource) || ResourceState(resource) != EResourceState::NotLoaded)
+				return fail("a visual-only preview created a physics world");
+			if (phase == 0)
+				Msg("* [resource-ui] physics remains disabled for visual-only editor=%u", u32(Preset.EditorKind));
+			return next(Lifecycle.ResourceUiStep + 1);
+		}
 		if (phase == 0)
 		{
 			Lifecycle.ResourceUiRequested = requested(resource);
