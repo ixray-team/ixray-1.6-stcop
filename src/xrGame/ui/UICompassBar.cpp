@@ -10,6 +10,7 @@
 #include "../../xrUI/Widgets/UILines.h"
 #include "../../xrUI/Widgets/UIStatic.h"
 #include <algorithm>
+#include <cmath>
 #include <array>
 #include <tuple>
 #include <utility>
@@ -108,11 +109,62 @@ void CUICompassBar::Show(bool status)
 	SetHudVisible(status);
 }
 
+void CUICompassBar::MotionEffect::Update(float Input)
+{
+	if (!Shader->inited())
+	{
+		return;
+	}
+
+	const float TargetLevel = clampr(Input * Intensity, 0.0f, 1.0f);
+	const float Speed = TargetLevel > Level ? Attack : Release;
+	Level += (TargetLevel - Level) * (1.0f - std::exp(-Speed * Device.fTimeDelta));
+}
+
+void CUICompassBar::UpdateMotion(float NoiseLevel, float VisibilityLevel)
+{
+	Noise.Update(NoiseLevel);
+	Visibility.Update(VisibilityLevel);
+}
+
+void CUICompassBar::MotionEffect::Draw(const Frect& Bar) const
+{
+	const u32 Tint = FadeCompassColor(Color, Level);
+	if (!Shader->inited() || (!DrawIdle && !color_get_A(Tint)))
+	{
+		return;
+	}
+
+	const float Left = UI().ClientToScreenScaledX(Bar.left + Bar.width() * (0.5f - Width * 0.5f)) - 0.5f;
+	const float Right = Left + UI().ClientToScreenScaledX(Bar.width() * Width);
+	const float Upper = UI().ClientToScreenScaledY(Bar.top + Bar.height() * Top) - 0.5f;
+	const float Lower = Upper + UI().ClientToScreenScaledY(Bar.height() * Height);
+
+	UIRender->SetShader(*Shader);
+	UIRender->StartPrimitive(4, IUIRender::ptTriStrip, UI().m_currentPointType);
+	UIRender->PushPoint(Left, Upper, 0.0f, Tint, -1.0f, 0.0f);
+	UIRender->PushPoint(Right, Upper, 0.0f, Tint, 1.0f, 0.0f);
+	UIRender->PushPoint(Left, Lower, 0.0f, Tint, -1.0f, 1.0f);
+	UIRender->PushPoint(Right, Lower, 0.0f, Tint, 1.0f, 1.0f);
+	UIRender->FlushPrimitive();
+}
+
 void CUICompassBar::Draw()
 {
 	if (HudVisible)
 	{
 		inherited::Draw();
+		if (Noise.DrawIdle || Visibility.DrawIdle || Noise.Level > 0.0f || Visibility.Level > 0.0f)
+		{
+			Frect Bar;
+			GetAbsoluteRect(Bar);
+			Noise.Draw(Bar);
+			Visibility.Draw(Bar);
+		}
+		if (Foreground && Foreground->GetCustomDraw() && Foreground->IsShown())
+		{
+			Foreground->Draw();
+		}
 	}
 }
 
@@ -129,6 +181,8 @@ void CUICompassBar::SetActiveTarget(CMapLocation* location)
 
 void CUICompassBar::Reset()
 {
+	Noise.Level = 0.0f;
+	Visibility.Level = 0.0f;
 	ActiveLocation = nullptr;
 	PreviousLocation = nullptr;
 	ShownDistance.reset();
@@ -742,13 +796,12 @@ void CUICompassBar::UpdateTargetDistance(const CMapLocation& location, float dis
 		Target.Distance->SetTextColor(color ? color : CompassWhite);
 	}
 
-	const float rounded = static_cast<float>(iFloor(distance + 0.5f));
-	if (ShownDistance != rounded)
+	if (ShownDistance != distance)
 	{
 		string64 buffer;
 		xr_sprintf(buffer, sizeof(buffer), Target.DistanceFormat.c_str(), distance);
 		Target.Distance->SetText(buffer);
-		ShownDistance = rounded;
+		ShownDistance = distance;
 	}
 	Target.Distance->Show(true);
 }

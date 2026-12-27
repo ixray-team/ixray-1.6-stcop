@@ -862,6 +862,10 @@ void CUIMainIngameWnd::Update()
 	// NavigationHud owns the compass tick (SetActiveTarget + Update) before the generic child walk.
 	if (pActor)
 	{
+		if (IsCompassBarActive() && UICompassBar->HasMotion() && IsGameTypeSingleCompatible())
+		{
+			UICompassBar->UpdateMotion(pActor->m_snd_noise, UIMotionIcon->GetThreatNormalized());
+		}
 		UpdateNavigationHud();
 		UpdateBoosterIndicators(pActor->conditions().GetCurBoosterInfluences());
 	}

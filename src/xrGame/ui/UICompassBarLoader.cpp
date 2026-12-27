@@ -291,6 +291,30 @@ static SUITextureShadowParams ReadCompassStyleShadow(CUIXml& xml)
 	return shadow;
 }
 
+void CUICompassBar::MotionEffect::Load(CUIXml& Xml, const char* Path)
+{
+	if (!Xml.NavigateToNode(Path, 0))
+	{
+		return;
+	}
+
+	const char* Name = Xml.ReadAttrib(Path, 0, "shader", nullptr);
+	Width = Xml.ReadAttribFlt(Path, 0, "width", 0.0f);
+	Height = Xml.ReadAttribFlt(Path, 0, "height", 0.0f);
+	if (!Name || !*Name || Width <= 0.0f || Height <= 0.0f)
+	{
+		return;
+	}
+
+	DrawIdle = Xml.ReadAttribInt(Path, 0, "draw_idle", 0) != 0;
+	Top = Xml.ReadAttribFlt(Path, 0, "y", 1.0f);
+	Attack = std::max(0.1f, Xml.ReadAttribFlt(Path, 0, "attack", 12.0f));
+	Release = std::max(0.1f, Xml.ReadAttribFlt(Path, 0, "release", 5.0f));
+	Intensity = std::max(0.0f, Xml.ReadAttribFlt(Path, 0, "intensity", 1.0f));
+	Color = CUIXmlInit::GetColor(Xml, Path, 0, 0xFFFFFFFF);
+	Shader->create(Name);
+}
+
 void CUICompassBar::Init()
 {
 	ResetWidgets();
@@ -310,10 +334,13 @@ void CUICompassBar::Init()
 	CUIXmlInit::InitWindow(xml, CompassBarPath, 0, this);
 	LoadBackground(xml);
 	LoadBarSettings(xml);
+	Noise.Load(xml, "compass_bar:motion:noise");
+	Visibility.Load(xml, "compass_bar:motion:visibility");
 	LoadStrips(xml);
 
 	Foreground = new CUIWindow();
 	Foreground->SetAutoDelete(true);
+	Foreground->SetCustomDraw(HasMotion());
 	AttachChild(Foreground);
 	LoadActiveTarget(xml);
 
@@ -326,6 +353,10 @@ void CUICompassBar::ResetWidgets()
 	Reset();
 	DetachAll();
 
+	Noise.DrawIdle = false;
+	Visibility.DrawIdle = false;
+	Noise.Shader->destroy();
+	Visibility.Shader->destroy();
 	Config = {};
 	BarPlacement = {};
 	BackgroundPlacement = {};
