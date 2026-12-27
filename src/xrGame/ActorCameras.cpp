@@ -459,7 +459,7 @@ void CActor::UpdateLensFOV(CWeapon* wpn)
 	Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), PiP ? g_fov : wpn->GetLensFOV(), Weight));
 	if (PiP && Weight > EPS_S)
 	{
-		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, Device.dwFrame);
+		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, wpn->GetLensHudClip(), Device.dwFrame);
 	}
 }
 

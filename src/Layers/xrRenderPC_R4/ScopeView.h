@@ -24,11 +24,15 @@ public:
 
 	bool Prepare();
 	void Render(CRender& Renderer);
+	void RenderHud(CRender& Renderer);
+	void RenderSortedHud(CRender& Renderer);
 
 	void DropHistory() { HistoryValid = false; }
 	void Reset();
 
 	bool IsRendering() const { return Rendering; }
+	bool DrawsHud() const { return Rendering && HudNear > 0.0f; }
+	const Fmatrix& GetHudInverseProject() const { return HudInverseProject; }
 	const CScopeCamera& GetCamera() const { return Camera; }
 	const Fvector4& GetHistoryRect() const { return HistoryRect; }
 
@@ -39,6 +43,11 @@ private:
 	CScopeCamera Camera;
 	CScopeResolution Resolution;
 	Fmatrix ProjectOld{};
+	Fmatrix ProjectOldUsed{};
+	Fmatrix HudProject{};
+	Fmatrix HudSortedProject{};
+	Fmatrix HudInverseProject{};
+	float HudNear = 0.0f;
 	Fvector4 HistoryRect{};
 	Fvector4 PreviousRect{};
 	u32 LastFrame = 0;

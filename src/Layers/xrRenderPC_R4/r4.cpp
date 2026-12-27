@@ -206,6 +206,12 @@ static class cl_invP_hud : public RHIShaderConstant::Setup
 
 	virtual void setup(RHIShaderConstant* C) override
 	{
+		if (RImplementation.GetScopeView().DrawsHud())
+		{
+			RCache.set_c(C, RImplementation.GetScopeView().GetHudInverseProject());
+			return;
+		}
+
 		if (Device.dwFrame != marker)
 		{
 			result.invert44(Device.mProject_hud);	// result.row[2].mul(50.0f);
@@ -429,14 +435,9 @@ void CRender::create()
 
 	if (LightingModeIsDynamicRender())
 	{
-		::PortalTraverser.initialize();
-		if (LightingModeIsDynamicRender())
-		{
-			FluidManager.Initialize(70, 70, 70);
-			FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
-			Device.ScopeView.SetSupported(EngineExternal().SupportsScopePiP());
-		}
-		Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
+		FluidManager.Initialize(70, 70, 70);
+		FluidManager.SetScreenSize((u32)RCache.get_width(), (u32)RCache.get_height());
+		Device.ScopeView.SetSupported(EngineExternal().SupportsScopePiP());
 	}
 
 	Device.ModelDefferClear = xr_make_delegate(Models, &CModelPool::DeleteQueuedDeffer);
@@ -444,10 +445,7 @@ void CRender::create()
 
 void CRender::destroy() 
 {
-	if (!IsSecondaryScene)
-	{
-		Device.ScopeView.SetSupported(false);
-	}
+	Device.ScopeView.SetSupported(false);
 	ScopeView.Reset();
 	ResetSunShadowCache();
 	// Release the editor's lazily created brush resources while the device is still
@@ -568,10 +566,7 @@ void CRender::reset_end() {
 
 void CRender::OnFrame()
 {
-	if (!IsSecondaryScene)
-	{
-		CKinematics::SyncTireDeformation();
-	}
+	CKinematics::SyncTireDeformation();
 	Models->DeleteQueue();
 
 	//Lights Delete queue

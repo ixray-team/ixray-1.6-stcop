@@ -498,6 +498,7 @@ public:
 	bool IsLensedScopeInstalled() const;
 	bool DoesLensFrameAffectSensitivity() const;
 	float GetLensFOV() const;
+	float GetLensHudClip() const;
 	void UpdateZoomCrosshairUI();
 	void MakeWeaponKick(Fvector& pos, Fvector& dir);
 
@@ -623,6 +624,7 @@ protected:
 
 		float			m_fZoomRotationFactor = 0.0f;
 		float			m_fZoomRotationFactor2 = 0.0f;
+		float			m_fLensFactor = 0.0f;
 		
 		bool			m_bUseDynamicZoom;
 		shared_str		m_sUseZoomPostprocess;
@@ -1130,6 +1132,7 @@ public:
 
 	virtual float GetAimFactor() const final { return m_zoom_params.m_fZoomRotationFactor; }
 	float GetAltAimFactor() const { return m_zoom_params.m_fZoomRotationFactor2; }
+	float GetLensFactor() const { return m_zoom_params.m_fLensFactor; }
 	bool GetScopeBack();
 
 	//UIWpnParams stuff

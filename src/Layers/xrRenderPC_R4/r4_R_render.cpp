@@ -147,13 +147,9 @@ void CRender::render_main	(bool deffered, bool zfill)
 			if (dont_test_sectors)
 			{
 				PROF_EVENT("add_static: non sector")
-				// A sectorless level (sandbox) has no static hierarchy at all.
-				if (!Sectors.empty())
-				{
-					CSector* sector = (CSector*)Sectors[0];
-					set_Frustum(&SceneFrustum);
-					add_Geometry(sector->root());
-				}
+				CSector* sector = (CSector*)Sectors[0];
+				set_Frustum(&SceneFrustum);
+				add_Geometry(sector->root());
 			}
 			else
 			{
@@ -197,7 +193,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 		SkeletonUpdates.Wait();
 		RenderMainDynamic();
 
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL) && GetViewPolicy().DrawsHud)
+		if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && (GetViewPolicy().DrawsHud || ScopeView.DrawsHud()))
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -206,7 +202,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 	else
 	{
 		set_Object(0);
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && GetViewPolicy().DrawsHud)
+		if (g_pGameLevel && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && (GetViewPolicy().DrawsHud || ScopeView.DrawsHud()))
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -372,42 +368,6 @@ void CRender::RenderSceneLodsAndDetails(bool UpdateVisibility)
 		ActiveDetails->Render(UpdateVisibility);
 	}
 	DetailLayers_RenderBrush3D();
-}
-
-void CRender::RenderSceneGraphWireframe()
-{
-	if (WireframeMode == 0)
-	{
-		r_dsgraph_render_graph(0, true, true);
-		return;
-	}
-	if (WireframeObjectId == RenderWireframeTerrain)
-	{
-		if (WireframeMode == 1)
-			r_dsgraph_render_graph(0);
-		if (RuntimeTerrainVisual != nullptr)
-		{
-			GRHI->StateManager->OverrideFillMode(true, D3DFILL_WIREFRAME);
-			Models->RenderSingle(RuntimeTerrainVisual, Fidentity, 1.f);
-			GRHI->StateManager->OverrideFillMode(false, D3DFILL_SOLID);
-		}
-		return;
-	}
-	if (WireframeObjectId != RenderWireframeAll && WireframeObjectId != RenderWireframeStatic)
-	{
-		if (WireframeMode == 1)
-			r_dsgraph_render_graph(0);
-		return;
-	}
-	if (WireframeMode == 2)
-		GRHI->StateManager->OverrideFillMode(true, D3DFILL_WIREFRAME);
-	r_dsgraph_render_graph(0);
-	if (WireframeMode == 1)
-	{
-		GRHI->StateManager->OverrideFillMode(true, D3DFILL_WIREFRAME);
-		r_dsgraph_render_graph(0);
-	}
-	GRHI->StateManager->OverrideFillMode(false, D3DFILL_SOLID);
 }
 
 void CRender::render_menu() {
@@ -604,7 +564,7 @@ void CRender::Render()
 
 	Device.ScopePostprocessActive = false;
 	Target->ScopePasses.BeginFrame();
-	const bool HasScopeView = !EditorMode && !IsSecondaryScene && ScopeView.Prepare();
+	const bool HasScopeView = !EditorMode && ScopeView.Prepare();
 	// Shared item UI is rendered once before any world or HUD passes.
 	GRHI->ClearTarget(Target->rt_ui_pda->pRT, ERTColor::Transparent);
 	if (GActorInterface)
@@ -766,7 +726,11 @@ void CRender::RenderScene(bool FirstView)
 			r_dsgraph_render_scope				();
 			Target->phase_scene_begin			();
 		}
-		RenderSceneGraphWireframe				();
+		else if (ScopeView.DrawsHud())
+		{
+			ScopeView.RenderHud					(*this);
+		}
+		r_dsgraph_render_graph				(0, true, true);
 		RenderSceneLodsAndDetails(Policy.AdvancesFrameState);
 		Target->phase_scene_end					();
 	} 
@@ -1073,7 +1037,7 @@ void CRender::render_forward()
 
 	// Item UI that lives in the scene keeps the world camera matrices, so it
 	// stays attached to its holder instead of following the HUD camera.
-	if (!IsScopeViewPass() && !IsSecondaryScene && g_hud && g_hud->RenderWorldItemUIQuery())
+	if (!IsScopeViewPass() && g_hud && g_hud->RenderWorldItemUIQuery())
 	{
 		RCache.set_xform_world(Fidentity);
 		RCache.set_xform_view(Device.mView);
@@ -1087,7 +1051,6 @@ void CRender::render_forward()
 	// Car 3D UI (dashboard text/video) is world-space and depth-tested; draw
 	// it while the scene depth buffer is still bound, before post-processing.
 	if (!IsScopeViewPass() && g_pGameLevel != nullptr &&
-		(!IsSecondaryScene || g_pGameLevel->IsParallel()) &&
 		g_pGameLevel->RenderCarUI3DQuery())
 	{
 		const Fmatrix SavedWorld = RCache.get_xform_world();
@@ -1112,6 +1075,10 @@ void CRender::render_forward()
 
 	if (!GetViewPolicy().DrawsHud)
 	{
+		if (ScopeView.DrawsHud())
+		{
+			ScopeView.RenderSortedHud(*this);
+		}
 		return;
 	}
 

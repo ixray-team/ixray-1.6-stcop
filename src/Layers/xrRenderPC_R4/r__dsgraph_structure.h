@@ -200,6 +200,8 @@ public:
 	void		r_dsgraph_render_sorted_hud						();
 	void		r_dsgraph_render_emissive						();
 	void		r_dsgraph_render_scope							();
+	void		r_dsgraph_render_scope_hud						(const Fmatrix& View, const Fmatrix& Project);
+	void		r_dsgraph_render_scope_hud_sorted				(const Fmatrix& View, const Fmatrix& Project);
 	void		r_dsgraph_render_wmarks							();
 	void		r_dsgraph_render_distort						();
 	void		r_dsgraph_render_subspace						(IRender_Sector* _sector, CFrustum* _frustum, Fmatrix& mCombined, Fvector& _cop, bool _dynamic, bool _precise_portals=false, CObject*O=nullptr );
