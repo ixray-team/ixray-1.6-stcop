@@ -310,14 +310,18 @@ function get_best_weapon()
 	return game.translate_string(system_ini():r_string_ex(weapon_name, "inv_name"))
 end
 
-function smart_terrain_mark_visited(smart)
-	actor_statistic.smart_terrain_visited[smart:name()] = true
-	if (fast_travel.quick_travel_smarts and fast_travel.quick_travel_smarts[smart:name()]) then 
-		if (not level.map_has_object_spot(smart.id, "fast_travel")) then 
-			level.map_add_object_spot(smart.id, "fast_travel", "st_pda_fast_travel")
-		end
+function smart_terrain_mark_visited(smart, travel)
+	local name = smart:name()
+	if not actor_statistic.smart_terrain_visited[name] then
+		actor_statistic.smart_terrain_visited[name] = true
+		SendScriptCallback("actor_on_interaction", "smarts", smart, name)
 	end
-end 
+
+	local points = (travel or fast_travel).quick_travel_smarts
+	if points and points[name] and not level.map_has_object_spot(smart.id, "fast_travel") then
+		level.map_add_object_spot(smart.id, "fast_travel", "st_pda_fast_travel")
+	end
+end
 
 function save(package)
 	if (USE_MARSHAL) then

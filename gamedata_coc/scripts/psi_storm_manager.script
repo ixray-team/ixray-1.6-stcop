@@ -90,6 +90,7 @@ function CPsiStormManager:start(manual)
 			return
 		end
 
+		local was_started = self.started
 		self.started = true
 		self.finished = false
 		self.hitFactor=0
@@ -104,6 +105,9 @@ function CPsiStormManager:start(manual)
 		self.next_vortex_at = nil
 		surge_manager.begin_event_clock(self, self.psi_storm_duration)
 		self.task_given = nil
+		if not was_started then
+			SendScriptCallback("actor_on_interaction", "anomalies", nil, "psi_storm_start")
+		end
 	end
 end
 
@@ -131,6 +135,7 @@ function CPsiStormManager:new_psi_storm_time()
 end
 
 function CPsiStormManager:skip_psi_storm()
+	local was_started = self.started
 	local previous = self.started and self.game_time_factor
 	if not (self.inited_time) then 
 		self.inited_time = game.get_game_time()
@@ -153,13 +158,22 @@ function CPsiStormManager:skip_psi_storm()
 	prev_sec				= 0
 	xr_statistic.inc_counter("storms")
 	surge_manager.restore_event_clock(previous)
+	if was_started then
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "psi_storm_end")
+	end
+end
+
+function CPsiStormManager:on_storm_complete()
+	surge_manager.get_surge_manager():respawn_artefacts_and_replace_anomaly_zone()
+	surge_manager.get_surge_manager():toggle_level_artefact_respawns()
 end
 
 function CPsiStormManager:finish(manual)
 	if (self.started) then 
 		xr_statistic.inc_counter("storms")
-		surge_manager.get_surge_manager():respawn_artefacts_and_replace_anomaly_zone()
-		surge_manager.get_surge_manager():toggle_level_artefact_respawns()	
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "psi_storms")
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "psi_storm_end")
+		self:on_storm_complete()
 	end
 	
 	self.started 			= false
@@ -182,7 +196,7 @@ function CPsiStormManager:finish(manual)
 			vortex.effect:stop()
 			vortex.sound:stop()
 		end
-		level.stop_weather_fx()
+		surge_manager.stop_weather_fx()
 		level_weathers.get_weather_manager():forced_weather_change()
 	end
 	for k,snd in pairs(surge_manager.SurgeManager.blowout_sounds) do
