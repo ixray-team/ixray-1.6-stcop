@@ -1,42 +1,108 @@
 local owner = "ixray_options_coc"
 local options
 
--- Only import the remaining CoC preferences. Existing IXR values always win.
-local function import_preferences(ui)
-	if ui.has_variable_value(owner, "coc_legacy_imported") then
-		return
-	end
+local function register(ui)
+	options = ui
+	local old
+	local pending_save = false
 
-	local function import(key, value)
-		if value ~= nil and not ui.has_variable_value(owner, key) then
-			ui.set_variable_value(owner, key, value)
+	local function legacy_for(name)
+		if ui.has_variable_value(owner, name) then
+			return
 		end
+
+		pending_save = true
+		if old == nil then
+			old = getFS():exist("$game_config$", "axr_options.ltx") and ini_file("axr_options.ltx") or false
+		end
+		return old
 	end
 
-	if getFS():exist("$game_config$", "axr_options.ltx") then
-		local old = ini_file("axr_options.ltx")
-		import("coc_custom_loadout", old:r_string_ex("character_creation", "custom_loadout") == "true")
-		import("coc_guide_unlock", old:r_string_ex("character_creation", "new_game_unlocked_guide") == "true")
-		for name, key in pairs(ffx_ltx_utils.parse_section_to_array(old, "global_keybinds")) do
-			if key:sub(1, 4) == "DIK_" and DIK_keys[key] then
-				import("coc_key_" .. name, key)
+	-- The first importer already consumed these one-time settings in older profiles.
+	if not ui.has_variable_value(owner, "coc_legacy_imported") then
+		if legacy_for("coc_legacy_imported") then
+			if not ui.has_variable_value(owner, "coc_guide_unlock") then
+				ui.set_variable_value(owner, "coc_guide_unlock", old:r_string_ex("character_creation", "new_game_unlocked_guide") == "true")
+			end
+			for name, key in pairs(ffx_ltx_utils.parse_section_to_array(old, "global_keybinds")) do
+				if key:sub(1, 4) == "DIK_" and DIK_keys[key] and not ui.has_variable_value(owner, "coc_key_" .. name) then
+					ui.set_variable_value(owner, "coc_key_" .. name, key)
+				end
+			end
+
+			if not old:section_exist("graphics") then
+				exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
+			end
+		end
+		ui.set_variable_value(owner, "coc_legacy_imported", true)
+	end
+
+	local function checkbox(key, default, callback)
+		local name = "coc_" .. key
+		if legacy_for(name) then
+			default = old:r_bool_ex("mm_options", "enable_" .. key, default)
+		end
+		ui.register_option(nil, name, "ui_mm_" .. key, ui.check_box(default), callback or this.on_change_option_value)
+	end
+
+	local function list(key, labels)
+		local name = "coc_" .. key
+		local metadata = ui.get_metadata(owner, name)
+		local current
+		if legacy_for(name) then
+			current = old:r_float_ex("mm_options", key)
+		end
+		local choices, selected = {}, 2
+		for i, label in ipairs(labels) do
+			local value = tonumber(label)
+			choices[i] = ui.combo_box_item(label, true, value)
+			if value == current then
+				selected = i
+				current = nil
 			end
 		end
 
-		if not old:section_exist("graphics") then
-			exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
+		-- IXR saves only the index. Keep a custom value in the last slot across reloads.
+		if current and current >= 0 and current < math.huge then
+			metadata.imported = current
+			selected = #choices + 1
 		end
+		if metadata.imported ~= nil then
+			choices[#choices + 1] = ui.combo_box_item(tostring(metadata.imported), true, metadata.imported)
+		end
+		ui.register_option(nil, name, "ui_mm_" .. key, ui.combo_box(selected, choices), this.on_change_option_value)
+		ui.set_metadata(owner, name, metadata)
 	end
 
-	ui.set_variable_value(owner, "coc_legacy_imported", true)
-	RegisterScriptCallback("main_menu_update", save_import)
+	local custom = false
+	if legacy_for("coc_custom_loadout") then
+		custom = old:r_string_ex("character_creation", "custom_loadout") == "true"
+	end
+	ui.register_option(nil, "coc_custom_loadout", "ui_mm_custom_loadout", ui.check_box(custom), this.on_change_option_value)
+	checkbox("slot_hud", false, this.on_change_slot_hud)
+	checkbox("release_dropped_items", true)
+	checkbox("radio_mod", true)
+	checkbox("mechanic_feature", false)
+	checkbox("heli_engine_sound", true)
+	checkbox("heli_spawn", true)
+	checkbox("dynamic_news", true, this.on_change_dynamic_news)
+	checkbox("sleep_deprived", false, this.on_change_sleep_deprived)
+
+	local population = {"0.25", "0.5", "1.0", "1.5"}
+	list("alife_mutant_pop", population)
+	list("alife_stalker_pop", population)
+	list("excl_dist", {"0", "25", "50", "100"})
+
+	if pending_save then
+		RegisterScriptCallback("main_menu_update", save_import)
+		RegisterScriptCallback("actor_on_first_update", save_import)
+	end
 end
 
 function save_import()
-	local api = GetModule("ixr_options")
-	if api.get_menu_ref() then
-		api._save_options()
+	if coc_main_menu.save_profile() then
 		UnregisterScriptCallback("main_menu_update", save_import)
+		UnregisterScriptCallback("actor_on_first_update", save_import)
 	end
 end
 
@@ -55,8 +121,10 @@ end
 function consume_guide_unlock()
 	if options and options.get_stored_variable(owner, "coc_guide_unlock") == true then
 		options.set_variable_value(owner, "coc_guide_unlock", false)
-		GetModule("ixr_options")._save_options()
-		return true
+		if coc_main_menu.save_profile() then
+			return true
+		end
+		options.set_variable_value(owner, "coc_guide_unlock", true)
 	end
 end
 
@@ -67,47 +135,7 @@ function on_game_start()
 	SetOptionAuthors("TeamEPIC, St4lker0k765") -- Задаём авторов аддона для вкладки опций
 	SetOptionIcon("ui\\ixr_options\\icons\\ixr_global_icon") -- Задаём путь до иконки вкладки опций
 	
-	RegisterScriptCallback("on_init_ixr_options", function (_ref)
-	options = _ref
-	import_preferences(_ref)
-	_ref.register_option(nil, "coc_custom_loadout", "ui_mm_custom_loadout", _ref.check_box(false), this.on_change_option_value)
-	_ref.register_option(nil, "coc_slot_hud", "ui_mm_slot_hud", _ref.check_box(false), this.on_change_slot_hud)
-	
-	_ref.register_option(nil, "coc_release_dropped_items", "ui_mm_release_dropped_items", _ref.check_box(true), this.on_change_option_value)
-	
-	_ref.register_option(nil, "coc_radio_mod", "ui_mm_radio_mod", _ref.check_box(true), this.on_change_option_value)
-	
-	_ref.register_option(nil, "coc_mechanic_feature", "ui_mm_mechanic_feature", _ref.check_box(false), this.on_change_option_value)
-	
-	_ref.register_option(nil, "coc_heli_engine_sound", "ui_mm_heli_engine_sound", _ref.check_box(true), this.on_change_option_value)
-
-	_ref.register_option(nil, "coc_heli_spawn", "ui_mm_heli_spawn", _ref.check_box(true), this.on_change_option_value)
-
-	_ref.register_option(nil, "coc_dynamic_news", "ui_mm_dynamic_news", _ref.check_box(true), this.on_change_dynamic_news)
-
-	_ref.register_option(nil, "coc_sleep_deprived", "ui_mm_sleep_deprived", _ref.check_box(false), this.on_change_sleep_deprived)
-
-	_ref.register_option(nil, "coc_alife_mutant_pop", "ui_mm_alife_mutant_pop", _ref.combo_box(2, {
-		_ref.combo_box_item("0.25", true, 0.25),
-		_ref.combo_box_item("0.5", true, 0.5),
-		_ref.combo_box_item("1.0", true, 1.0),
-		_ref.combo_box_item("1.5", true, 1.5),
-	}), this.on_change_option_value)
-
-	_ref.register_option(nil, "coc_alife_stalker_pop", "ui_mm_alife_stalker_pop", _ref.combo_box(2, {
-		_ref.combo_box_item("0.25", true, 0.25),
-		_ref.combo_box_item("0.5", true, 0.5),
-		_ref.combo_box_item("1.0", true, 1.0),
-		_ref.combo_box_item("1.5", true, 1.5),
-	}), this.on_change_option_value)
-		
-	_ref.register_option(nil, "coc_excl_dist", "ui_mm_excl_dist", _ref.combo_box(2, {
-		_ref.combo_box_item("0", true, 0),
-		_ref.combo_box_item("25", true, 25),
-		_ref.combo_box_item("50", true, 50),
-		_ref.combo_box_item("100", true, 100),
-	}), this.on_change_option_value)
-	end)
+	RegisterScriptCallback("on_init_ixr_options", register)
 end
 
 function on_change_debug_hud(group, name, value, is_value_from_code)

@@ -262,7 +262,7 @@ function dream_callback()
 	psi_storm_manager.get_psi_storm_manager().time_forwarded = true
 		
 	if(surge_manager.is_started() and level_weathers.get_weather_manager().weather_fx) then
-		level.stop_weather_fx()
+		surge_manager.stop_weather_fx()
 	end
 	level_weathers.get_weather_manager():forced_weather_change()
 	db.actor.power = 1

@@ -63,6 +63,13 @@ function restore_event_clock(previous)
 	end
 end
 
+function stop_weather_fx()
+	-- A forced finish can precede the first weather stage. StopWFX needs an active effect.
+	if level.is_wfx_playing() then
+		level.stop_weather_fx()
+	end
+end
+
 function get_surge_manager()
 	SurgeManager = SurgeManager or CSurgeManager()
 	return SurgeManager
@@ -78,15 +85,21 @@ local prev_sec 				= -1
 local prev_game_sec 		= -1
 local currentPPEfactor 		= 0.001
 
-local function main_loop()
+local function update_managers()
 	if not (db.actor and db.actor.afterFirstUpdate) or IsActionThrottled("coc.surge",1000) then
-		return false
+		return
 	end
-	
+
 	get_surge_manager():update()
 	psi_storm_manager.get_psi_storm_manager():update()
+end
 
-	return false
+local function actor_on_update()
+	local ok, err = pcall(update_managers)
+	if not ok then
+		UnregisterScriptCallback("actor_on_update", actor_on_update)
+		SemiLog("! Weather event update failed: " .. tostring(err))
+	end
 end
 
 local function on_level_changing()
@@ -99,7 +112,7 @@ local function on_level_changing()
 end
 
 function on_game_start()
-	AddUniqueCall(main_loop)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
 	RegisterScriptCallback("on_level_changing",on_level_changing)
 end
 	
@@ -235,6 +248,7 @@ function CSurgeManager:start(manual)
 		-- heli_combat flag
 		utils.save_var(db.actor,"heli_enemy_flag",nil)
 		
+		local was_started = self.started
 		self.started = true
 		self.finished = false
 		self.task_given = nil
@@ -246,6 +260,9 @@ function CSurgeManager:start(manual)
 		self.hitFactor=0
 		surge_manager.begin_event_clock(self, self.surge_time)
 		self.zombie_count = 0
+		if not was_started then
+			SendScriptCallback("actor_on_interaction", "anomalies", nil, "emission_start")
+		end
 	end
 end
 
@@ -281,6 +298,7 @@ function CSurgeManager:new_surge_time(reset)
 end
 
 function CSurgeManager:skip_surge()
+	local was_started = self.started
 	local previous = self.started and self.game_time_factor
 	if not (self.inited_time) then 
 		self.inited_time = game.get_game_time()
@@ -328,6 +346,9 @@ function CSurgeManager:skip_surge()
 	self:displayIndicators(0)
 
 	surge_manager.restore_event_clock(previous)
+	if was_started then
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "emission_end")
+	end
 end
 
 function CSurgeManager:end_surge(manual)
@@ -336,6 +357,8 @@ function CSurgeManager:end_surge(manual)
 		xr_statistic.inc_counter("surges")
 		self:kill_all_unhided()
 		self:respawn_artefacts_and_replace_anomaly_zone()
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "emissions")
+		SendScriptCallback("actor_on_interaction", "anomalies", nil, "emission_end")
 		self:toggle_level_artefact_respawns()
 	end
 	
@@ -370,8 +393,7 @@ function CSurgeManager:end_surge(manual)
 	end
 
 	if(manual or (self.time_forwarded and level_weathers.get_weather_manager().weather_fx)) then
-		level.stop_weather_fx()
---		level_weathers.get_weather_manager():select_weather(true)
+		surge_manager.stop_weather_fx()
 		level_weathers.get_weather_manager():forced_weather_change()
 	end
 
