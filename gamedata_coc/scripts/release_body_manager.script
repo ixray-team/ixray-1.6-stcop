@@ -21,9 +21,9 @@ local function has_known_info(obj)
 	local filename = spawn_ini and spawn_ini:r_string_ex("logic","cfg")
 
 	local st = db.storage[obj:id()]
-	local char_ini = filename and ini_file(filename) or st.ini
+	local char_ini = filename and ini_file(filename) or st and st.ini
 
-	local known_info = st.section_logic and char_ini:r_string_ex(st.section_logic,"known_info") or "known_info"
+	local known_info = st and st.section_logic and char_ini and char_ini:r_string_ex(st.section_logic,"known_info") or "known_info"
 	if (char_ini and char_ini:section_exist(known_info)) then
 		return true
 	end
@@ -53,26 +53,29 @@ function Crelease_body:__init()
 	end
 end
 
-function Crelease_body:can_release(obj)
-	--alun_utils.debug_write("Crelease_body:can_release")
-	-- Monsters aren't special ever, so put them in
-	if (IsMonster(obj)) then
-		return true
-	end
-
-	-- Never put story related NPCs in this list
-	if (has_known_info(obj) or get_object_story_id(obj:id())) then
+function Crelease_body:has_keep_item(obj)
+	if IsMonster(obj) then
 		return false
 	end
 
-	-- Avoid putting corpses with quest items in list
-	for k,v in pairs(self.keep_items_table) do
-		if (obj:object(k) == true) then
-			return false
+	for section in pairs(self.keep_items_table) do
+		if obj:object(section) then
+			return true
 		end
 	end
 
-	return true
+	return false
+end
+
+function Crelease_body:can_release(obj)
+	if not IsMonster(obj) and (has_known_info(obj) or get_object_story_id(obj:id()) or self:has_keep_item(obj)) then
+		return false
+	end
+
+	local flags = {need_skip = false}
+	SendScriptCallback("release_body_manager_skip_inspection_result", self, obj, flags)
+
+	return not flags.need_skip
 end
 
 function Crelease_body:add_corpse(obj)
@@ -144,7 +147,7 @@ function Crelease_body:clear(all,dist)
 				self.size = self.size - 1
 			elseif (pos:distance_to_sqr(se_obj.position) >= dist) then
 				local obj = db.storage[id] and db.storage[id].object or level.object_by_id(id)
-				if (obj and time_global()-obj:death_time() > STAY_TIME) then
+				if obj and time_global()-obj:death_time() > STAY_TIME and not self:has_keep_item(obj) then
 					--printf("release_body_manager:safe_remove_npc: releasing %s from the game",se_obj:name())
 					--alun_utils.debug_write(strformat("Crelease_body: releasing npc %s",se_obj:name()))
 					--sim:release(se_obj,true)

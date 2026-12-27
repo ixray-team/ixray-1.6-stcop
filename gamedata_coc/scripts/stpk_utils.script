@@ -721,13 +721,17 @@ end
 
 function spawn_smart_cover(anm,sec,pos,lvid,gvid)
 	local se_cover = alife():create(sec,pos,lvid,gvid)
+	if not se_cover then
+		return
+	end
+
 	se_cover.last_description = anm
 	se_cover.loopholes[anm] = 1
-	local data = alun_utils.get_smart_cover_data(se_cover)
+	local data = get_smart_cover_data(se_cover)
 	data.description = anm
 	data.last_description = anm
 	data.loopholes[anm] = 1
-	alun_utils.set_smart_cover_data(data,se_cover)
+	set_smart_cover_data(data, se_cover)
 	return se_cover
 end
 
@@ -1420,12 +1424,8 @@ end
 
 function fill_se_smart_cover_properties_packet(ret,stpk)
 	stpk:w_stringZ(ret.last_description or "nil")
-	local n = 0
 	ret.loopholes = ret.loopholes or {}
-	for k,v in pairs (ret.loopholes) do
-		n = n + 1
-	end
-	stpk:w_u8(n)
+	stpk:w_u8(ffx_table_utils.get_size(ret.loopholes))
 	for k,v in pairs (ret.loopholes) do
 		stpk:w_stringZ(k)
 		stpk:w_bool(v)

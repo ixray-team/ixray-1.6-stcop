@@ -43,8 +43,8 @@ function setup_generic_scheme(npc,ini,scheme,section,stype,temp)
 		return 
 	end 
 
-	local st = xr_logic.assign_storage_and_bind(npc,ini,scheme,section,temp)
-	st.logic = xr_logic.cfg_get_switch_conditions(ini, section, npc)
+	local st = xr_logic.assign_storage_and_bind(npc, ini, scheme, hit_section, temp)
+	st.logic = xr_logic.cfg_get_switch_conditions(ini, hit_section, npc)
 
 	xr_logic.subscribe_action_for_events(npc, st, st.action)	
 end

@@ -141,29 +141,7 @@ function motivator_binder:net_spawn(sobject)
 	
 	xr_reach_task.add_reach_task_action(self.object)
 	
-	local squad = se_obj.group_id and se_obj.group_id ~= alife_const.invalid_object_id and alife_object(se_obj.group_id)
-	if (squad and coc_companions.companion_squads[squad.id]) then
-		coc_companions.setup_companion_logic(self.object,self.st,self.loaded)
-	else
-		self.object:disable_info_portion("npcx_is_companion")
-		self.object:disable_info_portion("npcx_beh_cannot_dismiss")
-		smart_terrain.setup_gulag_and_logic_on_spawn(self.object, self.st, se_obj, modules.stype_stalker, self.loaded)
-	end
-	
-	local id = se_obj.id
-	local force_set_position
-	
-	if (db.offline_objects[id] and db.offline_objects[id].level_vertex_id) then
-		force_set_position = level.vertex_position(db.offline_objects[id].level_vertex_id)
-		db.offline_objects[id].level_vertex_id = nil
-	elseif (db.spawned_vertex_by_id[id]) then
-		force_set_position = level.vertex_position(db.spawned_vertex_by_id[id])
-		db.spawned_vertex_by_id[id] = nil
-	end
-
-	if (force_set_position) then
-		self.object:set_npc_position(force_set_position)
-	end
+	self:setup_spawn_logic(se_obj)
 
 	if character_community(self.object) ~= "zombied" then
 		post_combat_idle.add_post_combat_idle(self.object)
@@ -178,6 +156,44 @@ function motivator_binder:net_spawn(sobject)
 	--alun_utils.debug_write(se_obj:name()..":net_spawn() end")
 	return true
 end
+
+function motivator_binder:setup_spawn_logic(se_obj)
+	local _, job_smart
+	local squad = se_obj.group_id and se_obj.group_id ~= alife_const.invalid_object_id and alife_object(se_obj.group_id)
+	if (squad and coc_companions.companion_squads[squad.id]) then
+		coc_companions.setup_companion_logic(self.object,self.st,self.loaded)
+	else
+		self.object:disable_info_portion("npcx_is_companion")
+		self.object:disable_info_portion("npcx_beh_cannot_dismiss")
+		_, job_smart = smart_terrain.setup_gulag_and_logic_on_spawn(self.object, self.st, se_obj, modules.stype_stalker, self.loaded)
+	end
+	
+	local id = se_obj.id
+	local force_set_position
+	
+	if (db.offline_objects[id] and db.offline_objects[id].level_vertex_id) then
+		force_set_position = level.vertex_position(db.offline_objects[id].level_vertex_id)
+		db.offline_objects[id].level_vertex_id = nil
+	elseif (db.spawned_vertex_by_id[id]) then
+		local vertex = db.spawned_vertex_by_id[id]
+		db.spawned_vertex_by_id[id] = nil
+		if job_smart and job_smart.arriving_npc[id] == nil then
+			local flags = {override_position_logic = false}
+			SendScriptCallback("motivator_override_net_spawn_set_npc_position_logic", self, self.object, flags)
+			if type(flags.override_position_logic) == "function" then
+				flags.override_position_logic(self, job_smart, self.object, se_obj)
+				return
+			end
+		end
+		force_set_position = level.vertex_position(vertex)
+	end
+
+	if (force_set_position) then
+		self.object:set_npc_position(force_set_position)
+	end
+
+end
+
 function motivator_binder:on_item_take(item)
 	if not (self.object) then
 		return
@@ -397,7 +413,9 @@ function motivator_binder:use_callback(obj, who)
 		death_manager.create_release_item(obj)
 		if lootmoney then
 			lootmoney.lootmoney(obj)
-        end
+		end
+		SendScriptCallback("actor_on_interaction", "factions", nil, character_community(obj))
+		SendScriptCallback("npc_on_use", obj, who)
 		return
 	end
 	trade_manager.update(obj)
@@ -411,6 +429,38 @@ function motivator_binder:use_callback(obj, who)
 	-- start [Alundaio]
 	SendScriptCallback("npc_on_use",obj,who)
 	-- end [Alundaio]
+end
+
+function update_logic(object, st)
+	st = st or db.storage[object:id()]
+	if not st then
+		return
+	end
+
+	if not st.active_scheme then
+		if st.combat then
+			xr_combat.set_combat_type(object, db.actor, st.combat)
+		end
+		return
+	end
+
+	if st.combat then
+		local overrides = st.overrides
+		if overrides and overrides.on_combat then
+			local manager = object:motivation_action_manager()
+			if manager and manager:initialized() and manager:current_action_id() == stalker_ids.action_combat_planner then
+				xr_logic.pick_section_from_condlist(db.actor, object, overrides.on_combat.condlist)
+				if xr_logic.try_switch_to_another_section(object, st.combat, db.actor) then
+					return
+				end
+				xr_combat.set_combat_type(object, db.actor, overrides.combat_type and overrides or st.combat)
+			end
+		else
+			xr_combat.set_combat_type(object, db.actor, st.combat)
+		end
+	end
+
+	xr_logic.try_switch_to_another_section(object, st[st.active_scheme], db.actor)
 end
 
 function motivator_binder:update(delta)
@@ -470,34 +520,7 @@ function motivator_binder:update(delta)
 	
 	stalker_generic.update_invulnerability(object)
 
-	if (self.st.active_scheme) then
-		local switched
-		if (self.st.combat) then
-			if (self.st.overrides and self.st.overrides.on_combat) then
-				local mgr = object:motivation_action_manager()
-				if (mgr and mgr:initialized() and mgr:current_action_id() == stalker_ids.action_combat_planner) then
-					if (self.st.overrides.on_combat) then
-						xr_logic.pick_section_from_condlist(db.actor,object,self.st.overrides.on_combat.condlist)
-					end
-					if (xr_logic.try_switch_to_another_section(object,self.st.combat,db.actor)) then
-						switched = true
-					elseif (self.st.overrides.combat_type) then
-						xr_combat.set_combat_type(object,db.actor,self.st.overrides)
-					else 
-						xr_combat.set_combat_type(object, db.actor, self.st.combat)
-					end
-				end
-			else 
-				xr_combat.set_combat_type(object, db.actor, self.st.combat)
-			end
-		end
-		
-		if not switched then
-			xr_logic.try_switch_to_another_section(object, self.st[self.st.active_scheme], db.actor)
-		end
-	elseif (self.st.combat) then
-		xr_combat.set_combat_type(object, db.actor, self.st.combat)
-	end
+	update_logic(object, self.st)
 
 	-- Start [Alundaio]
 	SendScriptCallback("npc_on_update",object,db.storage[id])

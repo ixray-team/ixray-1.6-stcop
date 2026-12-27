@@ -115,7 +115,7 @@ function set_scheme(npc, ini, scheme, section, gulag_name)
 	end
 
 	if not ini:line_exist( section, "on_signal" ) then
-		utils.abort("Bad jump scheme usage! `on_signal` line must be specified")
+		abort("Bad jump scheme usage! `on_signal` line must be specified")
 	end 
 end
 

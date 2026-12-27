@@ -51,7 +51,6 @@ function action_remark_activity:activate_scheme()
 
 	-- Задаем стартовое состояние
 	self.state = state_initial
-	self.tips_sound = nil
 end
 function action_remark_activity:get_target()
 	local look_tbl = {}
@@ -109,6 +108,9 @@ function action_remark_activity:update()
 		if self.anim_end_signalled == false then
 			self.anim_end_signalled = true
 			self.st.signals["anim_end"] = true
+			if self.st.tips_id then
+				news_manager.send_tip(db.actor, self.st.tips_id, nil, self.st.sender)
+			end
 		end
 
 		if self.st.signals["sound_end"] == true or self.st.signals["theme_end"] == true then
@@ -127,16 +129,6 @@ function action_remark_activity:update()
 				self.action_end_signalled = true
 			end
 		end
-
-
-		--' Нужно выдать связанный типс.
-		if self.st.tips_id ~= nil then
-			self.tips_sound = news_manager.send_tip_nosound(db.actor, self.st.tips_id, self.st.sender)
-			if self.tips_sound ~= nil then
-				--' Играем звук забитый
-				self.tips_sound:play(db.actor, 0, sound_object.s2d)
-			end
-		end
 	end
 
 end
@@ -145,9 +137,6 @@ function action_remark_activity:execute()
 	self:update()
 end
 function action_remark_activity:finalize()
-	if self.tips_sound ~= nil then
-		self.tips_sound:stop()
-	end
 	action_base.finalize(self)
 end
 

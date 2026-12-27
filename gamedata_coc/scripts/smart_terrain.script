@@ -83,6 +83,7 @@ end
 function se_smart_terrain:on_register()
 	--alun_utils.debug_write(strformat("%s:%s:ON_REGISTER start",self:name(),self.id))
 	cse_alife_smart_zone.on_register(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_smart_terrain")
 	db.add_smart_terrain(self)
 
 	local sim = alife()
@@ -124,6 +125,7 @@ function se_smart_terrain:on_register()
 end
 
 function se_smart_terrain:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_smart_terrain")
 	SIMBOARD:unregister_smart(self)
 	unregister_story_object_by_id(self.id)
 	simulation_objects.get_sim_obj_registry():unregister(self)
@@ -1353,22 +1355,28 @@ function setup_gulag_and_logic_on_spawn(obj, st, se_obj, stype, loaded)
 	local smart = se_obj.m_smart_terrain_id and se_obj.m_smart_terrain_id ~= alife_const.invalid_object_id and sim:object(se_obj.m_smart_terrain_id)
 	if (smart and smart:clsid() == clsid.smart_terrain) then
 		local npc_info = smart.npc_info[se_obj.id]
+		local job_vertex
 		if (npc_info) then 
 			if not (npc_info.job) then
 				smart:select_npc_job(smart.npc_info[se_obj.id],true)
 				local smart_task = smart.npc_info[se_obj.id].job and smart.npc_info[se_obj.id].job.alife_task
 				if (smart_task) then 
-					db.spawned_vertex_by_id[se_obj.id] = smart_task:level_vertex_id()
+					job_vertex = smart_task:level_vertex_id()
+					db.spawned_vertex_by_id[se_obj.id] = job_vertex
 				end
 			elseif (npc_info.job) then
 				-- if already job begin then don't spawn at job
 				local smart_task = npc_info.begin_job ~= true and npc_info.job and npc_info.job.alife_task or nil
 				if (smart_task) then 
-					db.spawned_vertex_by_id[se_obj.id] = smart_task:level_vertex_id()
+					job_vertex = smart_task:level_vertex_id()
+					db.spawned_vertex_by_id[se_obj.id] = job_vertex
 				end
 				npc_info.begin_job = true
 				empty_table(db.offline_objects[se_obj.id])
 				smart:setup_logic(obj)
+			end
+			if job_vertex ~= nil and db.spawned_vertex_by_id[se_obj.id] == job_vertex then
+				return nil, smart
 			end
 			return
 		end
