@@ -43,7 +43,8 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 	auto detectSector = [&](const Fvector& P, Fvector& dir) -> IRender_Sector*
 	{
 		sectors_detect_xrc.ray_options(CDB::OPT_ONLYNEAREST);
-		float OutdoorRange = flt_max;
+		CSector* PortalSector = nullptr;
+		float PortalRange = flt_max;
 		// Portals model
 		if (rmPortals)	
 		{
@@ -55,13 +56,11 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 				CPortal* pPortal = (CPortal*) Portals[pTri.dummy];
 				CSector* S = pPortal->getSectorFacing(P);
 				FHierrarhyVisual* pV = (FHierrarhyVisual*)S->root();
-				if(pV)
+				if (S == pOutdoorSector || (pV && pV->vis.box.contains(P)))
 				{
-					if(pV->vis.box.contains(P))
-						return S;
+					PortalSector = S;
+					PortalRange = RP->range;
 				}
-				if (S == pOutdoorSector)
-					OutdoorRange = RP->range;
 			}
 		}
 
@@ -71,12 +70,16 @@ IRender_Sector* CRender::detectLastSector(const Fvector& P, CDB::MODEL* StaticMo
 		{
 			CDB::RESULT *RP = sectors_detect_xrc.r_begin();
 
-			if (OutdoorRange <= RP->range)
-				return pOutdoorSector;
+			// Floor between camera and portal belongs to camera sector. Tolerance keeps portals lying on floor.
+			constexpr float PortalTolerance = 0.01f;
+			if (PortalSector && PortalRange <= RP->range + PortalTolerance)
+			{
+				return PortalSector;
+			}
 			return getSector(RP->sector);
 		}
 
-		return nullptr;
+		return PortalSector;
 	};
 
 	IRender_Sector*	S = nullptr;	
