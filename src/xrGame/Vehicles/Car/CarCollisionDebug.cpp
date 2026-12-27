@@ -103,6 +103,23 @@ void CarCollisionDebug::Sound(IPhysicsShellHolder* Object, const char* Source, c
 	}
 }
 
+void CarCollisionDebug::ImpactSound(IPhysicsShellHolder* Object, const char* Source, const Fvector& Point, const char* Result,
+	float Volume, float Input, float Threshold, u32 RemainingMs)
+{
+	const int Mode = ph_console::CarCollisionDebug();
+	if (!Mode || !Object || (Mode == 1 && Input < Threshold) || !CPhysicsShellHolder::IsAlive(Object))
+	{
+		return;
+	}
+	if (CCar* Car = PlayerCollisionCar(Object))
+	{
+		// Requested source gain, before distance, occlusion and mixer limits.
+		Msg("[car-collision-sound] step=%llu car=%u source=%s pos=(%.3f %.3f %.3f) result=%s volume=%.5f input=%.5f threshold=%.5f remaining_ms=%u",
+			static_cast<unsigned long long>(physics_world()->StepsNum()), Car->ID(), Source, Point.x, Point.y, Point.z,
+			Result, Volume, Input, Threshold, RemainingMs);
+	}
+}
+
 void CarCollisionDebug::Print(CCar& Car, const Frame& Sample)
 {
 	const auto Number = static_cast<unsigned long long>(Sample.Number);

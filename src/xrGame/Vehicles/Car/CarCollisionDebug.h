@@ -11,6 +11,8 @@ class CarCollisionDebug
 public:
 	static void Observe(const CPHContact& Contact, bool First, const SContactOrigin& Origin, bool Accepted);
 	static void Sound(IPhysicsShellHolder* Object, const char* Source, const Fvector& Point);
+	static void ImpactSound(IPhysicsShellHolder* Object, const char* Source, const Fvector& Point, const char* Result,
+		float Volume, float Input, float Threshold, u32 RemainingMs = 0);
 	static void Finish(CCar& Car, float Step);
 
 private:

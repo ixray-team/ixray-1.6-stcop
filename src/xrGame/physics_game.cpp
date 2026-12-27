@@ -167,7 +167,8 @@ namespace XRay::Physics::CollideSound
 	static u32 g_CollideSoundNext = 0;
 	static xrCriticalSection g_CollideSoundLock;
 
-	bool TryAcquire(const Fvector& Position)
+	// Zero means acquired, otherwise return the blocking slot's remaining time.
+	u32 AcquireDelayMs(const Fvector& Position)
 	{
 		const u32 Now = Device.dwTimeGlobal;
 		xrCriticalSectionGuard Guard(g_CollideSoundLock);
@@ -175,7 +176,7 @@ namespace XRay::Physics::CollideSound
 		{
 			if (Slot.Time != 0 && Now - Slot.Time < CooldownMs && Slot.Position.distance_to_sqr(Position) < SquareRadius)
 			{
-				return false;
+				return CooldownMs - (Now - Slot.Time);
 			}
 		}
 
@@ -183,7 +184,7 @@ namespace XRay::Physics::CollideSound
 		g_CollideSoundNext = (g_CollideSoundNext + 1) % SlotCount;
 		Slot.Position = Position;
 		Slot.Time = Now ? Now : 1;
-		return true;
+		return 0;
 	}
 }
 
@@ -288,18 +289,26 @@ void TContactShotMark(const CDB::TRI& T, Fvector* verts, const SPHShotMarkContac
 				VERIFY( static_mtl );
 				if(!static_mtl->Flags.test(SGameMtl::flPassable))
 				{
-					if (vel_cret > Pars::vel_cret_sound)
+					if (vel_cret > Pars::vel_cret_sound && !mtl_pair->CollideSounds.empty())
 					{
-						if (!mtl_pair->CollideSounds.empty() && XRay::Physics::CollideSound::TryAcquire(c.Position))
+						const u32 Delay = XRay::Physics::CollideSound::AcquireDelayMs(c.Position);
+						float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);
+						if (!Delay)
 						{
-							float volume = collide_volume_min + vel_cret * (collide_volume_max - collide_volume_min) / (_sqrt(mass_limit) * default_l_limit - Pars::vel_cret_sound);
 							Fvector sound_pos = c.Position;
-							GET_RANDOM(mtl_pair->CollideSounds).play_no_feedback(0, 0, 0, &sound_pos, &volume);
-#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
-							CarCollisionDebug::Sound(c.Object, "static", sound_pos);
-#endif
+							const u32 Flags = CarCabinSound::ImpactFlags(c.Object);
+							GET_RANDOM(mtl_pair->CollideSounds).play_no_feedback(nullptr, Flags, 0, &sound_pos, &volume);
 						}
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+						CarCollisionDebug::ImpactSound(c.Object, "static", c.Position, Delay ? "cooldown" : "requested", volume, vel_cret, Pars::vel_cret_sound, Delay);
+#endif
 					}
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+					else
+					{
+						CarCollisionDebug::ImpactSound(c.Object, "static", c.Position, vel_cret <= Pars::vel_cret_sound ? "threshold" : "no-sound", 0.f, vel_cret, Pars::vel_cret_sound);
+					}
+#endif
 				}
 				else
 				{
@@ -310,6 +319,12 @@ void TContactShotMark(const CDB::TRI& T, Fvector* verts, const SPHShotMarkContac
 				}
 			}
 
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+			else
+			{
+				CarCollisionDebug::ImpactSound(c.Object, "static", c.Position, "distance", 0.f, vel_cret, Pars::vel_cret_sound);
+			}
+#endif
 			if (square_cam_dist < SQUARE_PARTICLE_EFFECT_DIST && !mtl_pair->CollideParticles.empty())
 			{
 				SGameMtl* static_mtl =  GMLib.GetMaterialByIdx(T.material);
@@ -318,6 +333,12 @@ void TContactShotMark(const CDB::TRI& T, Fvector* verts, const SPHShotMarkContac
 				play_particles<Pars>( vel_cret, c, b_invert_normal, static_mtl, ps_name );
 			}
 		}
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		else
+		{
+			CarCollisionDebug::ImpactSound(c.Object, "static", c.Position, "no-pair", 0.f, vel_cret, Pars::vel_cret_sound);
+		}
+#endif
 	}
 }
 
