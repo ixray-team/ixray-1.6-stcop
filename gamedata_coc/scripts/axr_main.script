@@ -1,2 +1,3 @@
 -- Compatibility for scripts that still use axr_main.config.
-config = ixray_options_coc.legacy_config
+config = ini_file_ex("axr_options.ltx", true)
+config.ini:save_at_end(false)

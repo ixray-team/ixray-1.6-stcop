@@ -23,25 +23,22 @@ function destroy_dynamic_news()
 	instance = nil
 end
 
-function on_game_start()
-	
-	destroy_dynamic_news()
-	
-	if not ixray_options_coc.get_value("coc_dynamic_news", true) then
-		return 
+function update_options()
+	if not db.actor or not ixray_options_coc.get_value("coc_dynamic_news", true) then
+		destroy_dynamic_news()
+		return
 	end
-		
-	local function on_game_load()
-		get_dynamic_news()
-		
-		local comm = db.actor:character_community()
-		if (comm ~= "actor") then 
-			comm = comm:sub(7) -- remove 'actor_' prefix
-		end
-		get_dynamic_news().channel_status["monolith"] = (comm == "monolith")
-		get_dynamic_news().channel_status["army"] = (comm == "army")
-	end 
-	RegisterScriptCallback("on_game_load",on_game_load)
+
+	local channels = get_dynamic_news().channel_status
+	local faction = db.actor:character_community()
+	channels.monolith = faction == "actor_monolith"
+	channels.army = faction == "actor_army"
+end
+
+function on_game_start()
+	-- IXR applies options after autoload. Character creation sets the faction during on_game_load.
+	RegisterScriptCallback("actor_on_first_update", update_options)
+	RegisterScriptCallback("actor_on_net_destroy", destroy_dynamic_news)
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -50,9 +47,9 @@ function DynamicNewsManager:__init()
 	self.channel_status = {
 		["general"]			= true,
 		["stalker"]  		= true,
-		["monolith"] 		= true,
+		["monolith"] 		= false,
 		["csky"]   			= true,
-		["army"] 			= true,
+		["army"] 			= false,
 		["killer"]   		= true,
 		["ecolog"]   		= true,
 		["dolg"]    		= true,

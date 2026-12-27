@@ -466,6 +466,9 @@
 	<string id="ui_mm_art_degrade">
 		<text>Портящиеся артефакты</text>
 	</string>
+	<string id="ui_mm_custom_loadout">
+		<text>Использовать свой набор снаряжения в новой игре</text>
+	</string>
 	<string id="ui_mm_sleep_deprived">
 		<text>Недосыпание</text>
 	</string>

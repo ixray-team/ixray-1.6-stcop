@@ -463,6 +463,9 @@
 	<string id="ui_mm_art_degrade">
 		<text>Artefact degradation</text>
 	</string>
+	<string id="ui_mm_custom_loadout">
+		<text>Use custom equipment for a new game</text>
+	</string>
 	<string id="ui_mm_sleep_deprived">
 		<text>Sleep deprivation</text>
 	</string>

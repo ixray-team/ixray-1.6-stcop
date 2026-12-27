@@ -1,31 +1,66 @@
-legacy_config = ini_file_ex("axr_options.ltx", true)
-legacy_config.ini:save_at_end(false)
+local owner = "ixray_options_coc"
+local options
+
+-- Only import the remaining CoC preferences. Existing IXR values always win.
+local function import_preferences(ui)
+	if ui.has_variable_value(owner, "coc_legacy_imported") then
+		return
+	end
+
+	local function import(key, value)
+		if value ~= nil and not ui.has_variable_value(owner, key) then
+			ui.set_variable_value(owner, key, value)
+		end
+	end
+
+	if getFS():exist("$game_config$", "axr_options.ltx") then
+		local old = ini_file("axr_options.ltx")
+		import("coc_custom_loadout", old:r_string_ex("character_creation", "custom_loadout") == "true")
+		import("coc_guide_unlock", old:r_string_ex("character_creation", "new_game_unlocked_guide") == "true")
+		for name, key in pairs(ffx_ltx_utils.parse_section_to_array(old, "global_keybinds")) do
+			if key:sub(1, 4) == "DIK_" and DIK_keys[key] then
+				import("coc_key_" .. name, key)
+			end
+		end
+
+		if not old:section_exist("graphics") then
+			exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
+		end
+	end
+
+	ui.set_variable_value(owner, "coc_legacy_imported", true)
+	RegisterScriptCallback("main_menu_update", save_import)
+end
+
+function save_import()
+	local api = GetModule("ixr_options")
+	if api.get_menu_ref() then
+		api._save_options()
+		UnregisterScriptCallback("main_menu_update", save_import)
+	end
+end
 
 function get_custom_key(name, default_key)
-	return legacy_config:r_value("global_keybinds", name, 0, default_key)
+	local key = options and options.get_stored_variable(owner, "coc_key_" .. name)
+	if type(key) == "string" and key:sub(1, 4) == "DIK_" and DIK_keys[key] then
+		return key
+	end
+	return default_key
 end
 
 function use_custom_loadout()
-	return legacy_config:r_value("character_creation", "custom_loadout", 1, false)
+	return get_value("coc_custom_loadout", false)
 end
 
 function consume_guide_unlock()
-	local unlocked = legacy_config:r_value("character_creation", "new_game_unlocked_guide", 1)
-	if unlocked then
-		legacy_config:w_value("character_creation", "new_game_unlocked_guide")
-		legacy_config:save()
+	if options and options.get_stored_variable(owner, "coc_guide_unlock") == true then
+		options.set_variable_value(owner, "coc_guide_unlock", false)
+		GetModule("ixr_options")._save_options()
+		return true
 	end
-
-	return unlocked
 end
 
 function on_game_start()
-	if not legacy_config:section_exist("graphics") then
-		exec_command("cfg_load " .. getFS():update_path("$game_config$", "ixray_settings\\rspec_default.ltx"))
-		legacy_config:w_value("graphics", "rspec_default", true)
-		legacy_config:save()
-	end
-
 	SetOptionTitle("st_ixray_title_coc") -- Задаём заголовок для вкладки опций
 	SetOptionAddonName("st_ixray_title_coc") -- Задаём название аддона для вкладки опций
 	SetOptionScriptVersion("1.4.22") -- Задаём версию скрипта для вкладки опций
@@ -33,6 +68,9 @@ function on_game_start()
 	SetOptionIcon("ui\\ixr_options\\icons\\ixr_global_icon") -- Задаём путь до иконки вкладки опций
 	
 	RegisterScriptCallback("on_init_ixr_options", function (_ref)
+	options = _ref
+	import_preferences(_ref)
+	_ref.register_option(nil, "coc_custom_loadout", "ui_mm_custom_loadout", _ref.check_box(false), this.on_change_option_value)
 	_ref.register_option(nil, "coc_slot_hud", "ui_mm_slot_hud", _ref.check_box(false), this.on_change_slot_hud)
 	
 	_ref.register_option(nil, "coc_release_dropped_items", "ui_mm_release_dropped_items", _ref.check_box(true), this.on_change_option_value)
@@ -89,18 +127,14 @@ end
 
 function on_change_dynamic_news(group, name, value, is_value_from_code)
 	this.on_change_option_value(group, name, value, is_value_from_code)
-	if level.present() and dynamic_news_manager then 
-		if value then 
-			dynamic_news_manager.get_dynamic_news()
-		else
-			dynamic_news_manager.destroy_dynamic_news()
-		end
+	if not is_value_from_code and level.present() and db.actor then
+		dynamic_news_manager.update_options()
 	end
 end
 
 function on_change_sleep_deprived(group, name, value, is_value_from_code)
 	this.on_change_option_value(group, name, value, is_value_from_code)
-	if level.present() and sleep_dep then
+	if not is_value_from_code and level.present() and db.actor then
 		if value then
 			sleep_dep.activate_feature()
 		else 
