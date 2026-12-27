@@ -33,6 +33,16 @@ DEACTIVATE_SIM_ON_NON_LINKED_LEVELS = true
 
 USE_MARSHAL = marshal ~= nil
 
+-- IXR Storage treats nil as absent. The engine returns an empty string for a missing chunk.
+local read_marshal_data = get_marshalized_data
+function get_marshalized_data()
+	local data = read_marshal_data()
+	if data == "" then
+		return nil
+	end
+	return data
+end
+
 ----------------------------------------------------------------------
 mus_vol = 0
 amb_vol = 0
@@ -71,7 +81,7 @@ function start_game_callback()
 end
 
 function is_valid_object_id(id)
-	return id ~= nil and id ~= alife_const.invalid_object_id
+	return type(id) == "number" and id >= 0 and id < alife_const.invalid_object_id and id % 1 == 0
 end
 
 function alife_object_ids()
@@ -110,6 +120,9 @@ function r_object_id_compat(pk, wide)
 end
 
 function alife_object(id)
+	if type(id) == "string" then
+		return alife():object(id)
+	end
 	if not (is_valid_object_id(id)) then
 		callstack()
 		printf("ALIFE OBJECT ID IS %s!",id)

@@ -97,24 +97,18 @@ local function monster_on_death_callback(obj,who)
 	end
 end
 
-local function on_pstor_load_all(obj)
-	if not (obj and IsMonster(obj)) then 
-		return 
-	end
-	
-	if not (MonsterLoot) then
+local function monster_on_net_spawn(obj)
+	if not (obj and MonsterLoot) then
 		return
 	end
-	
-	HasValuableLoot[obj:id()] = nil
-	
-	if (obj:alive()) then 
-		return 
+
+	if obj:alive() or obj:clsid() == clsid.poltergeist_s then
+		HasValuableLoot[obj:id()] = nil
+		return
 	end
 
-	if not (utils.load_var(obj,"looted")) then
-		HasValuableLoot[obj:id()] = true
-	end
+	-- The binder restores the loot flag before spawn, bypassing the packet callback.
+	monster_on_death_callback(obj)
 end
 
 -----------------------------------
@@ -133,7 +127,7 @@ function on_game_start()
 	RegisterScriptCallback("npc_on_item_drop",on_item_drop)
 	RegisterScriptCallback("npc_on_death_callback",on_death_callback)
 	RegisterScriptCallback("monster_on_death_callback",monster_on_death_callback)
-	RegisterScriptCallback("on_pstor_load_all",on_pstor_load_all)
+	RegisterScriptCallback("monster_on_net_spawn", monster_on_net_spawn)
 end
 
 function get_loot_table(ini)

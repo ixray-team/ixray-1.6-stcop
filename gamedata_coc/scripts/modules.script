@@ -104,6 +104,7 @@ LoadScheme("xr_campfire_point",		"campfire_point",			stype_stalker)
 
 
 function on_game_start()
+	RegisterScriptCallback("on_alife_object_unregister", CSE_ALifeDynamicObject_on_unregister)
 	RegisterScriptCallback("actor_on_before_hit", _G_actor_on_before_hit)
 	RegisterScriptCallback("on_before_level_changing", _G_on_before_level_changing)
 end
