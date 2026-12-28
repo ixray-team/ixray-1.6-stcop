@@ -203,7 +203,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 		SkeletonUpdates.Wait();
 		RenderMainDynamic();
 
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL) && GetViewPolicy().DrawsHud)
+		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase==PHASE_NORMAL) && (GetViewPolicy().DrawsHud || ScopeView.DrawsHud()))
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -212,7 +212,7 @@ void CRender::render_main	(bool deffered, bool zfill)
 	else
 	{
 		set_Object(0);
-		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && GetViewPolicy().DrawsHud)
+		if (g_pGameLevel && (!g_pGameLevel->IsParallel() || (g_hud != nullptr && g_pGameLevel->CurrentViewEntity() != nullptr)) && psDeviceFlags.test(rsDrawDynamic) && (phase == PHASE_NORMAL) && (GetViewPolicy().DrawsHud || ScopeView.DrawsHud()))
 		{
 			PROF_EVENT("Render HUD");
 			g_hud->Render_Last();		// HUD
@@ -797,6 +797,10 @@ void CRender::RenderScene(bool FirstView)
 			r_dsgraph_render_scope				();
 			Target->phase_scene_begin			();
 		}
+		else if (ScopeView.DrawsHud())
+		{
+			ScopeView.RenderHud					(*this);
+		}
 		RenderSceneGraphWireframe				();
 		RenderSceneLodsAndDetails(Policy.AdvancesFrameState);
 		Target->phase_scene_end					();
@@ -1143,6 +1147,10 @@ void CRender::render_forward()
 
 	if (!GetViewPolicy().DrawsHud)
 	{
+		if (ScopeView.DrawsHud())
+		{
+			ScopeView.RenderSortedHud(*this);
+		}
 		return;
 	}
 

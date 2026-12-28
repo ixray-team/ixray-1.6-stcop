@@ -7,6 +7,13 @@
 class CCarLights;
 class CCar;
 
+#ifdef IXRAY_UNIT_TEST
+namespace CarLightDamage
+{
+	bool ValidateForTest();
+}
+#endif
+
 struct SCarLight
 {
 	ref_light				light_render;
@@ -15,6 +22,12 @@ struct SCarLight
 	// CLensFlare*				eff_LensFlare;
 	// CLensFlareDescriptor*	m_Fl_desc;
 	u16						bone_id;
+	bool Requested = false;
+	float DentLimit = -1.f;
+	float DentRadius = 0.f;
+	size_t DentIndex = size_t(-1);
+	const IKinematics::BodyDentLight* Dent() const;
+	void SetActive(bool Active);
 	// UNUSED: visible
 	// bool					visible;
 	int						light_type;
@@ -54,7 +67,8 @@ public:
 		flEngineLights,
 		flMax
 	};
-	ELightsType l_type;
+	ELightsType l_type = flMax;
+	void BindDentLights(xr_vector<IKinematics::BodyDentLight>& Lights, const xr_vector<Fmatrix>& Bind, float DefaultLimit, float DefaultRadius);
 	void	ParseDefinitions(LPCSTR S, ELightsType type = flMax);
 	void	Init				(CCar* pcar)					;
 	void	Update				()								;

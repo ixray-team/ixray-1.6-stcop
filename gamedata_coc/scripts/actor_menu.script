@@ -14,12 +14,17 @@ xr_meet_trade_closed = false
 xr_meet_upgrade_closed = false
 dead_body_searching = false
 
-local npc_dlg_id = nil
+local dialog_open = false
 function actor_menu_mode(mode)
 	if not db.actor then
 		return
 	end
 	
+	if mode == 10 or mode == 11 then
+		talk_dialog_mode(mode)
+		return
+	end
+
 	SendScriptCallback("on_actor_wnd_mode_switch", mode)
 	
 	if(mode==0) then
@@ -59,24 +64,6 @@ function actor_menu_mode(mode)
 		last_mode = 4
 		dead_body_search_wnd_opened()
 		SendScriptCallback("on_actor_dead_body_search_wnd_opened", mode)
-	elseif(mode==10) then
-		-- coc export begin
-		for k,st in pairs(db.storage) do
-			if (st.object and st.object:is_talking() and st.object:id() ~= db.actor:id()) then
-				npc_dlg_id = st.object:id()
-				SetRegistryValue("used_npc_id", st.object:id())
-				break
-			end
-		end
-		-- coc export end
-		dialog_wnd_showed()
-		SendScriptCallback("on_actor_dialog_wnd_showed", mode, npc_dlg_id)
-	elseif(mode==11) then
-		SendScriptCallback("actor_on_leave_dialog", GetRegistryValue("used_npc_id"))
-		SetRegistryValue("used_npc_id", nil)
-		dialog_wnd_closed()
-		SendScriptCallback("on_actor_dialog_wnd_closed", mode, npc_dlg_id)
-		npc_dlg_id = nil
 	end
 end
 
@@ -117,6 +104,51 @@ function dead_body_search_wnd_closed()
 	--printf("---:>DeadBodySearch closed")
 	dead_body_searching = false
 	bind_container.curBoxID = nil
+end
+
+-- Both the engine's PDA hook and callers of actor_menu_mode use this path.
+function talk_dialog_mode(mode)
+	if mode == 10 then
+		local partner
+		for id, storage in pairs(db.storage) do
+			local npc = storage.object and id ~= db.actor:id() and level.object_by_id(id)
+			if npc and npc:is_talking() then
+				partner = id
+				break
+			end
+		end
+
+		if dialog_open and GetRegistryValue("used_npc_id") == partner then
+			return
+		end
+
+		dialog_open = true
+		pda.dialog_closed = false
+		inventory_upgrades.victim_id = partner
+		SetRegistryValue("used_npc_id", partner)
+		if partner then
+			local sound = xr_sound.sound_table[partner]
+			if sound and sound.reset then
+				sound:reset(partner)
+			end
+			local data = alife_storage_manager.get_state()
+			data.actor_contacts = data.actor_contacts or {}
+			data.actor_contacts[partner] = true
+		end
+		dialog_wnd_showed()
+		SendScriptCallback("on_actor_dialog_wnd_showed", mode, partner)
+	elseif mode == 11 and dialog_open then
+		dialog_open = false
+		local partner = GetRegistryValue("used_npc_id")
+		if partner then
+			SendScriptCallback("actor_on_leave_dialog", partner)
+		end
+		UnsetRegistryValue("used_npc_id")
+		inventory_upgrades.victim_id = nil
+		pda.dialog_closed = true
+		dialog_wnd_closed()
+		SendScriptCallback("on_actor_dialog_wnd_closed", mode, partner)
+	end
 end
 
 function dialog_wnd_showed()

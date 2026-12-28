@@ -45,6 +45,17 @@ void CCarDashboard::BindBone(IKinematics& Kinematics, CInifile& Ini, const char*
 	}
 }
 
+void CCarDashboard::CollectGearBones(xr_vector<u16>& Result) const
+{
+	for (size_t Index = 0; Index < Bindings.size(); ++Index)
+	{
+		if (Bindings[Index]->Type == EGauge::Gear)
+		{
+			Result.push_back(Bones[Index]);
+		}
+	}
+}
+
 void CCarDashboard::Unbind(IKinematics* Kinematics)
 {
 	if (Kinematics != nullptr)

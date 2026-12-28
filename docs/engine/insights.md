@@ -61,6 +61,8 @@ Start `xrInsights.exe`, optionally with a file or folder: `xrInsights.exe path\t
 
 ## Live capture
 
+Autotests can keep the live server enabled. At the frame target, a timeout or an explicit test verdict, the engine finishes any active capture and stops the server and lock monitor before exiting. To verify, record CPU events during a short autotest. Check that the capture opens, the log reports PASS and the process returns 0. Repeat with the live server disabled and verify that a failed run still returns 1.
+
 A game or Level Editor built with the profiler waits for xrInsights on `127.0.0.1:1950`. The log prints the address when it starts. Launch options:
 
 - `-trace_port=<port>`: use another port, for example to run two games at once. If the port is taken, the log says so and only file captures work.

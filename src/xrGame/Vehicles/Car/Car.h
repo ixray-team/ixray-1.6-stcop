@@ -25,6 +25,7 @@
 #include "inventory_space.h"
 #include "PHCommander.h"
 #include "PHContact.h"
+#include "Vehicles/Car/CarCollisionDebug.h"
 #include "ParticlesPlayer.h"
 #include "GamePersistent.h"
 #include "ParticlesObject.h"
@@ -255,6 +256,10 @@ static	const u16				cAsCallsnum						= 3;
 	void								DropTrunkContents			();
 ////////////////////////////////////////////////////////////////////////
 	BONE_P_MAP							bone_map;					//interface for PhysicsShell
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	friend class CarCollisionDebug;
+	xr_unique_ptr<CarCollisionDebug> CollisionTrace;
+#endif
 	static	void 						ActorObstacleCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarBodySurfaceCallback		(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
 	static	void						CarRamCallback					(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2);
@@ -272,6 +277,7 @@ static	const u16				cAsCallsnum						= 3;
 	void AdvanceTrackSteering(float Step);
 	void UpdateTrackSteering();
 	float TrackBrakeInput() const;
+	float TrackServiceBrakeBias();
 	static float TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed);
 	void						StabilizeWheelAxes			();
 	void						UpdateSteerAnimation		();
@@ -580,6 +586,29 @@ public:
 	bool	m_poltergeist_can_lift = false;
 	float	m_interior_volume = 0.7f;
 	float	m_hit_stall_threshold = 1.f;
+	float BodyDeformationFactor = 0.f;
+	float BodyDeformationLightLimit = 0.f;
+	float BodyDeformationLightRadius = IKinematics::BodyDentLight::DefaultRadius;
+	xr_vector<IKinematics::BodyDentLight> DentLights;
+	xr_vector<IKinematics::BodyDentHinge> DentHinges;
+	bool HasShiftedHinges = false;
+	Fvector DoorDentOffset(IKinematics& Model, u16 Bone) const;
+	IKinematics::BodyDentSettings DentSettings;
+	float BodyDentHealth = 1.f;
+	xr_vector<IKinematics::BodyDent> BodyDents;
+	void BindBodyDents(IKinematics& Model);
+	void ApplyBodyDents(IKinematics& Model, bool PlayBreakSound);
+	void UpdateBodyDents(const SHit* Impact = nullptr);
+	struct BodyContactBuffer;
+	xr_shared_ptr<BodyContactBuffer> DentContacts;
+	void ClearBodyDents();
+	bool WantsPointImpact(u16 Bone) const override;
+	void OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind) override;
+	bool FindBodyImpact(u16 Bone, const Fvector& Direction, const Fvector& Position, Fvector& Center, Fvector& Inward);
+	void FlushBodyContacts(bool Saving = false);
+	void SaveBodyDents(NET_Packet& Packet);
+	void LoadBodyDents(IReader& Packet);
+	void SerializeBodyDents(ISaveObject& Object);
 	float	m_start_probability = 1.f;
 	float	m_hit_anomaly_scale = 1.f;
 	float	m_hit_actor_scale = 1.f;
@@ -1068,6 +1097,7 @@ public:
 	};
 	struct SWheelBreak 
 	{
+		float TrackSide = 0.f;
 		SWheel			*pwheel							;
 		// Configured torques before the per-wheel radius calibration. Init()
 		// may run again after a shell rebuild, so the scaled values are
@@ -1077,7 +1107,7 @@ public:
 		float			break_torque					;
 		float			hand_break_torque				;
 		void		 Init			(float BrakeRadius);
-		void		 Break			(float k)			;
+		void		 Break			(float k, float TrackBias);
 		void		 HandBreak		(float k)			;
 		void		 Neutral		()					;
 		void		 Load			(LPCSTR section)	;
@@ -1388,6 +1418,8 @@ virtual void ApplyDamage(u16 level);
 		size_t LastSuspensionVariant = 0;
 		float LastSuspensionSoundTime = -1000.f;
 		xr_vector<ref_sound>		snd_lights							;
+		xr_vector<ref_sound> LightBreakSounds;
+		float LastBodyBreakTime = -1000.f;
 		ref_sound					snd_gas								;
 		ref_sound					snd_brake_release					;
 		ref_sound					snd_valve							;
@@ -1487,6 +1519,7 @@ virtual void ApplyDamage(u16 level);
 		void	TransmissionSwitch	()							;
 		void	Suspension			()							;
 		void	LightsSwitch		()							;
+		void PlayBodyBreak(IKinematics& Model, const IKinematics::BodyDentLight* Lamp, const IKinematics::BodyDentGlassBreak& Glass);
 		void	Gas					()							;
 		void	BrakeRelease		()							;
 		void	Valve				()							;
@@ -2213,7 +2246,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	void InitTrackDrive();
 	void AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Brake, float Step);
 	bool SynchronizeTracks(float Step);
-	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor = 1.f, float Delta = 0.f);
+	static bool SolveTrackDrive(xr_vector<STrackSpin>& Spins, const Fmatrix& InverseInertia, Fvector& Reaction, float (&Speeds)[2], float Input, float Factor = 1.f, float Delta = 0.f, float SteeringScale = 1.f);
 #ifdef IXRAY_UNIT_TEST
 	friend bool ValidateTrackDriveForTest();
 #endif
@@ -2341,6 +2374,9 @@ public:
 	CCarUI3D&				GetUI3D						() { return UI3D; }
 	const CCarUI3D&			GetUI3D						() const { return UI3D; }
 	void					cam_Update					(float dt, float fov);
+	float					UpdateCameraAimFov(float Delta, float BaseFov);
+	void					UpdateFifthCameraPose();
+	void					PanFifthCamera(float Horizontal, float Vertical);
 	void					ZoomCamera					(int cmd, float step, ECarZoomMode mode);
 	void					detach_Actor				();
 	void					RecalculateExitPosition		();

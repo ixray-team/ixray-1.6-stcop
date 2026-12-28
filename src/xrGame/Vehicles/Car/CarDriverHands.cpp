@@ -1140,7 +1140,9 @@ void CCarDriverHands::SelectProfile(const char* CarSection, const char* VisualFi
 			}
 		}
 
-		Msg("! [%s] driver hands: profile '%s' not found, using auto detection", CarSection, Requested);
+#ifdef DEBUG_DRAW
+		Msg("* [%s] driver hands: profile '%s' not found, using auto detection", CarSection, Requested);
+#endif
 		Profile = SHandProfile{};
 	}
 
@@ -1153,7 +1155,6 @@ void CCarDriverHands::SelectProfile(const char* CarSection, const char* VisualFi
 	bool BestByVisual = false;
 	bool BestByAddon = false;
 	xr_vector<xr_string> BestMatches;
-	bool AnyProfiles = false;
 
 	for (const CInifile::Sect& Section : pSettings->sections())
 	{
@@ -1162,7 +1163,6 @@ void CCarDriverHands::SelectProfile(const char* CarSection, const char* VisualFi
 		{
 			continue;
 		}
-		AnyProfiles = true;
 
 		SProfileSelectors Selectors;
 		if (!ReadProfileSelectors(Name, Selectors, true))
@@ -1251,14 +1251,9 @@ void CCarDriverHands::SelectProfile(const char* CarSection, const char* VisualFi
 		Profile = SHandProfile{};
 	}
 
-	if (AnyProfiles)
-	{
-		Msg("! [%s] driver hands: skeleton %s, addon %s, visual %s, no profile matched", CarSection, SignatureText, AddonText, VisualText);
-	}
-	else
-	{
-		Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, no profile matched", CarSection, SignatureText, AddonText, VisualText);
-	}
+#ifdef DEBUG_DRAW
+	Msg("* [%s] driver hands: skeleton %s, addon %s, visual %s, no profile matched", CarSection, SignatureText, AddonText, VisualText);
+#endif
 }
 
 void CCarDriverHands::ApplyProfile(const char* CarSection)

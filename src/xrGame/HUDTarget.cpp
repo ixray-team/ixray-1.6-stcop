@@ -123,6 +123,20 @@ ICF static bool pick_trace_callback(const collide::rq_result& result, LPVOID par
 	return					false;
 }
 
+namespace
+{
+	// The car selects the turret camera in first person and the vehicle
+	// camera in external views. The actor's own camera can be stale in both.
+	const CCameraBase* HudTargetCamera(CActor* Actor, CCar* Car)
+	{
+		if (Car != nullptr)
+		{
+			return Car->Camera();
+		}
+		return Actor != nullptr ? Actor->cam_Active() : nullptr;
+	}
+}
+
 void CHUDTarget::CursorOnFrame ()
 {
 	PROF_EVENT("CHUDTarget::CursorOnFrame");
@@ -142,10 +156,11 @@ void CHUDTarget::CursorOnFrame ()
 
 		Fvector CameraPosition = Device.vCameraPosition;
 		Fvector CameraDirection = Device.vCameraDirection;
-		if (actor != nullptr && actor->cam_Active() != nullptr)
+		CCar* Car = actor && actor->Holder() ? actor->Holder()->cast_car() : nullptr;
+		if (const auto* Camera = HudTargetCamera(actor, Car))
 		{
-			CameraPosition = actor->cam_Active()->Position();
-			CameraDirection = actor->cam_Active()->Direction();
+			CameraPosition = Camera->Position();
+			CameraDirection = Camera->Direction();
 		}
 		collide::ray_defs	RD(CameraPosition, CameraDirection, pick_range, CDB::OPT_CULL, collide::rqtBoth);
 		RQR.r_clear			();
@@ -158,7 +173,7 @@ void CHUDTarget::CursorOnFrame ()
 		if (Hit)
 			clamp			(PP.RQ.range, NEAR_LIM, PP.RQ.range);
 
-		if (crosshair_mode == EXTENDED && actor)
+		if (crosshair_mode == EXTENDED && actor && !(Car && Car->HasWeaponActive()))
 		{
 			CWeapon* weapon = nullptr;
 			if (CInventoryItem* item = actor->inventory().ActiveItem())
@@ -325,26 +340,22 @@ void CHUDTarget::Render()
 	// A seated actor keeps the on-foot crosshair fallback even when no weapon
 	// is active. Hide the crosshair in cars unless a turret or a personal
 	// weapon is active.
-	if (Actor->Holder() != nullptr)
+	CCar* Car = Actor->Holder() ? Actor->Holder()->cast_car() : nullptr;
+	const bool TurretActive = Car && Car->HasWeaponActive();
+	if (Car && !TurretActive && !Car->PersonalWeaponActive())
 	{
-		if (CCar* Car = Actor->Holder()->cast_car())
-		{
-			if (!Car->HasWeaponActive() && !Car->PersonalWeaponActive())
-			{
-				return;
-			}
-		}
+		return;
 	}
 
 	HUDCrosshair.cross_color = C;
 
-	const CCameraBase* Camera = Actor->cam_Active();
+	const CCameraBase* Camera = HudTargetCamera(Actor, Car);
 	Fvector from = Camera != nullptr ? Camera->Position() : Device.vCameraPosition;
 	Fvector dir = Camera != nullptr ? Camera->Direction() : Device.vCameraDirection;
 
 
 	Fvector picked;
-	is_extended_inertia ? picked.set(extended_inertia_target) : picked.mad(from, dir, PP.RQ.range);
+	(is_extended_inertia && !TurretActive) ? picked.set(extended_inertia_target) : picked.mad(from, dir, PP.RQ.range);
 
 	Fvector4 projected;
 	Device.mFullTransform.transform(projected, picked);

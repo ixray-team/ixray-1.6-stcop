@@ -8,7 +8,6 @@ local atmosfear_parameters_ini = nil
 local atmosfear_default_parameters = {}
 local atmosfear_option_names = {}
 local atmosfear_configured_levels = {}
-local atmosfear_weather_presets_list = {}
 local moons = {
 	{"8days",	"st_cap_moon_cycle_length_8"},
 	{"28days", 	"st_cap_moon_cycle_length_28"},
@@ -41,6 +40,53 @@ function get_options_proxy()
 	return options_proxy
 end
 
+function ordered_choices(_ref, section, prefix)
+	local list = {items = {}, by_value = {}, legacy = {}}
+	for key, order in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, section)) do
+		local index = tonumber(order) + 1
+		local value = key:sub(#prefix + 1)
+		local label = atmosfear_option_names[value] or "st_"..key
+		list.by_value[value] = index
+
+		-- The option IDs and the two weather managers use different names.
+		if section == "list_blowout_fate" and value == "killatwave" then
+			value = "killonwave"
+		elseif section == "list_psi_storm_fate" and value == "none" then
+			value = "unhurt"
+		end
+		list.by_value[value] = index
+		list.items[index] = _ref.combo_box_item(label, true, value)
+		table.insert(list.legacy, index)
+	end
+
+	-- Older profiles numbered presets after a second traversal of the stripped keys.
+	if section == "list_periods" then
+		list.legacy = {}
+		for _, index in pairs(list.by_value) do
+			table.insert(list.legacy, index)
+		end
+	end
+	return list
+end
+
+function register_ordered_combo(_ref, group, name, label, list, key, callback)
+	local owner = script_name()
+	local saved = _ref.get_stored_variable(owner, name)
+	local metadata = _ref.get_metadata(owner, name) or {}
+	local index = metadata.coc_ltx_order and saved or list.legacy[saved]
+	if not list.items[index] then
+		index = list.by_value[atmosfear_default_parameters[key]] or 1
+	end
+
+	-- IXR restores the stored index over the supplied default during registration.
+	if saved ~= nil and saved ~= index then
+		_ref.set_variable_value(owner, name, index)
+	end
+	_ref.register_option(group, name, label, _ref.combo_box(index, list.items), callback)
+	metadata.coc_ltx_order = true
+	_ref.set_metadata(owner, name, metadata)
+end
+
 function on_game_start()
 	config = config or ini_file_ex("atmosfear_options.ltx", true)
 	RegisterScriptCallback("on_game_present", function ()
@@ -67,10 +113,7 @@ function on_game_start()
 
 		atmosfear_default_parameters = ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, "atmosfear_default_parameters")
 		atmosfear_option_names = ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, "atmosfear_option_names")
-		atmosfear_weather_presets_list = {}
-		for name in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, "list_periods")) do
-			atmosfear_weather_presets_list[ffx_string_utils.remove_substring(name, "list_periods_")] = true
-		end
+		local presets = ordered_choices(_ref, "list_periods", "list_periods_")
 		atmosfear_configured_levels = parse_atmosfear_configured_levels()
 		for key in pairs(atmosfear_default_parameters) do
 			if config.ini:line_exist("atmosfear_current_parameters", key) then
@@ -78,22 +121,12 @@ function on_game_start()
 			end
 		end
 
-		local presets_variants_idx = {}
-		local presets_variants = {}
-		for i, preset_name in ipairs(ffx_table_utils.get_array_keys(atmosfear_weather_presets_list)) do
-			table.insert(presets_variants, _ref.combo_box_item(get_translate_alias(preset_name), true, preset_name))
-			table.insert(presets_variants_idx, preset_name)
-		end
-
 		for i, level_name in ipairs(atmosfear_configured_levels) do
-			local good_preset_idx = ffx_table_utils.get_contains_element_number(presets_variants_idx, atmosfear_default_parameters["opt_"..tostring(level_name).."_period_good"] or "-none-")
-			local bad_preset_idx = ffx_table_utils.get_contains_element_number(presets_variants_idx, atmosfear_default_parameters["opt_"..tostring(level_name).."_period_bad"] or "-none-")
-
-			_ref.register_option(tostring(level_name), tostring(level_name).."_presets_good", "af3_opt_name_first_weather", _ref.combo_box(good_preset_idx or 1, presets_variants), function (group, name, value)
+			register_ordered_combo(_ref, level_name, level_name.."_presets_good", "af3_opt_name_first_weather", presets, "opt_"..level_name.."_period_good", function (group, name, value)
 				update_af3_period_or_length("opt_"..tostring(level_name).."_period_good", value)
 			end)
 
-			_ref.register_option(tostring(level_name), tostring(level_name).."_presets_bad", "af3_opt_name_second_weather", _ref.combo_box(bad_preset_idx or 1, presets_variants), function (group, name, value)
+			register_ordered_combo(_ref, level_name, level_name.."_presets_bad", "af3_opt_name_second_weather", presets, "opt_"..level_name.."_period_bad", function (group, name, value)
 				update_af3_period_or_length("opt_"..tostring(level_name).."_period_bad", value)
 			end)
 
@@ -121,15 +154,8 @@ function on_game_start()
 			update_af3_moon_or_brightness("opt_moon_phase", value)
 		end)
 
-		local night_brightness_idx = {}
-		local night_brightness_variants = {}
-		for k, v in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, "list_night_brightness")) do
-			local value = ffx_string_utils.remove_substring(k, "list_night_brightness_")
-			table.insert(night_brightness_variants, _ref.combo_box_item(get_translate_alias(value), true, value))
-			table.insert(night_brightness_idx, value)
-		end
-		local night_brightness_options_idx = ffx_table_utils.get_contains_element_number(night_brightness_idx, atmosfear_default_parameters["opt_night_brightness"])
-		_ref.register_option(game.translate_string("af3_opt_name_night_params"), "night_brightness", game.translate_string("af3_opt_name__night_brightness"), _ref.combo_box(night_brightness_options_idx or 1, night_brightness_variants), function (group, name, value)
+		local brightness = ordered_choices(_ref, "list_night_brightness", "list_night_brightness_")
+		register_ordered_combo(_ref, game.translate_string("af3_opt_name_night_params"), "night_brightness", game.translate_string("af3_opt_name__night_brightness"), brightness, "opt_night_brightness", function (group, name, value)
 			update_af3_moon_or_brightness("opt_night_brightness", value)
 		end)
 
@@ -141,51 +167,21 @@ function add_surge_options(_ref, group_name, prefix, freq_opt_name, fate_opt_nam
 		update_af3_surges("opt_enable_"..prefix, value, prefix)
 	end)
 
-	local list_blowout_freq_options_idx = {}
-	local list_blowout_freq_options = {}
-	for k, v in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, freq_opt_name)) do
-		local value = ffx_string_utils.remove_substring(k, "list_freq_")
-		table.insert(list_blowout_freq_options, _ref.combo_box_item(get_translate_alias(tostring(value)), true, value))
-		table.insert(list_blowout_freq_options_idx, value)
+	for _, field in ipairs({
+		{"freq", freq_opt_name},
+		{"fate", fate_opt_name},
+		{"warning", warnings_opt_name},
+		{"task", tasks_opt_name},
+	}) do
+		local suffix, section = field[1], field[2]
+		local name = prefix.."_"..suffix
+		local key = suffix == "freq" and opt_freq_name or "opt_"..name
+		local manager = suffix == "freq" and prefix or ""
+		local choices = ordered_choices(_ref, section, "list_"..suffix.."_")
+		register_ordered_combo(_ref, group_name, name, game.translate_string("af3_opt_name__"..suffix), choices, key, function (group, name, value)
+			update_af3_surges(key, value, manager)
+		end)
 	end
-
-	local blowout_freq_options_idx = ffx_table_utils.get_contains_element_number(list_blowout_freq_options_idx, atmosfear_default_parameters[opt_freq_name])
-	_ref.register_option(group_name, prefix.."_freq", game.translate_string("af3_opt_name__freq"), _ref.combo_box(blowout_freq_options_idx or 1, list_blowout_freq_options), function (group, name, value)
-		update_af3_surges("opt_"..prefix.."_freq", value, prefix)
-	end)
-
-	local list_blowout_fate_options = {}
-	local list_blowout_fate_options_idx = {}
-	for k, v in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, fate_opt_name)) do
-		local value = ffx_string_utils.remove_substring(k, "list_fate_")
-		table.insert(list_blowout_fate_options, _ref.combo_box_item("st_"..tostring(k), true, value))
-		table.insert(list_blowout_fate_options_idx, value)
-	end
-	_ref.register_option(group_name, prefix.."_fate", game.translate_string("af3_opt_name__fate"), _ref.combo_box(ffx_table_utils.get_contains_element_number(list_blowout_fate_options_idx, atmosfear_default_parameters["opt_"..prefix.."_fate"]) or 1, list_blowout_fate_options), function (group, name, value)
-		update_af3_surges("opt_"..prefix.."_fate", value, "")
-	end)
-
-	local list_blowout_warning_options = {}
-	local list_blowout_warning_options_idx = {}
-	for k, v in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, warnings_opt_name)) do
-		local value = ffx_string_utils.remove_substring(k, "list_warning_")
-		table.insert(list_blowout_warning_options, _ref.combo_box_item("st_"..tostring(k), true, value))
-		table.insert(list_blowout_warning_options_idx, value)
-	end
-	_ref.register_option(group_name, prefix.."_warning", game.translate_string("af3_opt_name__warning"), _ref.combo_box(ffx_table_utils.get_contains_element_number(list_blowout_warning_options_idx, atmosfear_default_parameters["opt_"..prefix.."_warning"]) or 1, list_blowout_warning_options), function (group, name, value)
-		update_af3_surges("opt_"..prefix.."_warning", value, "")
-	end)
-
-	local list_fallout_task_options = {}
-	local list_fallout_task_options_idx = {}
-	for k, v in pairs(ffx_ltx_utils.parse_section_to_array(atmosfear_parameters_ini, tasks_opt_name)) do
-		local value = ffx_string_utils.remove_substring(k, "list_task_")
-		table.insert(list_fallout_task_options, _ref.combo_box_item("st_"..tostring(k), true, value))
-		table.insert(list_fallout_task_options_idx, value)
-	end
-	_ref.register_option(group_name, prefix.."_task", game.translate_string("af3_opt_name__task"), _ref.combo_box(ffx_table_utils.get_contains_element_number(list_fallout_task_options_idx, atmosfear_default_parameters["opt_"..prefix.."_task"]) or 1, list_fallout_task_options), function (group, name, value)
-		update_af3_surges("opt_"..prefix.."_task", value, "")
-	end)
 end
 
 

@@ -6,11 +6,13 @@ end
 function se_car:on_register()
 	cse_alife_car.on_register(self)
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_car")
 	--if (level.map_has_object_spot(self.id,"treasure") == 0) then
 	--	level.map_add_object_spot_ser(self.id, "treasure", self:name())
 	--end
 end
 function se_car:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_car")
 	unregister_story_object_by_id(self.id)
 	cse_alife_car.on_unregister(self)
 end 

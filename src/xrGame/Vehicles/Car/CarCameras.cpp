@@ -507,6 +507,59 @@ namespace
 	}
 }
 
+void CCar::UpdateFifthCameraPose()
+{
+	Fvector Target;
+	XFORM().transform_tiny(Target, bind_center);
+	Fvector Forward = Target - active_camera->Position();
+	if (Forward.square_magnitude() < EPS_L * EPS_L)
+	{
+		return;
+	}
+	Forward.normalize();
+	Fvector Right;
+	Right.crossproduct(Fvector{0.f, 1.f, 0.f}, Forward);
+	if (Right.square_magnitude() < EPS_L * EPS_L)
+	{
+		// Looking straight up/down: keep the previous horizontal heading.
+		Right = active_camera->Right();
+		Right.y = 0.f;
+		if (Right.square_magnitude() < EPS_L * EPS_L)
+		{
+			Right.set(1.f, 0.f, 0.f);
+		}
+	}
+	active_camera->vDirection = Forward;
+	active_camera->vNormal.crossproduct(Forward, Right).normalize();
+}
+
+// Advance the aim transition once per displayed view. Always start from
+// the unzoomed FOV, including when switching cameras with aim held.
+float CCar::UpdateCameraAimFov(float Delta, float BaseFov)
+{
+	CActor* Actor = OwnerActor();
+	const bool Pda = Actor && Actor->HasPdaHud();
+	if (Pda || PersonalWeaponPoseWanted())
+	{
+		m_camera_aim_held = false;
+		m_camera_aim_factor = 0.f;
+		PIItem Item = !Pda && Actor ? Actor->inventory().ActiveItem() : nullptr;
+		CWeapon* Weapon = Item ? Item->cast_weapon() : nullptr;
+		if (Weapon && BaseFov > EPS && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2) &&
+			!(Weapon->ZoomTexture() && Weapon->IsRotatingToZoom()))
+		{
+			return WeaponAimFov(BaseFov, Weapon);
+		}
+		return BaseFov;
+	}
+
+	const float Step = std::max(0.f, Delta) / CarAimZoomTime;
+	m_camera_aim_factor = std::clamp(m_camera_aim_factor + (m_camera_aim_held ? Step : -Step), 0.f, 1.f);
+	const float Aim = m_camera_aim_factor;
+	const float Blend = Aim * Aim * (3.f - 2.f * Aim);
+	return BaseFov * (1.f + (m_camera_aim_zoom_factor / 90.f - 1.f) * Blend);
+}
+
 void	CCar::cam_Update			(float dt, float fov)
 {
 	float ifps = Device.fTimeDelta > 0.f ? (1.f / Device.fTimeDelta) : 60.f;
@@ -572,7 +625,8 @@ void	CCar::cam_Update			(float dt, float fov)
 		ClampCameraAboveWater(P, XFORM().c, this);
 	}
 
-	float car_fov = fov;
+	const float AimFov = UpdateCameraAimFov(dt, fov);
+	float car_fov = AimFov;
 	if (rs_car_fov_effects)// && GetVelocity().dotproduct(XFORM().k) > 0.f)
 	{
 		//float fov_spd = GetSpeedKmH() * 0.075f;
@@ -606,52 +660,10 @@ void	CCar::cam_Update			(float dt, float fov)
 		const float FovBlend = dt > 0.f ? 1.f - expf(-7.f * dt) : 0.f;
 		m_camera_acceleration = m_camera_acceleration + (car_fov - m_camera_acceleration) * FovBlend;
 		//Msg("car fov inert %f", m_camera_acceleration);
-		car_fov = m_camera_acceleration * fov;
+		car_fov = m_camera_acceleration * AimFov;
 	}
 	if (rs_car_fov_effects && active_camera->tag != EctFirstCam)
 		car_fov *= 0.93f;
-
-	if (OwnerActor() && OwnerActor()->HasPdaHud())
-	{
-		m_camera_aim_held = false;
-		m_camera_aim_factor = 0.f;
-	}
-	else if (PersonalWeaponActive())
-	{
-		m_camera_aim_held = false;
-		m_camera_aim_factor = 0.f;
-
-		// A personal weapon keeps its normal aim FOV inside the seat. On foot
-		// the actor camera applies it in CActor::BeforeCamUpdate; in a car this
-		// camera overrides the view, so scale the car FOV by the same ratio to
-		// keep the speed and third-person FOV effects intact.
-		CActor* Actor = OwnerActor();
-		PIItem Item = Actor != nullptr ? Actor->inventory().ActiveItem() : nullptr;
-		CWeapon* Weapon = Item != nullptr ? Item->cast_weapon() : nullptr;
-		if (Weapon != nullptr && fov > EPS &&
-			psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2) &&
-			!(Weapon->ZoomTexture() && Weapon->IsRotatingToZoom()))
-		{
-			car_fov *= WeaponAimFov(fov, Weapon) / fov;
-		}
-	}
-	else
-	{
-		const float AimStep = dt > 0.f ? dt / CarAimZoomTime : 0.f;
-		const float AimTarget = m_camera_aim_held ? 1.f : 0.f;
-		if (m_camera_aim_factor < AimTarget)
-			m_camera_aim_factor = std::min(AimTarget, m_camera_aim_factor + AimStep);
-		else if (m_camera_aim_factor > AimTarget)
-			m_camera_aim_factor = std::max(AimTarget, m_camera_aim_factor - AimStep);
-	}
-
-	if (m_camera_aim_factor > 0.f)
-	{
-		const float Aim = m_camera_aim_factor;
-		const float AimBlend = Aim * Aim * (3.f - 2.f * Aim);
-		const float AimZoomFovRatio = m_camera_aim_zoom_factor * 0.75f / 67.5f;
-		car_fov *= 1.f + (AimZoomFovRatio - 1.f) * AimBlend;
-	}
 
 	if (m_pPhysicsShell && Device.dwTimeGlobal - m_camera_last_mmove_time > 3000)
 	{

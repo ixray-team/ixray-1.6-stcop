@@ -3,6 +3,7 @@
 
 
 #include 	"SkeletonCustom.h"
+#include "SkeletonDents.h"
 
 extern int	psSkeletonUpdate;
 
@@ -134,6 +135,10 @@ void CKinematics::CalculateBones(bool bForceExact)
 	RDEVICE.Statistic->Animation.Begin();
 #endif
 
+	if (BodyDamage)
+	{
+		BodyDamage->PreparePose();
+	}
 	CalculateBoneHierarchy(bones->at(iRoot),&Fidentity);
 #ifdef DEBUG
 	check_kinematics				(this, dbg_name.c_str() );
@@ -242,6 +247,14 @@ void CKinematics::CLBone( const CBoneData* bd, CBoneInstance &bi, const Fmatrix 
 		else
 		{
 			BuildBoneMatrix( bd, bi, parent, channel_mask );
+			if (BodyDamage && SelfID < BodyDamage->LocalOffsets.size() &&
+				BodyDamage->Current.BoneModes[SelfID] == BodyDentField::ControlPivot)
+			{
+				// Move the pivot with the parent, before the control rotates about it.
+				Fvector Shift;
+				parent->transform_dir(Shift, BodyDamage->LocalOffsets[SelfID]);
+				bi.mTransform.c.add(Shift);
+			}
 #ifndef MASTER_GOLD
 			FlushSubnormals( bi.mTransform );
 			R_ASSERT2( _valid( bi.mTransform ), "anim kils bone matrix" );

@@ -43,9 +43,9 @@ function activate_feature()
 	end
 	feature_is_active = true
 	
-	last_sleep 				= 0
+	last_sleep 				= last_sleep or 0
 	no_sleep 				= 1 				--// change "no_sleep" to 0 to allow sleep spam
-	caff_chk 				= 0	
+	caff_chk 				= caff_chk or 0
 	
 	force 					= 60				--// time between sleeps that triggers passing out
 	start_blur 				= 16				--// time between sleeps when vision blur starts 
@@ -133,46 +133,61 @@ function activate_feature()
 		marlboro			= 1
 	}	
 	
+	RegisterScriptCallback("actor_on_update", main_loop)
 	RegisterScriptCallback("actor_on_item_use",actor_on_item_use)
 	if (USE_MARSHAL) then
 		RegisterScriptCallback("save_state",save_state)
-		RegisterScriptCallback("load_state",load_state)
 	end
-	AddUniqueCall(main_loop)
 end 
 
 function deactivate_feature()
+	last_sleep, caff_chk, last_chk = 0, 0, nil
+	alife_storage_manager.get_state().sleep_deprived = nil
+
 	if not (feature_is_active) then
 		return 
 	end
 	feature_is_active = false
-		
-	RemoveUniqueCall(main_loop)
+
+	if db.actor then
+		level.remove_pp_effector(999)
+	end
+
+	UnregisterScriptCallback("actor_on_update", main_loop)
 	UnregisterScriptCallback("actor_on_item_use",actor_on_item_use)
 	if (USE_MARSHAL) then
 		UnregisterScriptCallback("save_state",save_state)
-		UnregisterScriptCallback("load_state",load_state)
 	end
-	alife_storage_manager.get_state().sleep_deprived = nil
 end 
 
-function on_game_start()
+local function actor_on_first_update()
 	if not ixray_options_coc.get_value("coc_sleep_deprived", false) then
-		return 
+		deactivate_feature()
+		return
 	end
-	local function actor_on_first_update()
-		activate_feature()
-		if last_sleep > start_blur then
-			level.add_pp_effector("yantar_underground_psi.ppe", 999, true)
-			level.set_pp_effector_factor(999, (last_sleep-start_blur) * itn_mul)
-			if last_sleep >= (force - last_warning + 1) then
-				SetHudMsg(game.translate_string("st_sleep_exhausted_final"),5)
-			else
-				SetHudMsg(game.translate_string("st_sleep_exhausted"),4)
-			end
+
+	activate_feature()
+	-- The game clock is restored after load_state. Loading must not count as an hour.
+	if USE_MARSHAL and alife_storage_manager.get_state().sleep_deprived then
+		last_chk = game.get_game_time()
+	end
+
+	if last_sleep > start_blur then
+		level.add_pp_effector("yantar_underground_psi.ppe", 999, true)
+		level.set_pp_effector_factor(999, (last_sleep-start_blur) * itn_mul)
+		if last_sleep >= (force - last_warning + 1) then
+			SetHudMsg(game.translate_string("st_sleep_exhausted_final"),5)
+		else
+			SetHudMsg(game.translate_string("st_sleep_exhausted"),4)
 		end
 	end
-	RegisterScriptCallback("actor_on_first_update",actor_on_first_update)
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+	if USE_MARSHAL then
+		RegisterScriptCallback("load_state", load_state)
+	end
 end
 
 ----// add to bind_stalker or bind_stalker_ext save/load if used. //--

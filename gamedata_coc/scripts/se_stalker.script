@@ -74,6 +74,7 @@ end
 function se_stalker:on_register()
 	--alun_utils.debug_write("\nse_stalker:on_register "..self:name().." START")
 	cse_alife_human_stalker.on_register( self )
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_stalker")
 	
 	if(actor_stats.add_to_ranking~=nil)then
 		local community = self:community()
@@ -110,6 +111,7 @@ function se_stalker:on_register()
 end
 --------------------
 function se_stalker:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_stalker")
 	--alun_utils.debug_write("se_stalker:on_unregister()")
 	local strn_id = self:smart_terrain_id()
 	if strn_id ~= alife_const.invalid_object_id then
@@ -174,11 +176,13 @@ function se_trader:__init (section) super (section)
 end
 
 function se_trader:on_register()
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_trader")
 	story_objects.check_spawn_ini_for_story_id(self)
 	cse_alife_trader.on_register(self)
 end
 
 function se_trader:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_trader")
 	unregister_story_object_by_id(self.id)
 	cse_alife_trader.on_unregister(self)
 	local m_data = alife_storage_manager.get_state()

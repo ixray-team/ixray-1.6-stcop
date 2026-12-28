@@ -1914,14 +1914,11 @@ void CActor::UpdateCL()
 
 	CCustomDevice* dev = GetDevice();
 
-	if (m_holder)
+	// A save can put the actor in a car before the outfit's hand model loads.
+	// Allow the pending HUD load there, but leave slot and detector control to the car.
+	if (!g_player_hud->m_need_reload && (!m_holder || GetCar()) && !HudAnimator()->IsAnyAnimatorActive())
 	{
-		// Do not restore the detector HUD while the actor is inside a vehicle.
-	}
-	else if (!g_player_hud->m_need_reload && !HudAnimator()->IsAnyAnimatorActive())
-	{
-	
-		if (item != nullptr || dev != nullptr)
+		if (!m_holder && (item != nullptr || dev != nullptr))
 		{
 			if (dev != nullptr)
 			{
@@ -1958,7 +1955,7 @@ void CActor::UpdateCL()
 				g_player_hud->load_default();
 			}
 
-			if (HudAnimator()->TargetAnimator() == nullptr)
+			if (!m_holder && HudAnimator()->TargetAnimator() == nullptr)
 			{
 				u16 saved_old_slot = NO_ACTIVE_SLOT;
 
@@ -2236,6 +2233,11 @@ void CActor::UpdateCL()
 
 	Check_for_AutoPickUp();
 
+	if (IsFocused())
+	{
+		g_player_hud->UpdateBareSprint();
+	}
+
 	BeforeCamUpdate();
 	cam_Update(Device.fTimeDelta, m_CurrentFov);
 	AfterCamUpdate();
@@ -2388,7 +2390,7 @@ void CActor::UpdateCL()
 			psHUD_Flags.set( HUD_CROSSHAIR_RT2, B );
 			psHUD_Flags.set( HUD_DRAW_RT,		pWeapon->show_indicators() );
 			Device.hudViewportData.renderZoomFactor = pWeapon->GetZoomFactor();
-			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor());
+			Device.hudViewportData.renderZoomRotateFactor = pWeapon->GetAimFactor() * (1.0f - pWeapon->GetAltAimFactor()) * pWeapon->GetLensFactor();
 			Device.hudViewportData.isRenderActive = !pWeapon->IsGrenadeMode() && pWeapon->IsScopeAttached() && Device.hudViewportData.renderZoomRotateFactor > 0.0f && pWeapon->GetZoomFactor() > 0.0f;
 			Device.hudViewportData.ActorWeaponCondition = pWeapon->GetCondition();
 			const TScopeBrightness* Brightness = pWeapon->ScopeComponent<TScopeBrightness>();

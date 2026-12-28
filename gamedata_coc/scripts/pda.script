@@ -58,37 +58,8 @@ function property_box_add_properties(property_ui,id,level_name,hint)
 	SendScriptCallback("map_spot_menu_add_property",property_ui,id,level_name,hint)
 end
 
--- use actor_menu for other modes
--- 10 =  Talk dialog  show
--- 11 =  Talk dialog  hide
 function actor_menu_mode(mode)
-	if(mode==10) then
-		dialog_closed = false
-		for k,st in pairs(db.storage) do
-			if (st.object and st.object:is_talking() and st.object:id() ~= db.actor:id()) then
-				local id = st.object:id()
-				inventory_upgrades.victim_id = id -- stupid hack since sidorovich and forester don't have use_callback
-				local sound_theme = xr_sound.sound_table[id]
-				if sound_theme and sound_theme.reset then
-					sound_theme:reset(id)
-				end
-				local m_data = alife_storage_manager.get_state()
-				if not (m_data.actor_contacts) then 
-					m_data.actor_contacts = {}
-				end
-				m_data.actor_contacts[id] = true
-				break
-			end
-		end
-		--printf("---:>Talk Dialog show")
-	elseif(mode==11) then
-		--printf("---:>Talk Dialog hide")
-		if (ActorMenu.get_actor_menu():IsShown()) then
-			SendScriptCallback("actor_on_leave_dialog",inventory_upgrades.victim_id)
-			inventory_upgrades.victim_id = nil
-		end
-		dialog_closed = true
-	end
+	actor_menu.actor_menu_mode(mode)
 end
 
 function get_time_elapsed()

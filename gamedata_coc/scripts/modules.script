@@ -104,6 +104,7 @@ LoadScheme("xr_campfire_point",		"campfire_point",			stype_stalker)
 
 
 function on_game_start()
+	RegisterScriptCallback("on_alife_object_unregister", CSE_ALifeDynamicObject_on_unregister)
 	RegisterScriptCallback("actor_on_before_hit", _G_actor_on_before_hit)
 	RegisterScriptCallback("on_before_level_changing", _G_on_before_level_changing)
 end
@@ -172,11 +173,6 @@ function enable_generic_schemes(npc,ini,section,stype)
 		end
 	elseif (stype == stype_mobile) then 
 		stalker_generic.reset_invulnerability(npc,ini,section)
-	elseif (stype == stype_item) then
-		local hit_section = ini:r_string_ex(section,"on_hit")
-		if hit_section then
-			ph_on_hit.set_scheme(npc, ini, "ph_on_hit", hit_section)
-		end
 	end
 end
 

@@ -2,6 +2,7 @@
 #include "dTriColliderCommon.h"
 #include "../dcylinder/dCylinder.h"
 #include "dTriCylinder.h"
+#include "../ContactOrigin.h"
 #include "../../MathUtils.h"
 #include "dcTriListCollider.h"
 #include "../PHWorld.h"
@@ -863,6 +864,20 @@ depth##ox=sidePr-dFabs(dist##ox);\
 			norm[1] = outAx[1] * signum;
 			norm[2] = outAx[2] * signum;
 		}
+		const Fvector Axis = {R[1], R[5], R[9]};
+		if (CollisionFixes && BeginCylinderScan(Axis, cast_fv(triAx)))
+		{
+			CylinderFeature Feature{cast_fv(contact->pos), cast_fv(norm), outDepth, 0, {}};
+#ifdef DEBUG_DRAW
+			Feature.FaceNormal = cast_fv(triAx);
+#endif
+			if (InternalCylinderVertex(Tri.verts[(code - 1) % 3], cast_fv(p), Feature) &&
+				std::all_of(Feature.Faces + 1, Feature.Faces + Feature.Count, [&](size_t Face) { return CylinderSideContact(Axis, Face); }))
+			{
+				PendingFeatures.push_back(Feature);
+				RETURN0;
+			}
+		}
 	}
 
 	else
@@ -879,6 +894,19 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		norm[0] = outAx[0] * signum;
 		norm[1] = outAx[1] * signum;
 		norm[2] = outAx[2] * signum;
+		const Fvector Axis = {R[1], R[5], R[9]};
+		if (CollisionFixes && BeginCylinderScan(Axis, cast_fv(triAx)))
+		{
+			const size_t Neighbor = CylinderSeamNeighbor(iv0, cast_fv(triAx), cast_fv(norm), cast_fv(p));
+			if (Neighbor < size_t(E - B) && CylinderSideContact(Axis, Neighbor))
+			{
+				PendingFeatures.push_back({cast_fv(pos), cast_fv(norm), outDepth, 2, {size_t(I - B), Neighbor}});
+#ifdef DEBUG_DRAW
+				PendingFeatures.back().FaceNormal = cast_fv(triAx);
+#endif
+				RETURN0;
+			}
+		}
 		contact->pos[0] = pos[0];
 		contact->pos[1] = pos[1];
 		contact->pos[2] = pos[2];
@@ -896,9 +924,340 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		CONTACT(contact, i * skip)->normal[2] = norm[2];
 		SURFACE(contact, i * skip)->mode = Tri.material;
 	}
+	if (CollisionFixes && code >= 7 && ret && !KeepCylinderEdge(size_t(I - B), contact, std::min(radius, hlz)))
+	{
+		RETURN0;
+	}
 	if (ret && dGeomGetUserData(o1)->callback)
 	{
 		PHCallContactCallback(dGeomGetUserData(o1)->callback, T->T, contact);
 	}
+	if (CollisionFixes && code == 0 && ret)
+	{
+		for (unsigned int J = 0; J < ret; ++J)
+		{
+			CylinderSupports.push_back({size_t(I - B), CONTACT(contact, J * skip)});
+		}
+	}
+#ifdef DEBUG_DRAW
+	ContactOrigin::Record(contact, ret, code == 0 ? "face" : code < 7 ? "vertex" : "edge", cast_fv(triAx));
+#endif
 	return ret;
+}
+
+// Different mesh vertex indices can describe the same physical edge. Keep
+// edge contacts separate from the face anchors used for seam reconstruction.
+bool dcTriListCollider::KeepCylinderEdge(size_t Face, dContactGeom* Point, float MinHalfExtent)
+{
+	const float Tolerance = std::min(0.0001f, 0.001f * MinHalfExtent);
+	for (const auto& Existing : CylinderEdges)
+	{
+		const auto* Other = Existing.Point;
+		if (cast_fv(Point->pos).distance_to_sqr(cast_fv(Other->pos)) <= Tolerance * Tolerance &&
+			std::abs(Point->depth - Other->depth) <= Tolerance &&
+			cast_fv(Point->normal).distance_to_sqr(cast_fv(Other->normal)) <= 1.e-8f &&
+			B[Face].GetTri().material == B[Existing.Face].GetTri().material && SameInstance(B[Face], B[Existing.Face]))
+		{
+			return false;
+		}
+	}
+	CylinderEdges.push_back({Face, Point});
+	return true;
+}
+
+bool dcTriListCollider::BeginCylinderScan(const Fvector& Axis, const Fvector& Normal)
+{
+	// Reserve a complete neighbor scan or leave the original SAT result intact.
+	const size_t Cost = E - B;
+	if (Cost > CylinderScanBudget || std::abs(Axis.dotproduct(Normal)) > M_SQRT1_2)
+	{
+		return false;
+	}
+	CylinderScanBudget -= Cost;
+	return true;
+}
+
+bool dcTriListCollider::CylinderSideContact(const Fvector& Axis, size_t Face) const
+{
+	Fvector V[3], Normal;
+	B[Face].GetVerts(V);
+	Normal.crossproduct(V[1] - V[0], V[2] - V[0]);
+	const float Area = Normal.magnitude();
+	return Area > EPS_S && std::abs(Axis.dotproduct(Normal)) <= M_SQRT1_2 * Area;
+}
+
+// Clip the cylinder's lower generator against all three half-planes of
+// the finite triangle. Work relative to the cylinder to avoid cancellation.
+int dcTriListCollider::ClipCylinderSupport(const TriabgleCDBData& Face, size_t Index, const Fvector& Center, const Fvector& Axis,
+	float Radius, float HalfLength, CylinderSupportPoint* Output)
+{
+	Fvector V[3];
+	Face.GetVerts(V);
+	Fvector Normal;
+	Normal.crossproduct(V[1] - V[0], V[2] - V[0]);
+	const float Area = Normal.magnitude();
+	if (!(Area > EPS_S))
+	{
+		return 0;
+	}
+	Normal.mul(1.f / Area);
+	const float Axial = Normal.dotproduct(Axis);
+	const float Distance = Normal.dotproduct(Center - V[0]);
+	if (Distance < 0.f || std::abs(Axial) > M_SQRT1_2)
+	{
+		return 0; // Back faces and cap contacts use the original collider.
+	}
+	Fvector Radial;
+	Radial.mad(Normal, Axis, -Axial);
+	Radial.mul(-Radius / Radial.magnitude());
+	float Lower = -HalfLength, Upper = HalfLength;
+	for (size_t J = 0; J < 3; ++J)
+	{
+		Fvector Inward;
+		Inward.crossproduct(Normal, V[(J + 1) % 3] - V[J]);
+		const float Offset = Inward.dotproduct((Center - V[J]) + Radial);
+		const float Slope = Inward.dotproduct(Axis);
+		if (Slope > 0.f)
+		{
+			Lower = std::max(Lower, -Offset / Slope);
+		}
+		else if (Slope < 0.f)
+		{
+			Upper = std::min(Upper, -Offset / Slope);
+		}
+		else if (Offset < 0.f)
+		{
+			return 0;
+		}
+	}
+	if (Lower > Upper)
+	{
+		return 0;
+	}
+	int Count = 0;
+	for (float T : {Lower, Upper})
+	{
+		const float Depth = -Distance - Normal.dotproduct(Radial) - T * Axial;
+		if (Depth > 0.f)
+		{
+			auto& Point = Output[Count++];
+			Point.Position.mad(Center, Axis, T).add(Radial);
+			Point.Normal = Normal;
+			Point.Depth = Depth;
+			Point.Face = Index;
+		}
+	}
+	return Count;
+}
+
+int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dContactGeom* Contacts, int Stride, int Count, int Limit)
+{
+	if (PendingFeatures.empty() || Count >= Limit)
+	{
+		return Count;
+	}
+	const auto* R = dGeomGetRotation(Shape);
+	const Fvector Axis = {R[1], R[5], R[9]};
+	const Fvector Center = cast_fv(dGeomGetPosition(Shape));
+	float Radius, Length;
+	dGeomCylinderGetParams(Shape, &Radius, &Length);
+	// Join features through shared faces only. Separate objects and unrelated
+	// obstacles must never borrow each other's support.
+	auto& Group = CylinderGroup;
+	auto& Candidates = CylinderCandidates;
+	PrepareFaceScratch();
+	const auto Contains = [&](size_t Index)
+	{
+		return Scratch[Index].InGroup;
+	};
+	const auto FaceLess = [&](size_t Left, size_t Right)
+	{
+		return B[Left].tris_id < B[Right].tris_id;
+	};
+	std::sort(PendingFeatures.begin(), PendingFeatures.end(), [&](const auto& Left, const auto& Right)
+	{
+		return FaceLess(Left.Faces[0], Right.Faces[0]);
+	});
+	const float Tolerance = std::min(0.0005f, 0.01f * std::min(Radius, Length));
+	for (size_t First = 0; First < PendingFeatures.size() && Count < Limit;)
+	{
+		Group.clear();
+		Candidates.clear();
+#ifdef DEBUG_DRAW
+		bool Fan = false;
+#endif
+		size_t End = First;
+		for (size_t J = First; J < PendingFeatures.size(); ++J)
+		{
+			const auto& Feature = PendingFeatures[J];
+			if (J != First && !std::any_of(Feature.Faces, Feature.Faces + Feature.Count, Contains))
+			{
+				continue;
+			}
+#ifdef DEBUG_DRAW
+			Fan |= Feature.Count > 2;
+#endif
+			for (size_t K = 0; K < Feature.Count; ++K)
+			{
+				if (!Contains(Feature.Faces[K]))
+				{
+					Group.push_back(Feature.Faces[K]);
+					Scratch[Feature.Faces[K]].InGroup = true;
+				}
+			}
+			std::swap(PendingFeatures[End], PendingFeatures[J]);
+			J = End++; // Revisit skipped features after extending the component.
+		}
+		// Existing SAT face contacts are anchors, not a veto on the other rim.
+		// Start with the deepest support, then maximize axial separation. A
+		// different material wins near ties, never a coincident boundary point.
+		bool Supported = false;
+		for (int Pass = 0; Pass < 2 && Count < Limit; ++Pass)
+		{
+			const FaceContact* Anchor = nullptr;
+			bool Spanned = false;
+			for (const auto& Existing : CylinderSupports)
+			{
+				if (!Contains(Existing.Face))
+				{
+					continue;
+				}
+				Supported = true;
+				if (Anchor && std::abs(Axis.dotproduct(cast_fv(Anchor->Point->pos) - cast_fv(Existing.Point->pos))) > Tolerance)
+				{
+					Spanned = true;
+					break;
+				}
+				if (!Anchor || FaceLess(Existing.Face, Anchor->Face))
+				{
+					Anchor = &Existing;
+				}
+			}
+			if (Spanned)
+			{
+				break;
+			}
+			// Only clip when the existing manifold needs another support.
+			if (Pass == 0)
+			{
+				std::sort(Group.begin(), Group.end(), FaceLess);
+				for (size_t Index : Group)
+				{
+					CylinderSupportPoint Ends[2];
+					const int Size = ClipCylinderSupport(B[Index], Index, Center, Axis, Radius, Length * 0.5f, Ends);
+					Candidates.insert(Candidates.end(), Ends, Ends + Size);
+				}
+			}
+			const CylinderSupportPoint* Best = nullptr;
+			float BestScore = -1.f;
+			for (const auto& Candidate : Candidates)
+			{
+				float Score = Candidate.Depth;
+				if (Anchor)
+				{
+					Score = std::abs(Axis.dotproduct(Candidate.Position - cast_fv(Anchor->Point->pos)));
+					if (Score <= Tolerance)
+					{
+						continue;
+					}
+					if (B[Candidate.Face].GetTri().material != B[Anchor->Face].GetTri().material)
+					{
+						Score += Tolerance;
+					}
+				}
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					Best = &Candidate;
+				}
+			}
+			if (!Best)
+			{
+				break;
+			}
+			const auto& Face = B[Best->Face];
+			const auto Duplicate = std::find_if(CylinderSupports.begin(), CylinderSupports.end(), [&](const auto& Existing)
+			{
+				return SameInstance(Face, B[Existing.Face]) && std::abs(Best->Depth - Existing.Point->depth) <= Tolerance &&
+					Best->Position.distance_to_sqr(cast_fv(Existing.Point->pos)) <= Tolerance * Tolerance &&
+					Best->Normal.dotproduct(cast_fv(Existing.Point->normal)) < -0.99999f;
+			});
+			Supported = true;
+			if (Duplicate != CylinderSupports.end())
+			{
+				// A different triangle already emitted this rim. Reuse it as
+				// an anchor without firing another material callback.
+				auto* Point = Duplicate->Point;
+				CylinderSupports.push_back({Best->Face, Point});
+				continue;
+			}
+			auto* Point = CONTACT(Contacts, Count * Stride);
+			Point->g1 = Mesh;
+			Point->g2 = Shape;
+			cast_fv(Point->pos) = Best->Position;
+			cast_fv(Point->normal).mul(Best->Normal, -1.f);
+			Point->depth = Best->Depth;
+			SURFACE(Contacts, Count * Stride)->mode = Face.GetTri().material;
+			if (auto Callback = dGeomGetUserData(Shape)->callback; Callback &&
+				std::none_of(CylinderSupports.begin(), CylinderSupports.end(), [&](const auto& Existing) { return Existing.Face == Best->Face; }))
+			{
+				PHCallContactCallback(Callback, Face, Point);
+			}
+			CylinderSupports.push_back({Best->Face, Point});
+#ifdef DEBUG_DRAW
+			ContactOrigin::Record(Point, 1, Fan ? "face-fan" : "face-seam", Best->Normal);
+#endif
+			++Count;
+		}
+		for (size_t Index : Group)
+		{
+			Scratch[Index].InGroup = false;
+		}
+		const size_t Start = First;
+		First = End;
+		if (Supported)
+		{
+			continue;
+		}
+		// No finite face supplied a contact. Preserve distinct SAT contacts
+		// rather than arbitrarily retaining just the first face in the group.
+		for (size_t J = Start; J < End && Count < Limit; ++J)
+		{
+			const auto& Feature = PendingFeatures[J];
+			if (std::any_of(PendingFeatures.begin() + Start, PendingFeatures.begin() + J, [&](const auto& Other)
+			{
+				if (Feature.Count == 2 && Other.Count == 2)
+				{
+					// Compare against emitted edges only, including the direct SAT path.
+					return false;
+				}
+				return Feature.Point.distance_to_sqr(Other.Point) <= Tolerance * Tolerance &&
+					std::abs(Feature.Depth - Other.Depth) <= Tolerance && Feature.Normal.dotproduct(Other.Normal) > 0.99999f;
+			}))
+			{
+				continue;
+			}
+			const auto& Face = B[Feature.Faces[0]];
+			auto* Point = CONTACT(Contacts, Count * Stride);
+			Point->g1 = Mesh;
+			Point->g2 = Shape;
+			cast_fv(Point->pos) = Feature.Point;
+			cast_fv(Point->normal) = Feature.Normal;
+			Point->depth = Feature.Depth;
+			if (Feature.Count == 2 && !KeepCylinderEdge(Feature.Faces[0], Point, std::min(Radius, Length * 0.5f)))
+			{
+				continue;
+			}
+			SURFACE(Contacts, Count * Stride)->mode = Face.GetTri().material;
+			if (auto Callback = dGeomGetUserData(Shape)->callback)
+			{
+				PHCallContactCallback(Callback, Face, Point);
+			}
+#ifdef DEBUG_DRAW
+			ContactOrigin::Record(Point, 1, Feature.Count == 2 ? "edge" : "vertex", Feature.FaceNormal);
+#endif
+			++Count;
+		}
+	}
+	return Count;
 }

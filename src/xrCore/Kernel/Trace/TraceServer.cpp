@@ -141,6 +141,8 @@ namespace
 			HandleCommand(Trace::Net::EMessage(Message.Type), Payload, Message.Size);
 		}
 
+		// A live Start command can arrive while the main thread is stopping the capture.
+		g_TraceRecorder.Stop();
 		DropClient();
 	}
 

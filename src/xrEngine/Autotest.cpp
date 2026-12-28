@@ -178,14 +178,15 @@ namespace
 		Msg("~ [autotest] RESULT: %s", Autotest::Verdict() ? "FAIL" : "PASS");
 	}
 
-	void Finish()
+	// Join diagnostics before exit without unloading a live level (CUIGameCustom::UnLoad needs g_btnHint).
+	[[noreturn]] void Finish()
 	{
-		if (s_done)
-			return;
-		s_done = true;
+		Core.StopDiagnostics();
 		Report();
+		int code = Autotest::Verdict();
 		xrLogger::FlushLog();
-		Console->Execute("quit");
+		xrLogger::CloseLog();
+		exit(code);
 	}
 }
 
@@ -325,8 +326,8 @@ namespace Autotest
 		if (s_clock.GetElapsed_sec() > float(s_timeout))
 		{
 			Msg("~ [autotest] timed out after %us with %u/%u frames", s_timeout, (u32)s_samples.size(), s_target);
+			s_done = true;
 			Finish();
-			return;
 		}
 
 		if (!g_pGameLevel || Device.dwPrecacheFrame || !g_loading_events.empty())
@@ -361,8 +362,8 @@ namespace Autotest
 
 		if (s_samples.size() >= s_target)
 		{
+			s_done = true;
 			Finish();
-			return;
 		}
 	}
 

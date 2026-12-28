@@ -110,29 +110,34 @@ function decode(t)
 	return Result
 end
 
--- storage based on ID but verified by object name
-function get_game_object_state(obj,create_if_dont_exist)
-	local id = obj:id()
-	local name = obj:name()
-	if not (m_data.game_object[id]) then
-		if not (create_if_dont_exist) then
-			return 
-		end
-		m_data.game_object[id] = {}
-		m_data.game_object[id].name = name
+-- A recycled object ID must not inherit another object's saved state.
+local function object_state(records, id, name, create)
+	if not is_valid_object_id(id) then
+		return
 	end
-	return m_data.game_object[id]
-end	
 
-function get_se_obj_state(se_obj,create_if_dont_exist)
-	local id = se_obj.id
-	local name = se_obj:name()
-	if not (m_data.se_object[id]) then
-		if not (create_if_dont_exist) then
-			return 
+	local state = records[id]
+	if not state or state.name and state.name ~= name then
+		if not create then
+			return
 		end
-		m_data.se_object[id] = {}
-		m_data.se_object[id].name = name
+		state = {name = name}
+		records[id] = state
+	elseif create and not state.name then
+		state.name = name
 	end
-	return m_data.se_object[id]
+
+	return state
+end
+
+function get_game_object_state(obj, create_if_dont_exist)
+	return object_state(m_data.game_object, obj:id(), obj:name(), create_if_dont_exist)
+end
+
+function get_se_obj_state(se_obj, create_if_dont_exist)
+	return object_state(m_data.se_object, se_obj.id, se_obj:name(), create_if_dont_exist)
+end
+
+function find_se_obj_state(id, name)
+	return object_state(m_data.se_object, id, name)
 end

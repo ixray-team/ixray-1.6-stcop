@@ -33,6 +33,16 @@ DEACTIVATE_SIM_ON_NON_LINKED_LEVELS = true
 
 USE_MARSHAL = marshal ~= nil
 
+-- IXR Storage treats nil as absent. The engine returns an empty string for a missing chunk.
+local read_marshal_data = get_marshalized_data
+function get_marshalized_data()
+	local data = read_marshal_data()
+	if data == "" then
+		return nil
+	end
+	return data
+end
+
 ----------------------------------------------------------------------
 mus_vol = 0
 amb_vol = 0
@@ -71,7 +81,7 @@ function start_game_callback()
 end
 
 function is_valid_object_id(id)
-	return id ~= nil and id ~= alife_const.invalid_object_id
+	return type(id) == "number" and id >= 0 and id < alife_const.invalid_object_id and id % 1 == 0
 end
 
 function alife_object_ids()
@@ -110,6 +120,9 @@ function r_object_id_compat(pk, wide)
 end
 
 function alife_object(id)
+	if type(id) == "string" then
+		return alife():object(id)
+	end
 	if not (is_valid_object_id(id)) then
 		callstack()
 		printf("ALIFE OBJECT ID IS %s!",id)
@@ -163,39 +176,25 @@ function ChangeLevel(pos,lvid,gvid,angle)
 	game.jump_level(pos,lvid,gvid,angle)
 end
 
--- Wrapper for level.add_call 
--- For some reason in 1.6 engine level.remove_call does not work! If you know why, please contact me @alundaio
-local level_add_call_unique = {}
-function AddUniqueCall(functor_a)
-	-- to prevent crashes on startup
-	if not level.present() then
-		return
+-- Older addons return any truthy value to stop a repeating call.
+local function run_unique_call(callback)
+	local ok, done = pcall(callback)
+	if not ok then
+		SemiLog("! Deferred call failed: " .. tostring(done))
+		return true
 	end
 
-	if (level_add_call_unique[functor_a]) then 
-		return 
-	end 
-	
-	local function wrapper()
-		if not (level_add_call_unique[functor_a]) then 
-			return true 
-		end
-		
-		if (functor_a()) then
-			level_add_call_unique[functor_a] = nil
-			return true
-		end
-		
-		return false
-	end
-	
-	level_add_call_unique[functor_a] = true
-	
-	level.add_call(wrapper,function() end)
-end 
+	return not not done
+end
 
-function RemoveUniqueCall(functor_a)
-	level_add_call_unique[functor_a] = nil
+function AddUniqueCall(callback)
+	if level.present() then
+		coc_deferred.schedule(AddUniqueCall, callback, 0, run_unique_call, callback)
+	end
+end
+
+function RemoveUniqueCall(callback)
+	coc_deferred.cancel(AddUniqueCall, callback)
 end
 
 function JumpToLevel(new_level)

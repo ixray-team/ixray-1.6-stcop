@@ -63,6 +63,7 @@ end
 function se_monster:on_register()
 	--alun_utils.debug_write("\nse_monster:on_register "..self:name().." START")
 	cse_alife_monster_base.on_register( self )
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_monster")
 	
 	-- persistent storage
 	alife_storage_manager.get_se_obj_state(self,true)
@@ -90,6 +91,7 @@ function se_monster:on_register()
 end
 --------------------
 function se_monster:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_monster")
 	local strn_id = self:smart_terrain_id()
 	if strn_id ~= alife_const.invalid_object_id then
 		local smart = alife_object(strn_id)

@@ -12,7 +12,6 @@ disable и диалог не начнётся. Для начала диалога выбирается любой член команды, 
 --------------------------------------------------------------------------------------------------------------------]]
 
 local teams = {}  -- группы сталкеров, сгруппированных для диалога
-local snd = { themes = {} }
 
 local idle_min, idle_max = 20, 60 -- пределы периода молчанки между диалогами в секундах
 local pause_min, pause_max = 1, 2 -- пределы величины паузы между фразаим в секундах
@@ -233,10 +232,8 @@ function dialog_mgr:update()
 					end
 				else
 				-- произнести фразу
-					snd.themes[1] = self.a.cur_phrase.snd
-					xr_sound.sound_update( self.a.cur_npc, snd, true )
+					xr_sound.set_sound_play(self.a.cur_npc:id(), self.a.cur_phrase.snd)
 					self.a.phrase_playing = true
-				-- printf( "SNDSNDNSNDND = " .. snd.themes[1] )	
 				end
 			end
 		end

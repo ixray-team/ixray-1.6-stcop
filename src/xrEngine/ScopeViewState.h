@@ -18,15 +18,17 @@ public:
 	bool IsSupported() const { return Supported; }
 	bool IsAvailable() const { return Enabled && Supported; }
 
-	void RequestView(float ViewFOV, float Visibility, u32 Frame)
+	void RequestView(float ViewFOV, float Visibility, float ViewHudClip, u32 Frame)
 	{
 		FOV = ViewFOV;
 		VisibilityFactor = Visibility;
+		HudClip = ViewHudClip;
 		RequestFrame = Frame;
 	}
 
 	bool IsViewRequested(u32 Frame) const { return IsAvailable() && FOV > 0.0f && VisibilityFactor > 0.0f && RequestFrame == Frame; }
 	float GetFOV() const { return FOV; }
+	float GetHudClip() const { return HudClip; }
 	float GetBlur(u32 Frame) const { return IsViewRequested(Frame) ? VisibilityFactor : 0.0f; }
 
 	void SetHudTransform(const Fmatrix& Transform, u32 Frame)
@@ -51,6 +53,7 @@ private:
 	bool Supported = false;
 	float FOV = 0.0f;
 	float VisibilityFactor = 0.0f;
+	float HudClip = 0.0f;
 	u32 RequestFrame = NeverFrame;
 	u32 HudFrame = NeverFrame;
 	u32 ViewProjectionFrame = NeverFrame;

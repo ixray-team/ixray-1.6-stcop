@@ -380,6 +380,15 @@ ICF void sorted_L1(mapSorted_Node* N)
 	RenderNode(*N);
 }
 
+ICF void sorted_scope_hud(mapSorted_Node* N)
+{
+	const ShaderElement* Element = N->val.se;
+	if (!Element->flags.bScopeMask && !Element->flags.WritesLensMask && !Element->flags.bDistort)
+	{
+		RenderNode(*N);
+	}
+}
+
 ICF void RenderMap(mapSorted_T& Map, bool emissive = false)
 {
 	for (auto& Node : Map)
@@ -472,6 +481,65 @@ void R_dsgraph_structure::r_dsgraph_render_scope()
 
 	CHudInitializer initalizer(true);
 	RenderMap(mapHUDScopeMask);
+}
+
+class CScopeHudXform final
+{
+public:
+	CScopeHudXform(const Fmatrix& View, const Fmatrix& Project) : SavedView(Device.mView), SavedProject(Device.mProject), SavedFullTransform(Device.mFullTransform)
+	{
+		Device.mView = View;
+		Device.mProject = Project;
+		Device.mFullTransform.mul(Project, View);
+		RCache.set_xform_view(View);
+		RCache.set_xform_project(Project);
+		RCache.set_xform_view_old(View);
+		RCache.set_xform_project_old(Project);
+		::Render->rmNear();
+	}
+
+	~CScopeHudXform()
+	{
+		::Render->rmNormal();
+		Device.mView = SavedView;
+		Device.mProject = SavedProject;
+		Device.mFullTransform = SavedFullTransform;
+	}
+
+private:
+	const Fmatrix SavedView;
+	const Fmatrix SavedProject;
+	const Fmatrix SavedFullTransform;
+};
+
+void R_dsgraph_structure::r_dsgraph_render_scope_hud(const Fmatrix& View, const Fmatrix& Project)
+{
+	PROF_EVENT("r_dsgraph_render_scope_hud");
+	{
+		const CScopeHudXform Xform(View, Project);
+		RenderMap(mapHUD);
+	}
+
+	mapHUDScopeMask.clear();
+	mapHUDDistort.clear();
+}
+
+void R_dsgraph_structure::r_dsgraph_render_scope_hud_sorted(const Fmatrix& View, const Fmatrix& Project)
+{
+	PROF_EVENT("r_dsgraph_render_scope_hud_sorted");
+	{
+		const CScopeHudXform Xform(View, Project);
+		auto VelocityTarget = RCache.get_RT(1);
+		RCache.set_RT(nullptr, 1);
+		RenderMap(mapHUDEmissive, true);
+		RCache.set_RT(VelocityTarget, 1);
+
+		mapHUDSorted.traverseRL(sorted_scope_hud);
+	}
+
+	mapHUDSorted.clear();
+	mapHUDScopeMask.clear();
+	mapHUDDistort.clear();
 }
 
 void R_dsgraph_structure::r_dsgraph_render_wmarks()

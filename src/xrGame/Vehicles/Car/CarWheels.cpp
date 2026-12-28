@@ -572,6 +572,12 @@ IC void CCar::SWheel::applywheelCollisionParams(bool OwnerIsFirst,bool& do_colid
 
 void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact& cphc,SGameMtl* material_1,SGameMtl* material_2)
 {
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (ph_console::CarCollisionDebug())
+	{
+		cphc.Observers[bo1] = CarCollisionDebug::Observe;
+	}
+#endif
 #ifdef IXRAY_TRACE
 	CTraceScope Scope("Car.WheelContact");
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
@@ -1537,6 +1543,11 @@ namespace CarTrackSteering
 		return BaseTorque * (1.f - Side * SteeringBrake);
 	}
 
+	float ServiceTorque(float BaseTorque, float Side, float Bias)
+	{
+		return BaseTorque * (1.f + Side * Bias);
+	}
+
 	float MotorTarget(float Normal, float Radius, float SideInput, float OuterSpeed, float Factor)
 	{
 		if (SideInput == 0.f || Radius <= EPS || Factor <= 0.f)
@@ -1566,7 +1577,10 @@ bool ValidateTrackSteeringForTest()
 		{
 			const float Inner = DriveTorque(100.f, Side, Side * Amount);
 			const float Outer = DriveTorque(100.f, -Side, Side * Amount);
-			if (std::abs(Inner - (100.f - 100.f * Amount)) > EPS ||
+			if (ServiceTorque(100.f, Side, Side * Amount) != Outer ||
+				ServiceTorque(100.f, -Side, Side * Amount) != Inner ||
+				ServiceTorque(100.f, 0.f, Side * Amount) != 100.f ||
+				std::abs(Inner - (100.f - 100.f * Amount)) > EPS ||
 				std::abs(Outer - (100.f + 100.f * Amount)) > EPS ||
 				DriveTorque(100.f, 0.f, Side * Amount) != 100.f)
 			{
@@ -1660,9 +1674,8 @@ void CCar::AdvanceTrackSteering(float Step)
 
 float CCar::TrackBrakeInput() const
 {
-	// Follow the steering ramp on release and reversal, but yield immediately
-	// to the service brake and handbrake.
-	if (!TrackDrive || !b_engine_on || b_starting || brp || b_breaks || fwpbkp || (fwp && bkp))
+	// Service braking retains steering, but the handbrake and burnout take priority.
+	if (!TrackDrive || !b_engine_on || b_starting || brp || fwpbkp || (fwp && bkp))
 	{
 		return 0.f;
 	}
@@ -2085,7 +2098,7 @@ void CCar::SWheelBreak::Load(LPCSTR section)
 	break_torque			=		break_torque_base;
 	hand_break_torque		=		hand_break_torque_base;
 }
-void CCar::SWheelBreak::Break(float k)
+void CCar::SWheelBreak::Break(float k, float TrackBias)
 {
 	float current_wheel_block_factor = 100000.f * break_torque * k;
 	float max_wheel_block_factor = 100000.f * hand_break_torque;
@@ -2093,6 +2106,7 @@ void CCar::SWheelBreak::Break(float k)
 	{
 		if (!pwheel->car->m_break_abs_individual || !pwheel->car->m_break_abs)
 		{
+			current_wheel_block_factor = CarTrackSteering::ServiceTorque(current_wheel_block_factor, TrackSide, TrackBias);
 			pwheel->BrakeTorque = current_wheel_block_factor;
 			pwheel->ApplyDriveAxisVelTorque(0.f, current_wheel_block_factor);
 			if (pwheel->collision_params.breaking_abs && pwheel->car->m_break_abs)
@@ -2115,7 +2129,7 @@ void CCar::SWheelBreak::Break(float k)
 			{
 				n *= (time / pwheel->car->m_break_time);
 			}
-			float current_wheel_individual_block_factor = 100000.f * break_torque * n;
+			const float current_wheel_individual_block_factor = CarTrackSteering::ServiceTorque(100000.f * break_torque * n, TrackSide, TrackBias);
 			pwheel->BrakeTorque = current_wheel_individual_block_factor;
 			pwheel->ApplyDriveAxisVelTorque(0.f, current_wheel_individual_block_factor);
 			if (Device.fTimeGlobal - pwheel->collision_params.break_start > pwheel->car->m_break_time)

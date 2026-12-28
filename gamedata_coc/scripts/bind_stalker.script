@@ -95,41 +95,7 @@ function actor_binder:net_destroy()
 	db.del_actor(self.object)
 	db.delete_enemy(self.object)
 
-	-- remove callbacks
-	local t = {
-				-- vanilla
-				callback.inventory_info,
-				callback.on_item_take,
-				callback.on_item_drop,
-				callback.task_state,
-				callback.trade_sell_buy_item,
-				callback.take_item_from_box,
-				callback.use_object,
-				
-				-- coc
-				callback.hud_animation_end,
-				callback.hit,
-				callback.key_press,
-				callback.key_release,
-				callback.key_hold,
-				callback.actor_before_death,
-				callback.on_attach_vehicle,
-				callback.on_detach_vehicle,
-				callback.on_use_vehicle,
-				callback.weapon_jammed,
-				callback.weapon_zoom_in,
-				callback.weapon_zoom_out,
-				callback.weapon_magazine_empty,
-				callback.weapon_no_ammo, 
-				callback.item_to_slot,
-				callback.item_to_belt,
-				callback.item_to_ruck
-	}
-	for i=1,#t do 
-		if (t[i]) then 
-			self.object:set_callback(t[i])
-		end
-	end
+	bind_stalker_ext.manage_callbacks(self, false)
 
 	if(_G.amb_vol~=0) then
 		exec_command("snd_volume_eff "..tostring(_G.amb_vol))
@@ -157,43 +123,8 @@ function actor_binder:reinit()
 	db.storage[npc_id] = empty_table(db.storage[npc_id])
 	self.st = db.storage[npc_id]
 
-	
-	local t = {
-				-- vanilla
-				["inventory_info"] 			= bind_stalker_ext.actor_on_info_callback,
-				["on_item_take"] 			= bind_stalker_ext.actor_on_item_take,
-				["on_item_drop"] 			= bind_stalker_ext.actor_on_item_drop,
-				["task_state"] 				= bind_stalker_ext.actor_on_task_callback,
-				["trade_sell_buy_item"]		= bind_stalker_ext.actor_on_trade,
-				["take_item_from_box"]		= bind_stalker_ext.actor_on_item_take_from_box,
-				["use_object"]				= bind_stalker_ext.actor_on_item_use,
-				
-				-- coc
-				["hud_animation_end"]		= bind_stalker_ext.actor_on_hud_animation_end,
-				["hit"]						= bind_stalker_ext.actor_on_hit_callback,
-				["key_press"]				= bind_stalker_ext.on_key_press,
-				["key_release"]				= bind_stalker_ext.on_key_release,
-				["key_hold"]				= bind_stalker_ext.on_key_hold,
-				["actor_before_death"]		= bind_stalker_ext.actor_on_before_death,
-				["on_attach_vehicle"]		= bind_stalker_ext.actor_on_attach_vehicle,
-				["on_detach_vehicle"]		= bind_stalker_ext.actor_on_detach_vehicle,
-				["on_use_vehicle"]			= bind_stalker_ext.actor_on_use_vehicle,
-				["weapon_jammed"]			= bind_stalker_ext.actor_on_weapon_jammed,
-				["weapon_zoom_in"]			= bind_stalker_ext.actor_on_weapon_zoom_in,
-				["weapon_zoom_out"]			= bind_stalker_ext.actor_on_weapon_zoom_out,
-				["weapon_magazine_empty"]	= bind_stalker_ext.actor_on_weapon_magazine_empty,
-				["weapon_no_ammo"]			= bind_stalker_ext.actor_on_weapon_reload, -- note: in engine this actually called on try_reload.
-				
-				["item_to_belt"]			= bind_stalker_ext.actor_item_to_belt,
-				["item_to_slot"]			= bind_stalker_ext.actor_item_to_slot,
-				["item_to_ruck"]			= bind_stalker_ext.actor_item_to_ruck
-	}
-	for cb,func in pairs(t) do 
-		if (callback[cb] and func) then 
-			self.object:set_callback(callback[cb],func,self)
-		end
-	end
-	
+	bind_stalker_ext.manage_callbacks(self, true)
+
 	if (USE_MARSHAL) then 
 		RegisterScriptCallback("save_state",self)
 	end

@@ -207,6 +207,12 @@ static class cl_invP_hud : public RHIShaderConstant::Setup
 
 	virtual void setup(RHIShaderConstant* C) override
 	{
+		if (RImplementation.GetScopeView().DrawsHud())
+		{
+			RCache.set_c(C, RImplementation.GetScopeView().GetHudInverseProject());
+			return;
+		}
+
 		if (Device.dwFrame != marker)
 		{
 			result.invert44(Device.mProject_hud);	// result.row[2].mul(50.0f);

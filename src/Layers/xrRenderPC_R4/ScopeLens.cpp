@@ -120,3 +120,25 @@ std::optional<SScopeLensRect> CScopeLens::Project() const
 	Rect.Max.set(std::min(Rect.Max.x, 1.0f), std::min(Rect.Max.y, 1.0f));
 	return Rect;
 }
+
+std::optional<float> CScopeLens::Depth() const
+{
+	const Fmatrix* HudTransform = Device.ScopeView.GetHudTransform(Device.dwFrame);
+	if (CaptureFrame == 0 || Device.dwFrame - CaptureFrame > ScopeLensBounds::MaxAge || HudTransform == nullptr)
+	{
+		return std::nullopt;
+	}
+
+	Fmatrix LensToView;
+	LensToView.mul_43(Device.mView_hud, *HudTransform);
+
+	float Result = 0.0f;
+	for (int Index = 0; Index < 8; ++Index)
+	{
+		Fvector Corner;
+		Bounds.getpoint(Index, Corner);
+		LensToView.transform_tiny(Corner);
+		Result = std::max(Result, Corner.z);
+	}
+	return Result;
+}

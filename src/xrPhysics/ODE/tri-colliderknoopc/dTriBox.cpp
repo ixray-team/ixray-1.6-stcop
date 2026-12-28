@@ -1,6 +1,7 @@
 #include "StdAfx.h"
 #include "dTriColliderCommon.h"
 #include "dTriBox.h"
+#include "../ContactOrigin.h"
 #include "dcTriListCollider.h"
 
 
@@ -492,6 +493,41 @@ namespace
 		}
 		return Selected;
 	}
+}
+
+// Only compare accepted contacts from this box/mesh query. At a shared vertex
+// different triangle normals can yield exactly the same solver constraint.
+u32 dcTriListCollider::FilterBoxContacts(size_t Face, dContactGeom* Contacts, int Stride, u32 Count, float Tolerance)
+{
+	const auto& Source = B[Face];
+	const float DistanceSquared = Tolerance * Tolerance;
+	u32 Kept = 0;
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		const auto* Point = CONTACT(Contacts, Index * Stride);
+		const bool Duplicate = std::any_of(BoxSupports.begin(), BoxSupports.end(), [&](const FaceContact& Existing)
+		{
+			const auto* Other = Existing.Point;
+			return cast_fv(Point->pos).distance_to_sqr(cast_fv(Other->pos)) <= DistanceSquared &&
+				std::abs(Point->depth - Other->depth) <= Tolerance &&
+				cast_fv(Point->normal).distance_to_sqr(cast_fv(Other->normal)) <= 1.e-6f &&
+				Source.GetTri().material == B[Existing.Face].GetTri().material && SameInstance(Source, B[Existing.Face]);
+		});
+		if (Duplicate)
+		{
+			continue;
+		}
+		auto* Target = CONTACT(Contacts, Kept * Stride);
+		if (Target != Point)
+		{
+			// Geometry IDs, material and normal are common to the entire batch.
+			cast_fv(Target->pos) = cast_fv(Point->pos);
+			Target->depth = Point->depth;
+		}
+		BoxSupports.push_back({Face, Target});
+		++Kept;
+	}
+	return Kept;
 }
 
 int dcTriListCollider::dTriBox(
@@ -1065,6 +1101,15 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		CONTACT(contact, i_ * skip)->normal[2] = norm[2];
 		SURFACE(contact, i_ * skip)->mode = T->T.GetTri().material;
 	}
+	if (CollisionFixes && ret)
+	{
+		// Keep the tolerance below 0.1% of the shortest side for thin boxes.
+		const float Tolerance = std::min(0.0005f, 0.002f * std::min({hside[0], hside[1], hside[2]}));
+		ret = FilterBoxContacts(size_t(I - B), contact, skip, ret, Tolerance);
+	}
+#ifdef DEBUG_DRAW
+	ContactOrigin::Record(contact, ret, code == 0 ? "face" : code <= 9 ? "vertex" : "edge", cast_fv(triAx));
+#endif
 	if (ret && dGeomGetUserData(o1)->callback)
 	{
 		Fvector verts[3];

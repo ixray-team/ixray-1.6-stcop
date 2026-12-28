@@ -6,7 +6,7 @@
 -- включить в dest все элементы из src. Таблицы индексированы
 function table_include( dest, src )
 	if dest and src then
-		for i, v in src do
+		for i, v in ipairs(src) do
 			table.insert( dest, v )
 		end
 	end
@@ -93,7 +93,7 @@ function zone_sound:__init( zone, binder, ini )
 			}
 		}
 
-		for i, v in t do
+		for i, v in ipairs(t) do
 			if v == "random" then
 				self.random_pos = true
 			end
@@ -103,7 +103,7 @@ function zone_sound:__init( zone, binder, ini )
 	end
 
 	if #self.sound_names == 0 then
-		utils.abort( "restrictor '%s': no sounds specified in section 'sound'", zone:name() )
+		abort( "restrictor '%s': no sounds specified in section 'sound'", zone:name() )
 	end
 
 --	printf( table.concat( self.sound_names, "  " ) )
@@ -115,7 +115,7 @@ function zone_sound:__init( zone, binder, ini )
 end
 
 function zone_sound:on_enter( obj )
-	if self.idle_end < game.time() then
+	if #self.sound_names > 0 and self.idle_end < game.time() then
 		self.idle_end = game.time() + self.idle
 
 		if get_clsid( obj ) == clsid.actor and math.random( 100 ) <= self.rnd then

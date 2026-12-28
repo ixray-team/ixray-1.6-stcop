@@ -29,7 +29,56 @@ private:
 	template <class T>
 	int CollidePositive(T& Primitive, Triangle& Face, Fvector (&Vertices)[3], dxGeom* Shape, dxGeom* Mesh,
 		dContactGeom* Contacts, int Stride, float RadiusSquared, size_t& Budget);
-	bool CollectFlatPatch(const Triangle& Seed, const Fvector& Center, float RadiusSquared, size_t& Budget);
+	bool CollectFlatPatch(const Triangle& Seed, const Fvector& Center, float RadiusSquared, size_t& Budget, bool Cylinder = false);
+	// Query-local indices, never retained across changes to the candidate list.
+	struct FaceScratch
+	{
+		u16 Neighbors[3]{}; // Zero: unknown. Otherwise one plus the index (or candidate count for a miss).
+		bool InGroup = false;
+	};
+	xr_vector<FaceScratch> Scratch;
+	void ResetContactQuery();
+	void PrepareFaceScratch();
+	size_t FindSeamNeighbor(size_t Index, size_t Edge, bool AllowMaterialBoundary = false);
+	static constexpr size_t MaxFan = 16;
+	struct CylinderFeature
+	{
+		Fvector Point, Normal;
+		float Depth;
+		size_t Count;
+		size_t Faces[MaxFan]; // Source first. Two faces for an edge, a closed fan for a vertex.
+#ifdef DEBUG_DRAW
+		Fvector FaceNormal{};
+#endif
+	};
+	xr_vector<CylinderFeature> PendingFeatures;
+	struct FaceContact
+	{
+		size_t Face;
+		dContactGeom* Point;
+	};
+	xr_vector<FaceContact> CylinderSupports;
+	xr_vector<FaceContact> CylinderEdges;
+	bool KeepCylinderEdge(size_t Face, dContactGeom* Point, float MinHalfExtent);
+	xr_vector<FaceContact> BoxSupports;
+	u32 FilterBoxContacts(size_t Face, dContactGeom* Contacts, int Stride, u32 Count, float Tolerance);
+	struct CylinderSupportPoint
+	{
+		Fvector Position, Normal;
+		float Depth;
+		size_t Face;
+	};
+	xr_vector<size_t> CylinderGroup;
+	xr_vector<CylinderSupportPoint> CylinderCandidates;
+	static int ClipCylinderSupport(const TriabgleCDBData& Face, size_t Index, const Fvector& Center, const Fvector& Axis,
+		float Radius, float HalfLength, CylinderSupportPoint* Output);
+	static constexpr size_t CylinderScanLimit = 4096;
+	size_t CylinderScanBudget = CylinderScanLimit;
+	bool BeginCylinderScan(const Fvector& Axis, const Fvector& Normal);
+	bool CylinderSideContact(const Fvector& Axis, size_t Face) const;
+	size_t CylinderSeamNeighbor(size_t Edge, const Fvector& FaceNormal, const Fvector& ContactNormal, const Fvector& Center);
+	bool InternalCylinderVertex(u32 Vertex, const Fvector& Center, CylinderFeature& Feature) const;
+	int FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dContactGeom* Contacts, int Stride, int Count, int Limit);
 	static bool SameInstance(const TriabgleCDBData& Left, const TriabgleCDBData& Right)
 	{
 		return Left.model == Right.model && std::memcmp(&Left.InvXFORM, &Right.InvXFORM, sizeof(Fmatrix)) == 0;

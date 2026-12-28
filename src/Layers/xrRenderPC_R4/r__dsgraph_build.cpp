@@ -392,7 +392,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 	float SSA = CalcSSA(distSQ, Center, pVisual);
 	if (SSA <= r_ssaDISCARD && !Force) return;
 
-	if (RI.IsScopeViewPass() && RI.phase == CRender::PHASE_NORMAL && !Force && !pVisual->IsIgnoreOptimize &&
+	if (RI.IsScopeViewPass() && RI.phase == CRender::PHASE_NORMAL && !Force && !pVisual->IsIgnoreOptimize && !RI.val_bHUD &&
 		(pVisual->Type == MT_NORMAL || pVisual->Type == MT_PROGRESSIVE) && pVisual->vis.box.is_valid())
 	{
 		const CFrustum& Frustum = RI.GetScopeFrustum();
@@ -415,7 +415,8 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(dxRender_Visual* pVisual, Fve
 
 	ShaderElement* sh_d = pVisual->shader->E[4] ? &*pVisual->shader->E[4] : nullptr;
 
-	if ((SpotShadowPass || !RI.GetViewPolicy().DrawsHud) && (bHUD || RI.val_bUI))
+	const bool DrawsHud = RI.GetViewPolicy().DrawsHud || (bHUD && !RI.val_bUI && RI.GetScopeView().DrawsHud());
+	if ((SpotShadowPass || !DrawsHud) && (bHUD || RI.val_bUI))
 	{
 		return;
 	}

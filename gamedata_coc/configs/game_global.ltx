@@ -54,8 +54,7 @@ OnSkipKillActor = xr_effects.enable_ui
 ;OnInvBoxCanTakeItem = _G.CInventoryBox_OnInvBoxCanTakeItem
 ;OnInvBoxCanPlaceItem = _G.CInventoryBox_OnInvBoxCanPlaceItem
 OnBeforeHit = ___ixr_engine_callbacks.CActor__BeforeHitCallback
-; REPLACE OnUnregister WITH IXR VARIANT!!!!!
-OnUnregister = _G.CSE_ALifeDynamicObject_on_unregister 
+OnUnregister = ___ixr_engine_callbacks.CSE_ALifeDynamicObject_on_unregister
 OnInventoryEat = ___ixr_engine_callbacks.CInventory__eat
 OnBeforeChangeLevel = ___ixr_engine_callbacks.CALifeUpdateManager__on_before_change_level
 OnItemDropped 				= ___ixr_engine_callbacks.CUIActorMenu_OnItemDropped

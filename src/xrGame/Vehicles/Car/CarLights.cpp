@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "Vehicles/Car/CarLights.h"
+#include <cmath>
 #ifdef DEBUG
 #include "ode_include.h"
 #include "../xrEngine/StatGraph.h"
@@ -13,6 +14,139 @@
 #include "PHWorld.h"
 #include "HUDManager.h"
 
+
+namespace CarLightDamage
+{
+	// Use precisely the same order as the live light transform. In particular
+	// some models place a rear marker many metres from a front headlight bone.
+	Fmatrix LocalPose(const Fmatrix& Bone, const Fvector& Position, const Fvector& Direction)
+	{
+		Fmatrix Mount, Pose;
+		Mount.setXYZ(Direction);
+		Mount.c = Position;
+		Pose.mul_43(Mount, Bone);
+		return Pose;
+	}
+
+	void ShiftPose(Fmatrix& Pose, const Fmatrix& Skin, const Fvector& Displacement)
+	{
+		// Skin only the displacement. The original beam orientation is retained.
+		Fvector Shift;
+		Skin.transform_dir(Shift, Displacement);
+		Pose.c.add(Shift);
+	}
+
+	size_t BindLamp(xr_vector<IKinematics::BodyDentLight>& Lights, size_t First, u16 Bone, const Fvector& Center, float Limit, float Radius = 0.f)
+	{
+		// A spot, fill light and glow can represent a single fixture. Never
+		// join distinct bones or independent switches (brake, reverse, etc.).
+		constexpr float PairDistance = 0.1f;
+		float BestDistance = PairDistance * PairDistance;
+		size_t Best = Lights.size();
+		for (size_t Index = First; Index < Lights.size(); ++Index)
+		{
+			const auto& Lamp = Lights[Index];
+			if (Lamp.Bone != Bone)
+			{
+				continue;
+			}
+			const float Distance = Lamp.Center.distance_to_sqr(Center);
+			if (Distance <= BestDistance)
+			{
+				BestDistance = Distance;
+				Best = Index;
+			}
+		}
+		if (Best == Lights.size())
+		{
+			Lights.push_back({ Bone, Center, Limit });
+		}
+		else if (Lights[Best].Limit < 0.f && Limit >= 0.f)
+		{
+			Lights[Best].Limit = Limit;
+		}
+		if (Lights[Best].Radius == 0.f && Radius > 0.f)
+		{
+			Lights[Best].Radius = Radius;
+		}
+		return Best;
+	}
+
+#ifdef IXRAY_UNIT_TEST
+	bool ValidateForTest()
+	{
+		using Lamp = IKinematics::BodyDentLight;
+		xr_vector<Lamp> Lights;
+		const Fvector Front(0.f, 1.f, 3.f);
+		const Fvector Tail(0.f, 1.f, -3.95f);
+		const size_t Head = BindLamp(Lights, 0, 1, Front, 0.08f);
+		Lights[Head].LocalOnly = true;
+		const size_t Fill = BindLamp(Lights, 0, 1, Fvector(0.f, 1.f, 3.06f), 0.f);
+		const size_t Rear = BindLamp(Lights, 0, 1, Tail, 0.08f);
+		const size_t Brake = BindLamp(Lights, Lights.size(), 1, Fvector(0.f, 1.f, -3.9f), 0.f);
+		const size_t Cabin = BindLamp(Lights, 0, 2, Front, 0.08f);
+		if (Lights.size() != 4 || Head != Fill || Rear == Brake || Lights[Head].Limit != 0.08f)
+		{
+			return false;
+		}
+
+		Lights[Head].Shift.set(0.f, 0.f, -0.08f);
+		Lights[Brake].Shift.set(0.25f, 0.f, 0.f);
+		const Fvector Panel(0.f, 1.f, 2.f);
+		if (!Lamp::Hidden(Lights, 1, Front) || Lamp::Hidden(Lights, 1, Tail) ||
+			Lamp::Hidden(Lights, 1, Panel) || Lamp::Hidden(Lights, 2, Front) || Lights[Brake].Broken())
+		{
+			return false;
+		}
+		// A marker half a metre away follows the headlight only with the
+		// larger radius. Protect the panel and geometry on other bones.
+		const Fvector Marker(0.f, 0.5f, 3.f);
+		const Fvector Gauges(0.f, 1.62f, 3.f);
+		if (Lamp::Hidden(Lights, 1, Marker))
+		{
+			return false;
+		}
+		Lights[Head].Radius = 0.55f;
+		if (!Lamp::Hidden(Lights, 1, Marker) || Lamp::Hidden(Lights, 1, Gauges) ||
+			Lamp::Hidden(Lights, 2, Marker) || Lamp::Hidden(Lights, 1, Tail))
+		{
+			return false;
+		}
+		Lights[Head].Shift.mul(0.5f);
+		Lights[Rear].Shift.set(0.09f, 0.f, 0.f);
+		Lights[Cabin].Shift.set(0.f, 0.1f, 0.f);
+		if (Lamp::Hidden(Lights, 1, Front) || !Lamp::Hidden(Lights, 1, Tail) ||
+			Lamp::Hidden(Lights, 1, Lights[Brake].Center) || !Lamp::Hidden(Lights, 2, Panel))
+		{
+			return false;
+		}
+
+		// The right marker mesh can be skinned to the left lamp bone.
+		// The similarly placed brake light has its own switch.
+		Lights.clear();
+		const size_t Left = BindLamp(Lights, 0, 3, Fvector(-1.f, 1.f, -2.f), 0.08f);
+		const size_t Right = BindLamp(Lights, 0, 4, Fvector(1.f, 1.f, -2.f), 0.08f);
+		const size_t Stop = BindLamp(Lights, 0, 5, Lights[Right].Center, 0.08f);
+		Lights[Stop].Group = 1;
+		Lights[Right].Shift.set(0.f, 0.f, 0.12f);
+		if (!Lamp::Hidden(Lights, 3, Lights[Right].Center) || Lamp::Hidden(Lights, 3, Lights[Left].Center) ||
+			Lamp::Hidden(Lights, 5, Lights[Stop].Center))
+		{
+			return false;
+		}
+
+		Fmatrix Skin;
+		Skin.rotateY(PI * 0.5f);
+		Skin.c = Tail;
+		Fmatrix Pose = LocalPose(Fidentity, Front, Fvector(0.2f, 0.f, 0.f));
+		const Fmatrix Original = Pose;
+		ShiftPose(Pose, Skin, Fvector(0.f, 0.f, -0.04f));
+		Fvector Expected;
+		Expected.mad(Original.c, Skin.k, -0.04f);
+		return Pose.c.similar(Expected) && Pose.k.similar(Original.k) && Pose.i.similar(Original.i);
+	}
+#endif
+}
 
 SCarLight::SCarLight()
 {
@@ -56,7 +190,12 @@ void SCarLight::ParseDefinitions(LPCSTR section)
 	CInifile* ini			= pKinematics->LL_UserData();
 	Fcolor					clr;
 	clr.set					(ini->read_if_exists<Fcolor>(section,"color",Fcolor().set(1.f,1.f,1.f,1.f)));
-	BOOL default_visible = ini->read_if_exists<bool>(section,"default_visible",FALSE);
+	const bool default_visible = ini->read_if_exists<bool>(section, "default_visible", false);
+	Requested = default_visible;
+	const float Limit = ini->read_if_exists<float>(section, "body_deformation_light_limit", -1.f);
+	DentLimit = std::isfinite(Limit) && Limit >= 0.f ? Limit : -1.f;
+	const float Radius = ini->read_if_exists<float>(section, "body_deformation_light_radius", 0.f);
+	DentRadius = std::isfinite(Radius) && Radius > 0.f ? Radius : 0.f;
 	/*shared_str light_name = "";
 	light_name.printf("car light %s %s", m_holder->PCar()->cName().c_str(), (bone_id != BI_NONE && bone_id < pKinematics->LL_BoneCount()) ? pKinematics->LL_BoneName_dbg(bone_id) : "");*/
 	light_type				= ini->read_if_exists<u8>(section,"type",2);
@@ -91,6 +230,21 @@ void SCarLight::ParseDefinitions(LPCSTR section)
 		Msg("! CarLight bone %s not found in model!", bone_name);
 }
 
+const IKinematics::BodyDentLight* SCarLight::Dent() const
+{
+	const auto& Lights = m_holder->PCar()->DentLights;
+	return DentIndex < Lights.size() ? &Lights[DentIndex] : nullptr;
+}
+
+void SCarLight::SetActive(bool Active)
+{
+	if (light_render->get_active() != Active)
+	{
+		glow_render->set_active(Active);
+		light_render->set_active(Active);
+	}
+}
+
 void SCarLight::Switch()
 {
 	VERIFY(!physics_world()->Processing());
@@ -106,8 +260,9 @@ void SCarLight::TurnOn()
 	{
 		K->LL_SetBoneVisible(bone_id,TRUE,TRUE);
 	}
-	glow_render ->set_active(true);
-	light_render->set_active(true);
+	Requested = true;
+	const auto* Lamp = Dent();
+	SetActive(!Lamp || !Lamp->Broken());
 	m_holder->PCar()->SyncDashboardNeedleLight(*m_holder);
 	// if(eff_LensFlare) {}
 
@@ -117,8 +272,8 @@ void SCarLight::TurnOff()
 {
 	VERIFY(!physics_world()->Processing());
 	if(!isOn()) return;
- 	glow_render ->set_active(false);
-	light_render->set_active(false);
+	Requested = false;
+	SetActive(false);
 	m_holder->PCar()->SyncDashboardNeedleLight(*m_holder);
 	IKinematics* K=PKinematics(m_holder->PCar()->Visual());
 	if(bone_id != BI_NONE && bone_id < K->LL_BoneCount())
@@ -132,33 +287,45 @@ bool SCarLight::isOn()
 {
 	VERIFY(!physics_world()->Processing());
 	VERIFY(light_render->get_active()==glow_render->get_active());
-	return light_render->get_active();
+	// Saves, networking, instruments and hideaways track the switch.
+	return Requested;
 }
 
 void SCarLight::Update()
 {
-	//TurnOn();
 	VERIFY(!physics_world()->Processing());
-	if(!isOn()) return;
+	if (!Requested)
+	{
+		return;
+	}
+	const auto* Lamp = Dent();
+	if (Lamp && Lamp->Broken())
+	{
+		SetActive(false);
+		return;
+	}
 	CCar* pcar=m_holder->PCar();
 	IKinematics* K=PKinematics(pcar->Visual());
 	if(bone_id == BI_NONE || bone_id >= K->LL_BoneCount())
 		return;
 	CBoneInstance& BI = K->LL_GetBoneInstance(bone_id);
 
-	Fmatrix M, BI_M, L_M;
-	BI_M = BI.mTransform;
-
-	L_M.setXYZ(l_direction);
-	L_M.c = l_position;
-
-	BI_M.mulA_43(L_M);
-
-	M.mul(pcar->XFORM(),BI_M);
+	Fmatrix Pose = CarLightDamage::LocalPose(BI.mTransform, l_position, l_direction);
+	if (Lamp && Lamp->Shift.square_magnitude() > 0.f)
+	{
+		CarLightDamage::ShiftPose(Pose, BI.mRenderTransform, Lamp->Shift);
+	}
+	if (pcar->HasShiftedHinges)
+	{
+		Pose.c.add(pcar->DoorDentOffset(*K, bone_id));
+	}
+	Fmatrix M;
+	M.mul(pcar->XFORM(), Pose);
 	light_render->set_position	(M.c);
 	light_render->set_rotation	(M.k,M.i);
 	glow_render->set_direction(M.k);
 	glow_render->set_position	(M.c);
+	SetActive(true);
 }
 
 
@@ -171,7 +338,11 @@ void CCarLights::Init(CCar* pcar)
 {
 	m_pcar=pcar;
 	LIGHTS_I i = m_lights.begin(), e = m_lights.end();
-	for (; i != e; ++i) (*i)->Destroy();
+	for (; i != e; ++i)
+	{
+		xr_delete(*i);
+	}
+	l_type = flMax;
 	m_lights.clear();
 }
 
@@ -192,6 +363,43 @@ void CCarLights::ParseDefinitions(LPCSTR S, ELightsType type)
 		m_lights.back()->ParseDefinitions(S1);
 	}
 	//TurnOnLights();
+}
+
+void CCarLights::BindDentLights(xr_vector<IKinematics::BodyDentLight>& Lights, const xr_vector<Fmatrix>& Bind, float DefaultLimit, float DefaultRadius)
+{
+	if (m_lights.empty())
+	{
+		return;
+	}
+	const size_t First = Lights.size();
+	const u16 RootBone = PKinematics(m_pcar->Visual())->LL_GetBoneRoot();
+	// The spot defines the optical center and has priority for an explicit
+	// override. Otherwise use the first explicit setting in this fixture.
+	for (bool Spots : { true, false })
+	{
+		for (SCarLight* Light : m_lights)
+		{
+			if ((Light->light_type == 2) != Spots || Light->bone_id >= Bind.size())
+			{
+				continue;
+			}
+			const Fmatrix Pose = CarLightDamage::LocalPose(Bind[Light->bone_id], Light->l_position, Light->l_direction);
+			Light->DentIndex = CarLightDamage::BindLamp(Lights, First, Light->bone_id, Pose.c, Light->DentLimit, Light->DentRadius);
+			Lights[Light->DentIndex].LocalOnly |= Spots || Light->bone_id == RootBone || Light->DentRadius > 0.f;
+		}
+	}
+	for (size_t Index = First; Index < Lights.size(); ++Index)
+	{
+		Lights[Index].Group = u8(l_type);
+		if (Lights[Index].Radius == 0.f)
+		{
+			Lights[Index].Radius = DefaultRadius;
+		}
+		if (Lights[Index].Limit < 0.f)
+		{
+			Lights[Index].Limit = DefaultLimit;
+		}
+	}
 }
 
 void CCarLights::Update()
@@ -258,8 +466,8 @@ bool CCarLights::findLight(u16 bone_id,SCarLight* &light)
 	SCarLight find_light;
 	find_light.bone_id=bone_id;
 	i=std::find_if(m_lights.begin(),e,SFindLightPredicate(&find_light));
-	light=*i;
-	return i!=e;
+	light = i != e ? *i : nullptr;
+	return light != nullptr;
 }
 CCarLights::~CCarLights()
 {

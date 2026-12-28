@@ -8,8 +8,10 @@ function se_outfit:on_register()
 	cse_alife_item_custom_outfit.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_outfit")
 end
 function se_outfit:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_outfit")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_custom_outfit.on_unregister( self )
@@ -34,9 +36,11 @@ function se_helmet:on_register()
 	cse_alife_item_helmet.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_helmet")
 	-- Собираем статистику по предметам.
 end
 function se_helmet:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_helmet")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_helmet.on_unregister( self )
@@ -61,9 +65,11 @@ function se_weapon:on_register()
 	cse_alife_item_weapon.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_weapon")
 	-- Собираем статистику по предметам.
 end
 function se_weapon:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_weapon")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_weapon.on_unregister( self )
@@ -88,9 +94,11 @@ function se_weapon_shotgun:on_register()
 	cse_alife_item_weapon_shotgun.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_weapon_shotgun")
 	-- Собираем статистику по предметам.
 end
 function se_weapon_shotgun:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_weapon_shotgun")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_weapon_shotgun.on_unregister( self )
@@ -115,9 +123,11 @@ function se_weapon_automatic_shotgun:on_register()
 	cse_alife_item_weapon_auto_shotgun.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_weapon_automatic_shotgun")
 	-- Собираем статистику по предметам.
 end
 function se_weapon_automatic_shotgun:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_weapon_automatic_shotgun")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_weapon_auto_shotgun.on_unregister( self )
@@ -142,9 +152,11 @@ function se_weapon_magazined:on_register()
 	cse_alife_item_weapon_magazined.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_weapon_magazined")
 	-- Собираем статистику по предметам.
 end
 function se_weapon_magazined:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_weapon_magazined")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_weapon_magazined.on_unregister( self )
@@ -170,9 +182,11 @@ function se_weapon_magazined_w_gl:on_register()
 	cse_alife_item_weapon_magazined_w_gl.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_weapon_magazined_w_gl")
 	-- Собираем статистику по предметам.
 end
 function se_weapon_magazined_w_gl:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_weapon_magazined_w_gl")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_weapon_magazined_w_gl.on_unregister( self )
@@ -198,9 +212,11 @@ function se_item:on_register()
 	cse_alife_item.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_item")
 	-- Собираем статистику по предметам.
 end
 function se_item:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_item")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item.on_unregister( self )
@@ -229,9 +245,11 @@ function se_item_torch:on_register()
 	cse_alife_item_torch.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_item_torch")
 	-- Собираем статистику по предметам.
 end
 function se_item_torch:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_item_torch")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_torch.on_unregister( self )
@@ -257,8 +275,10 @@ function se_physic:on_register()
 	cse_alife_object_physic.on_register(self)
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_physic")
 end
 function se_physic:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_physic")
 	unregister_story_object_by_id(self.id)
 	cse_alife_object_physic.on_unregister(self)
 end
@@ -283,8 +303,10 @@ function se_lamp:on_register()
 	cse_alife_object_hanging_lamp.on_register(self)
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_lamp")
 end
 function se_lamp:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_lamp")
 	unregister_story_object_by_id(self.id)
 	cse_alife_object_hanging_lamp.on_unregister(self)
 end
@@ -312,8 +334,10 @@ function se_ammo:on_register()
 	cse_alife_item_ammo.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_ammo")
 end
 function se_ammo:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_ammo")
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_ammo.on_unregister(self)
 end
@@ -343,8 +367,10 @@ function se_grenade:on_register()
 	cse_alife_item_grenade.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_grenade")
 end
 function se_grenade:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_grenade")
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_grenade.on_unregister(self)
 end
@@ -363,8 +389,10 @@ function se_eatable:on_register()
 	cse_alife_item.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_eatable")
 end
 function se_eatable:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_eatable")
 	unregister_story_object_by_id(self.id)
 	cse_alife_item.on_unregister(self)
 end
@@ -402,8 +430,10 @@ function se_invbox:on_register()
 	cse_alife_inventory_box.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_invbox")
 end
 function se_invbox:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_invbox")
 	unregister_story_object_by_id(self.id)
 	cse_alife_inventory_box.on_unregister(self)
 end
@@ -425,8 +455,10 @@ function se_explosive:on_register()
 	cse_alife_item_explosive.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_explosive")
 end
 function se_explosive:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_explosive")
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_explosive.on_unregister(self)
 end
@@ -450,8 +482,10 @@ function se_pda:on_register()
 	cse_alife_item_pda.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_pda")
 end
 function se_pda:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_pda")
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_pda.on_unregister(self)
 end
@@ -476,9 +510,11 @@ function se_detector:on_register()
 	cse_alife_item_detector.on_register( self )
 	-- Проверяем кастомдату обьекта на наличие стори айди.
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_detector")
 	-- Собираем статистику по предметам.
 end
 function se_detector:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_detector")
 	--' Отрегистрация в таскменеджере
 	unregister_story_object_by_id(self.id)
 	cse_alife_item_detector.on_unregister( self )
@@ -502,8 +538,10 @@ end
 function se_mgun:on_register()
 	cse_alife_mounted_weapon.on_register( self )
 	story_objects.check_spawn_ini_for_story_id(self)
+	___ixr_engine_callbacks.server_entity_on_register(self, "se_mgun")
 end
 function se_mgun:on_unregister()
+	___ixr_engine_callbacks.server_entity_on_unregister(self, "se_mgun")
 	unregister_story_object_by_id(self.id)
 	cse_alife_mounted_weapon.on_unregister( self )
 end

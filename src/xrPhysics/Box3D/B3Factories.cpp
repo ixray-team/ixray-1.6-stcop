@@ -303,7 +303,7 @@ void StaticEnvironmentCB(bool& do_colide, bool bo1, CPHContact& contact, SGameMt
 }
 
 // Kinetic energy lost along the normal, as E_NL in the ODE backend. Kinematic and static sides are infinite mass.
-static float ContactEnergy(const dContact& Contact)
+static float ContactEnergy(const dContact& Contact, bool UsePointVelocity = false)
 {
 	float Mass[2] = {0.f, 0.f};
 	float Velocity[2] = {0.f, 0.f};
@@ -322,7 +322,8 @@ static float ContactEnergy(const dContact& Contact)
 		}
 
 		Mass[I] = b3Body_GetMass(Body);
-		Velocity[I] = B3Math::FromB3(b3Body_GetLinearVelocity(Body)).dotproduct(Contact.Normal);
+		Velocity[I] = B3Math::FromB3(UsePointVelocity ?
+			b3Body_GetWorldPointVelocity(Body, B3Math::ToB3(Contact.Position)) : b3Body_GetLinearVelocity(Body)).dotproduct(Contact.Normal);
 	}
 
 	// The normal points from the second side to the first: approaching means V0 < V1.
@@ -376,7 +377,18 @@ void DamageReceiverCollisionCallback(bool& do_colide, bool bo1, CPHContact& cont
 	SelfGeom->GetGlobalForm(Form);
 	Pos.sub(Native.Position, Form.c);
 	const ALife::_OBJECT_ID SourceId = Damager ? Damager->ObjectID() : ALife::INVALID_OBJECT_ID;
-	Receiver->CollisionHit(SourceId, SelfGeom->BoneId, ContactEnergy(Native) * DamagerFactor / Sum, Native.Normal, Pos);
+	const float Power = ContactEnergy(Native) * DamagerFactor / Sum;
+	// Manifold hits already carry pre-solve point speed. Only the fallback
+	// uses live velocities and needs a separate visual estimate.
+	if (Native.ApproachSpeed < 0.f && Receiver->WantsPointImpact(SelfGeom->BoneId))
+	{
+		const float PointPower = ContactEnergy(Native, true) * DamagerFactor / Sum;
+		Receiver->CollisionHitWithPointPower(SourceId, SelfGeom->BoneId, Power, Native.Normal, Pos, PointPower);
+	}
+	else
+	{
+		Receiver->CollisionHit(SourceId, SelfGeom->BoneId, Power, Native.Normal, Pos);
+	}
 }
 
 void BreakableObjectCollisionCallback(bool& do_colide, bool bo1, CPHContact& contact, SGameMtl* material_1, SGameMtl* material_2)

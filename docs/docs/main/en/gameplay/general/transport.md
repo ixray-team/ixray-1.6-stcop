@@ -254,6 +254,46 @@ wheel_tilt_factor = 1
 
 `0` (default) disables tilt, `0.5` applies half the angle, and `1` applies the full angle. Tilt is calculated from the height difference between wheel centers relative to the vehicle body and affects visuals only. Leave it disabled if a single bone controls springs on both sides of an independent suspension.
 
+## Body dents
+
+In R4, set the following option in `configs/misc/vehicles.ltx`. In Car Pack, set it in `[m_car_base]` for all vehicles or override it in an individual vehicle section.
+
+```ini
+body_deformation_factor = 0
+body_deformation_max_offset = 0
+body_deformation_randomness = 0
+body_deformation_bulge = 0
+body_deformation_spread = 0
+body_deformation_radius_factor = 1
+body_deformation_light_limit = 0
+body_deformation_light_radius = 0.35
+body_deformation_glass_limit = 0
+```
+
+- The effect is off when the key is missing or set to `0`. Use `1` for standard dents or `2` for wider, deeper dents. Very large impacts have a depth limit.
+- `body_deformation_max_offset` limits the total displacement of each vertex in metres, including overlapping impacts. For example, `0.25` limits movement to 25 cm. At `0`, each dent still has an automatic depth limit based on its radius, folds and metal displacement.
+- `body_deformation_randomness` controls fold strength from `0` to `4`. Zero removes folds. Start with `1` to `1.4`. Amplitude tapers off at high settings. Each new dent has its own pattern, which persists through partial repairs and reloads with the same settings.
+- `body_deformation_bulge` raises the rim around the dent. Values range from `0` to `2`. For a 20 cm dent, `0.12` adds up to 2.4 cm of lift compared to the same dent with the rim disabled.
+- `body_deformation_spread` moves metal away from the impact point perpendicular to the impact direction. Values range from `0` to `2`. For a 20 cm dent, `0.08` gives up to 1.6 cm of sideways movement.
+- Set either rim lift or spread to `0` to disable it. Strong folds and spread can reduce the maximum dent depth. Sparse meshes and overlapping dents can still produce sharp creases or intersecting parts.
+- High `body_deformation_bulge` and `body_deformation_spread` values reduce the allowed dent depth to prevent surface inversion. Adjust one at a time to compare their effects.
+- `body_deformation_light_limit` is the local displacement in metres that breaks a lamp. At `0.08`, a lamp goes dark once it moves 8 cm or more. Repairing the dent below that threshold restores the lamp if its switch is on. A missing or zero limit prevents failure. With body dents enabled, the light and its glow follow the body even at a zero limit. The beam keeps its direction.
+- The vehicle limit covers headlights, markers, brake lights, reversing lights, cabin lights and lights that come on with the engine. Override it with the same key in a light section of the model data. Sources in the same group on the same bone within 10 cm of a lamp centre work together. The spotlight takes priority for the centre and any explicit limit. Distant lamps on the same bone can fail independently.
+- Set `light_break_sound` in the model’s `[car_sound]` section or in `[veh_base_car_sound]` in Car Pack’s `veh_base.ltx`. The default is silent. Use a sound path without the extension or a comma-separated list of variants. When several lamps break together, one sound plays at the lamp that moved the most, even with the lights switched off. After repair, the lamp can break and play the sound again.
+- `body_deformation_light_radius` sets the distance in metres within which a broken headlight hides emissive geometry. Each triangle belongs to the nearest lamp on its bone, measured from the triangle centre. The vehicle setting applies to spotlight bones and the root bone. Override it in a model light section such as `[f1]`. A positive override also enables the distance limit for a point light. Missing or nonpositive values fall back to the vehicle setting, then `0.35` m. Beam range and the failure threshold stay unchanged.
+- `body_deformation_glass_limit` sets the glass break threshold in metres. At `0.04`, a single vertex moving 4 cm hides the entire connected pane. This applies to every surface using `models\window`, including instrument covers and headlight lenses. Other shaders are unaffected. A zero or missing limit disables glass breakage.
+- Repair restores the pane once every vertex is below the threshold. Current dents determine the state. Collision shapes and bullet penetration stay unchanged.
+- Glass sounds come from the material library. When a lamp and a pane break together, a configured `light_break_sound` takes priority. Each vehicle plays at most one break sound per 0.15 seconds.
+- A dent at a hinge moves the visible pivot of the door, boot lid or powered leaf. Attached parts follow the leaf. The closed panel still fits the dented opening, and repairs restore the pivot. The physical joint, collision shapes and interaction areas stay unchanged. No extra setting is needed.
+- `body_deformation_radius_factor` multiplies the impact radius by a value between `0.1` and `4`. Use `0.5` for half the radius or `2` for double. Narrow dents have a reduced depth limit to prevent the surface from folding over.
+- When a dent reaches a wheel center, the wheel and its child parts shift horizontally and turn about the displaced axle. The center height, collision shape and suspension travel stay unchanged. Repairs restore the wheel position. Track rollers stay on the belt path. Tire compression at ground contacts has its own settings.
+- When a dent reaches the steering wheel axis (`steer`) or gear lever pivot (`gear`), the entire part moves and rotates about its new pivot. Repairs move it back with the body. No extra settings are required.
+- Dent depth depends on how quickly the contact points approach each other along the surface normal, including rotation of both bodies. A rolling vehicle can dent its roof even at full health. Ordinary repairs remove these dents. Glancing contact without approach, wheel hits and bullets do not create dents. Collision shapes and the damage calculation stay unchanged.
+- All meshes of the main model share the same displacement near the impact, including glass and interior parts. Separately drawn driver and item models keep their shape.
+- A single contact makes a round dent. If the body hits the same obstacle at several points during `collision_hit_cooldown` (usually 0.1 seconds), one dent can extend along the panel, for example from the bumper to the upper cab. At the end of the interval the strongest contact sets the peak depth. Relative impact strength controls the depth towards either end. The model dimensions along each axis limit the distance between contacts.
+- Secondary contacts deal no extra damage and do not restart the timer. Only body bones in `[collision_damage]` that pass `collision_hit_threshold` qualify. Wheel contacts, impacts from substantially different directions and contacts below 10% of the strongest hit are excluded. Setting `collision_hit_cooldown = 0` disables grouping within the interval.
+- Saves hold up to eight dents per vehicle. Nearby impacts in the same direction merge. Repairing a car from 60% to 80% health halves the depth of every dent. Full repair restores the original shape.
+
 ## Tire deformation
 
 R4 can deform tires with cylindrical collision shapes. Set defaults in `[wheels_params]` and override individual settings in each wheel bone's section.

@@ -8,11 +8,33 @@
 #include "Hit.h"
 #include "PHDestroyable.h"
 #include "Vehicles/Car/Car.h"
+#include "Actor.h"
+#include "PHSoundPlayer.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "PHWorld.h"
 #include "../xrEngine/CameraBase.h"
 #include "../xrEngine/GameMtlLib.h"
+#include "../xrEngine/bone.h"
 #include "../xrSound/New/SoundMixerInternal.h"
+
+namespace CarCabinSound
+{
+	u32 ImpactFlags(CCar* Car)
+	{
+		auto* Driver = Car ? Car->OwnerActor() : nullptr;
+		return Driver && Driver->IsMyCamera() ? u32(sm_NoCarFactor | sm_NoOCC) : 0u;
+	}
+
+	u32 ImpactFlags(IPhysicsShellHolder* Source)
+	{
+		if (!Source || !CPhysicsShellHolder::IsAlive(Source))
+		{
+			return 0;
+		}
+		auto* Holder = smart_cast<CPhysicsShellHolder*>(Source);
+		return ImpactFlags(smart_cast<CCar*>(Holder));
+	}
+}
 
 constexpr float CarDeferredStopFade = 0.1f;
 constexpr u32 IdleStartFadeDurationMs = 500;
@@ -256,6 +278,7 @@ void CCar::SCarSound::Init()
 		LoadCarSoundList(ini, "suspension_sound", snd_suspension, false);
 		SuspensionImpacts.resize(snd_suspension.size());
 		LoadCarSoundList(ini, "lights_sound", snd_lights, true);
+		LoadCarSoundList(ini, "light_break_sound", LightBreakSounds, false);
 
 		if (!snd_gas._p && ini->line_exist("car_sound", "gas_sound"))
 		{
@@ -1198,6 +1221,12 @@ void CCar::SCarSound::Destroy()
 	for (ref_sound& Sound : snd_lights)
 		Sound.destroy();
 	snd_lights.clear();
+	for (ref_sound& Sound : LightBreakSounds)
+	{
+		Sound.destroy();
+	}
+	LightBreakSounds.clear();
+	LastBodyBreakTime = -1000.f;
 	snd_engine_stop.destroy();
 	snd_engine_start.destroy();
 	snd_gas.destroy();
@@ -1376,12 +1405,101 @@ void CCar::SCarSound::Suspension()
 		Impact = Hit;
 		Impact.AppliedVolume = volume * SuspensionBaseGain;
 		Sound.play_at_pos(pcar, Pos, sm_NoOCC);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		CarCollisionDebug::Sound(pcar, "suspension", Pos);
+#endif
 		Sound.set_volume(Impact.AppliedVolume);
 		Sound.set_frequency(Random.randF(0.93f, 1.07f));
 		LastSuspensionVariant = Index;
 		LastSuspensionSoundTime = Device.fTimeGlobal;
 		break;
 	}
+}
+
+namespace CarGlassSound
+{
+	ref_sound* Pick(const char* Glass, const char* Other)
+	{
+		const auto First = GMLib.GetMaterialIt(Glass);
+		const auto Second = GMLib.GetMaterialIt(Other);
+		if (First == GMLib.LastMaterial() || Second == GMLib.LastMaterial())
+		{
+			return nullptr;
+		}
+		auto* Pair = GMLib.GetMaterialPair(u16(First - GMLib.FirstMaterial()), u16(Second - GMLib.FirstMaterial()));
+		if (!Pair || Pair->CollideSounds.empty())
+		{
+			return nullptr;
+		}
+		auto& Sounds = Pair->CollideSounds;
+		auto& Sound = Sounds[size_t(Random.randI(Sounds.size()))];
+		return Sound._p ? &Sound : nullptr;
+	}
+
+	ref_sound* PickBreak()
+	{
+		// In the stock library glass_fall is a collision effect. Some packs
+		// omit the car-specific pair but still provide generic glass.
+		if (auto* Sound = Pick("objects\\glass", "objects\\car_cabine"))
+		{
+			return Sound;
+		}
+		if (auto* Sound = Pick("objects\\glass", "default"))
+		{
+			return Sound;
+		}
+		return Pick("materials\\glass", "default_object");
+	}
+}
+
+void CCar::SCarSound::PlayBodyBreak(IKinematics& Model, const IKinematics::BodyDentLight* Lamp, const IKinematics::BodyDentGlassBreak& Glass)
+{
+	// A single impact can cross the lens and lamp thresholds in successive steps.
+	constexpr float BreakInterval = 0.15f;
+	if (volume <= 0.f || Device.fTimeGlobal < LastBodyBreakTime + BreakInterval)
+	{
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		const float Remaining = std::max(0.f, LastBodyBreakTime + BreakInterval - Device.fTimeGlobal);
+		CarCollisionDebug::ImpactSound(pcar, "body-break", pcar->Position(), volume <= 0.f ? "muted" : "cooldown", volume, 0.f, 0.f, u32(Remaining * 1000.f));
+#endif
+		return;
+	}
+	ref_sound* Sound = nullptr;
+	Fvector Position = Glass.Position;
+	u16 Bone = Glass.Bone;
+	if (Lamp && !LightBreakSounds.empty())
+	{
+		auto& Variant = LightBreakSounds[size_t(Random.randI(LightBreakSounds.size()))];
+		if (Variant._p)
+		{
+			Sound = &Variant;
+			Position.add(Lamp->Center, Lamp->Shift);
+			Bone = Lamp->Bone;
+		}
+	}
+	if (!Sound && Glass.DisplacementSquared > 0.f)
+	{
+		Sound = CarGlassSound::PickBreak();
+	}
+	if (!Sound)
+	{
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		CarCollisionDebug::ImpactSound(pcar, "body-break", pcar->Position(), "no-sound", 0.f, 0.f, 0.f);
+#endif
+		return;
+	}
+	// Hidden light bones can have a zeroed skinning matrix.
+	if (Bone < Model.LL_BoneCount() && Model.LL_GetBoneVisible(Bone))
+	{
+		Model.LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
+	}
+	Position.add(pcar->DoorDentOffset(Model, Bone));
+	pcar->XFORM().transform_tiny(Position);
+	Sound->play_no_feedback(nullptr, sm_NoOCC | CarCabinSound::ImpactFlags(pcar), 0.f, &Position, &volume);
+	LastBodyBreakTime = Device.fTimeGlobal;
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	CarCollisionDebug::ImpactSound(pcar, "body-break", Position, "requested", volume, 0.f, 0.f);
+#endif
 }
 
 void CCar::SCarSound::LightsSwitch()
@@ -1905,27 +2023,46 @@ void CCar::PlayDynamicCollisionSound(SGameMtl* CarMaterial, SGameMtl* OtherMater
 	constexpr float MinRelativeSpeed = 1.f;
 	constexpr u32 SoundCooldownMs = 150;
 
+	float Volume = RelativeSpeed / 8.f;
+	clamp(Volume, 0.15f, 1.f);
 	if (RelativeSpeed < MinRelativeSpeed || Device.dwTimeGlobal < m_collision_sound_time)
+	{
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		const u32 Delay = Device.dwTimeGlobal < m_collision_sound_time ? m_collision_sound_time - Device.dwTimeGlobal : 0;
+		CarCollisionDebug::ImpactSound(this, "dynamic", Position, RelativeSpeed < MinRelativeSpeed ? "threshold" : "cooldown", Volume, RelativeSpeed, MinRelativeSpeed, Delay);
+#endif
 		return;
+	}
 
 	const u16 CarIndex = GMLib.GetMaterialIdx(CarMaterial->ID);
 	const u16 OtherIndex = GMLib.GetMaterialIdx(OtherMaterial->ID);
 	SGameMtlPair* Pair = GMLib.GetMaterialPair(CarIndex, OtherIndex);
 	if (Pair == nullptr || Pair->CollideSounds.empty())
+	{
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		CarCollisionDebug::ImpactSound(this, "dynamic", Position, Pair ? "no-sound" : "no-pair", Volume, RelativeSpeed, MinRelativeSpeed);
+#endif
 		return;
+	}
 
 	ref_sound* Sound = &Pair->CollideSounds[::Random.randI(Pair->CollideSounds.size())];
 	if (Sound == nullptr || Sound->_p == nullptr)
+	{
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		CarCollisionDebug::ImpactSound(this, "dynamic", Position, "invalid-sound", Volume, RelativeSpeed, MinRelativeSpeed);
+#endif
 		return;
+	}
 
 	m_collision_sound_time = Device.dwTimeGlobal + SoundCooldownMs;
 
-	float Volume = RelativeSpeed / 8.f;
-	clamp(Volume, 0.15f, 1.f);
 	float Frequency = ::Random.randF(0.9f, 1.1f);
 	Fvector SoundPosition = Position;
 	// Car impact sounds are not muffled by occluders, like the engine.
-	Sound->play_no_feedback(nullptr, sm_NoOCC, 0, &SoundPosition, &Volume, &Frequency);
+	Sound->play_no_feedback(nullptr, sm_NoOCC | CarCabinSound::ImpactFlags(this), 0, &SoundPosition, &Volume, &Frequency);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	CarCollisionDebug::ImpactSound(this, "dynamic", SoundPosition, "requested", Volume, RelativeSpeed, MinRelativeSpeed);
+#endif
 }
 
 void CCar::LoadSoundDefinitions(CInifile* ini)

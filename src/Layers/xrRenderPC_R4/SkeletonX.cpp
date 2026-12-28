@@ -5,6 +5,7 @@
 #include "../../xrEngine/Render.h"
 
 #include "SkeletonX.h"
+#include "SkeletonDents.h"
 
 struct vertRender// T&B are not skinned, because in R2 skinning occurs always in hardware
 {
@@ -273,6 +274,13 @@ void CSkeletonX::Render(float LOD)
 		}
 	};
 
+	BodyDentSurface* Surface = nullptr;
+	if (Parent->BodyDamage)
+	{
+		Parent->BodyDamage->PrepareDraw();
+		Surface = Parent->BodyDamage->GetSurface(*this);
+	}
+	ref_geom& Geometry = Surface && Surface->rm_geom ? Surface->rm_geom : rm_geom;
 	if (progressive_mesh)
 	{
 		int lod_id = FProgressive::last_lod;
@@ -284,10 +292,10 @@ void CSkeletonX::Render(float LOD)
 		}
 		VERIFY(lod_id >= 0 && lod_id<int(nSWI.count));
 		FSlideWindow& SW = nSWI.sw[lod_id];
-		_Render(rm_geom, SW.num_verts, SW.offset, SW.num_tris);
+		_Render(Geometry, SW.num_verts, SW.offset, SW.num_tris);
 	}
 	else
-		_Render(rm_geom, vCount, 0, dwPrimitives);
+		_Render(Geometry, vCount, 0, dwPrimitives);
 }
 
 static void transfer_hair(const HairDynamics& Hair)
@@ -362,6 +370,10 @@ void CSkeletonX::_Render(ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 	//PROF_EVENT("CSkeletonX::_Render");
 	bool phase_normal = RImplementation.phase == RImplementation.PHASE_NORMAL;
 	CBoneInstance* SkinningPose = Parent->SkinningBones();
+	if (Parent->BodyDamage)
+	{
+		SkinningPose = Parent->BodyDamage->ApplyPivotOffsets(*Parent, SkinningPose, RCache.xforms.m_w);
+	}
 	if (RCache.hemi.WindowLightData)
 	{
 		Parent->ApplyWindowLights(*this, RCache.xforms.m_w, SkinningPose);
@@ -442,7 +454,8 @@ void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCo
 	_VertexStream& _VS = RCache.Vertex;
 	// A draw-only pose can change without a stream discard. Its vertices
 	// must not be reused when the mesh switches back to ordinary skinning.
-	const bool DrawOverride = SkinningPose != Parent->bone_instances;
+	BodyDentSurface* Surface = Parent->BodyDamage ? Parent->BodyDamage->GetSurface(*this) : nullptr;
+	const bool DrawOverride = SkinningPose != Parent->bone_instances || Surface;
 	if (DrawOverride || cache_DiscardID != _VS.DiscardID() || vCount_ != cache_vCount)
 	{
 		vertRender*	Dest = (vertRender*)_VS.Lock(vCount_,hGeom->vb_stride,vOffset);
@@ -452,13 +465,13 @@ void CSkeletonX::_Render_soft(ref_geom& hGeom, u32 vCount_, u32 iOffset, u32 pCo
 		
 		//RDEVICE.Statistic->RenderDUMP_SKIN.Begin();
 		if (*Vertices1W)
-			xrSkin1W(Dest,*Vertices1W,vCount_,SkinningPose);
+			xrSkin1W(Dest, Surface && !Surface->Soft1.empty() ? Surface->Soft1.data() : *Vertices1W, vCount_, SkinningPose);
 		else if(*Vertices2W)
-			xrSkin2W(Dest,*Vertices2W,vCount_,SkinningPose);
+			xrSkin2W(Dest, Surface && !Surface->Soft2.empty() ? Surface->Soft2.data() : *Vertices2W, vCount_, SkinningPose);
 		else if(*Vertices3W)
-			xrSkin3W(Dest,*Vertices3W,vCount_,SkinningPose);
+			xrSkin3W(Dest, Surface && !Surface->Soft3.empty() ? Surface->Soft3.data() : *Vertices3W, vCount_, SkinningPose);
 		else if(*Vertices4W)
-			xrSkin4W(Dest,*Vertices4W,vCount_,SkinningPose);
+			xrSkin4W(Dest, Surface && !Surface->Soft4.empty() ? Surface->Soft4.data() : *Vertices4W, vCount_, SkinningPose);
 		else
 			R_ASSERT2(0,"unsupported soft rendering");
 
@@ -839,6 +852,193 @@ struct vertHW_4W
 		_i = color_rgba(u8(src->m[0] * Multiplier), u8(src->m[1] * Multiplier), u8(src->m[2] * Multiplier), u8(src->m[3] * Multiplier));
 	}
 };
+
+namespace
+{
+	template <typename Vertex>
+	void MaskBrokenLamps(xr_vector<u16>& Masked, CSkeletonX& Mesh, const BodyDentField& Field, const Vertex* Source)
+	{
+		if (Field.Lights.empty() || !*Mesh.m_Indices)
+		{
+			return;
+		}
+		// A light bone can also carry instrument illumination, a distant tail
+		// lamp or opaque trim. Only mask the local luminous overlay.
+		static const shared_str Planes("models\\lightplanes");
+		static const shared_str LegacyPlanes("models_lightplanes");
+		static const shared_str SelfLight("models\\selflight");
+		static const shared_str SelfLightL("models\\selflightl");
+		const shared_str Shader = Mesh.getCompiledShaderName();
+		if (Shader != Planes && Shader != LegacyPlanes && Shader != SelfLight && Shader != SelfLightL)
+		{
+			return;
+		}
+		if (std::none_of(Field.Lights.begin(), Field.Lights.end(), [&](const auto& Lamp)
+		{
+			return Mesh.uses_bone(Lamp.Bone);
+		}))
+		{
+			return;
+		}
+
+		const u16* Indices = *Mesh.m_Indices;
+		const size_t Count = Mesh.m_Indices.size();
+		for (size_t Index = 0; Index + 2 < Count; Index += 3)
+		{
+			const u16 A = Indices[Index];
+			const u16 B = Indices[Index + 1];
+			const u16 C = Indices[Index + 2];
+			if (A >= Mesh.vCount || B >= Mesh.vCount || C >= Mesh.vCount)
+			{
+				continue;
+			}
+			const u16 Bone = WindowLighting::PrimaryBone(Source[A]);
+			if (Bone != WindowLighting::PrimaryBone(Source[B]) || Bone != WindowLighting::PrimaryBone(Source[C]))
+			{
+				continue;
+			}
+			Fvector Center;
+			Center.add(Source[A].P, Source[B].P).add(Source[C].P).mul(1.f / 3.f);
+			if (!IKinematics::BodyDentLight::Hidden(Field.Lights, Bone, Center))
+			{
+				continue;
+			}
+			if (Masked.empty())
+			{
+				Masked.assign(Indices, Indices + Count);
+			}
+			// Degenerate triangles preserve every LOD's original index range.
+			Masked[Index + 1] = Masked[Index + 2] = A;
+		}
+	}
+
+	template <typename Vertex>
+	void MaskBrokenParts(BodyDentSurface& Surface, CSkeletonX& Mesh, const BodyDentField& Field, const Vertex* Source)
+	{
+		if ((Field.Lights.empty() && Field.BrokenGlass.empty()) || !*Mesh.m_Indices)
+		{
+			return;
+		}
+		xr_vector<u16> Masked;
+		MaskBrokenLamps(Masked, Mesh, Field, Source);
+		for (const auto* Piece : Field.BrokenGlass)
+		{
+			if (Piece->Child != Mesh.ChildIDX)
+			{
+				continue;
+			}
+			if (Masked.empty())
+			{
+				const u16* Indices = *Mesh.m_Indices;
+				Masked.assign(Indices, Indices + Mesh.m_Indices.size());
+			}
+			// Offsets refer to the unchanged, shared index buffer, including
+			// every progressive LOD. Degenerate faces leave other ranges intact.
+			for (u32 Offset : Piece->Triangles)
+			{
+				if (size_t(Offset) + 2 < Masked.size())
+				{
+					Masked[Offset + 1] = Masked[Offset + 2] = Masked[Offset];
+				}
+			}
+		}
+		if (!Masked.empty())
+		{
+			RHIUtils::CreateIndexBuffer(&Surface.p_rm_Indices, Masked.data(), u32(Masked.size() * sizeof(u16)));
+		}
+	}
+
+	template <typename Packed, typename Vertex, size_t Size>
+	void BuildDentSurface(BodyDentSurface& Surface, CSkeletonX& Mesh, const BodyDentField& Field,
+		ref_smem<Vertex>& Source, xr_vector<Vertex>& Soft, RHIInputElementDesc (&Declaration)[Size])
+	{
+		// Read immutable bind vertices. On the first affected vertex pack the
+		// unchanged prefix, then stream directly into the upload buffer.
+		const u32 BoneCount = Mesh.GetUsedBoneCount();
+		u32 ProtectedBones = 0;
+		for (u32 Index = 0; Index < BoneCount; ++Index)
+		{
+			const u16 Bone = Mesh.GetUsedBone(Index);
+			if (Bone < Field.BoneModes.size() && Field.BoneModes[Bone] != BodyDentField::Deformable)
+			{
+				++ProtectedBones;
+			}
+		}
+		MaskBrokenParts(Surface, Mesh, Field, *Source);
+		// A rigid part can still carry a luminous overlay.
+		const u32 VertexCount = BoneCount && ProtectedBones == BoneCount ? 0 : Mesh.vCount;
+		const bool CheckWeights = ProtectedBones != 0 || BoneCount == 0;
+		const bool Software = Mesh.RenderMode == CSkeletonX::RM_SKINNING_SOFT;
+		xr_vector<Packed> Vertices;
+		for (u32 Index = 0; Index < VertexCount; ++Index)
+		{
+			Vertex V = Source[Index];
+			const bool Affected = (!CheckWeights || !Field.IsRigid(V)) && Field.Deform(V.P, V.N, V.T, V.B);
+			if (Software)
+			{
+				if (Affected)
+				{
+					if (Soft.empty())
+					{
+						Soft.assign(*Source, *Source + Mesh.vCount);
+					}
+					Soft[Index] = V;
+				}
+				continue;
+			}
+			if (Vertices.empty())
+			{
+				if (!Affected)
+				{
+					continue;
+				}
+				Vertices.resize(Mesh.vCount);
+				for (u32 Prefix = 0; Prefix < Index; ++Prefix)
+				{
+					Vertices[Prefix].quantize(&Source[Prefix], 1);
+				}
+			}
+			Vertices[Index].quantize(&V, 1);
+		}
+		if (Software)
+		{
+			if (Surface.p_rm_Indices)
+			{
+				Surface.rm_geom.create(CSkeletonX::vertRenderFVF, RCache.Vertex.Buffer(), Surface.p_rm_Indices);
+			}
+			return;
+		}
+		if (!Vertices.empty())
+		{
+			RHIUtils::CreateVertexBuffer(&Surface.p_rm_Vertices, Vertices.data(), u32(Vertices.size() * sizeof(Packed)));
+		}
+		if (Surface.p_rm_Vertices || Surface.p_rm_Indices)
+		{
+			Surface.rm_geom.create(Declaration, Size, Surface.p_rm_Vertices ? Surface.p_rm_Vertices : Mesh.p_rm_Vertices,
+				Surface.p_rm_Indices ? Surface.p_rm_Indices : Mesh.p_rm_Indices);
+		}
+	}
+}
+
+void BodyDentSurface::Build(CSkeletonX& Mesh, const BodyDentField& Field)
+{
+	if (*Mesh.Vertices1W)
+	{
+		BuildDentSurface<vertHW_1W>(*this, Mesh, Field, Mesh.Vertices1W, Soft1, dwDecl_1W);
+	}
+	else if (*Mesh.Vertices2W)
+	{
+		BuildDentSurface<vertHW_2W>(*this, Mesh, Field, Mesh.Vertices2W, Soft2, dwDecl_2W);
+	}
+	else if (*Mesh.Vertices3W)
+	{
+		BuildDentSurface<vertHW_3W>(*this, Mesh, Field, Mesh.Vertices3W, Soft3, dwDecl_3W);
+	}
+	else if (*Mesh.Vertices4W)
+	{
+		BuildDentSurface<vertHW_4W>(*this, Mesh, Field, Mesh.Vertices4W, Soft4, dwDecl_4W);
+	}
+}
 
 template<typename VertSrc, typename VertHW, typename DeclT, size_t Size, typename VerticesContainer>
 ICF void _Load_hw_generic(CSkeletonX& V, void* _verts_, DeclT(&decl)[Size], VerticesContainer& container)

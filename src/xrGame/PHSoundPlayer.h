@@ -2,6 +2,12 @@
 #include "../xrEngine/GameMtlLib.h"
 
 class CGameObject;
+class IPhysicsShellHolder;
+
+namespace CarCabinSound
+{
+	u32 ImpactFlags(IPhysicsShellHolder* Source);
+}
 
 struct CPHSoundPlayer
 {
