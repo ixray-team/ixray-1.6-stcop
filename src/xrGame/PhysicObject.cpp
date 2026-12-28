@@ -305,12 +305,14 @@ void CPhysicObject::CreateSkeleton(CSE_ALifeObjectPhysic* po)
 {
 	if(m_pPhysicsShell) return;
 	if(!Visual()) return;
-	const shared_str fixedBones = po->fixed_bones;
-	const char* fixed_bones = fixedBones.c_str();
-	const bool hasFixedBones = fixed_bones && fixed_bones[0] != '\0';
-	m_pPhysicsShell=P_build_Shell(this,!po->_flags.test(CSE_PHSkeleton::flActive),fixed_bones);
-	ApplySpawnIniToPhysicShell(&po->spawn_ini(),m_pPhysicsShell,hasFixedBones);
-	ApplySpawnIniToPhysicShell(PKinematics(Visual())->LL_UserData(),m_pPhysicsShell,hasFixedBones);
+	const shared_str FixedBones = po->fixed_bones;
+	m_pPhysicsShell = P_build_Shell(this, !po->_flags.test(CSE_PHSkeleton::flActive), FixedBones.c_str());
+
+	// CPHElement::build fixes geometry-less anchors even without explicit fixed bones.
+	const bool HasFixedRoot = m_pPhysicsShell->get_ElementsNumber() != 0 && m_pPhysicsShell->get_ElementByStoreOrder(0)->isFixed();
+	const bool HasFixedBones = HasFixedRoot || FixedBones.size() != 0;
+	ApplySpawnIniToPhysicShell(&po->spawn_ini(), m_pPhysicsShell, HasFixedBones);
+	ApplySpawnIniToPhysicShell(PKinematics(Visual())->LL_UserData(), m_pPhysicsShell, HasFixedBones);
 }
 
 void CPhysicObject::Load(const char* section)
