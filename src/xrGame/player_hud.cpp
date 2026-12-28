@@ -2379,8 +2379,6 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	Fmatrix cam_trans = world_cam_trans;
 	cam_trans.c.sub(CameraOrigin);
 
-	UpdateBareSprint();
-
 	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item && !BareVisible)
 	{
 		m_transform.set(cam_trans);

@@ -2226,6 +2226,11 @@ void CActor::UpdateCL()
 
 	Check_for_AutoPickUp();
 
+	if (IsFocused())
+	{
+		g_player_hud->UpdateBareSprint();
+	}
+
 	BeforeCamUpdate();
 	cam_Update(Device.fTimeDelta, m_CurrentFov);
 	AfterCamUpdate();
