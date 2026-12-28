@@ -90,6 +90,13 @@ void CAI_Stalker::OnEvent		(NET_Packet& P, u16 type)
 				break;
 
 			bool just_before_destroy		= !P.r_eof() && P.r_u8();
+
+			// A failed pickup sends a rejection even though no local attachment took place.
+			if (type == GE_OWNERSHIP_REJECT && !O->H_Parent())
+			{
+				break;
+			}
+
 			bool dont_create_shell			= (type==GE_TRADE_SELL) || just_before_destroy;
 			
 
