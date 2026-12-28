@@ -261,25 +261,15 @@ void CImGuiManager::RenderFrame()
 #ifdef DEBUG_DRAW
 	if (DrawUIRender && !psDeviceFlags.test(rsClearBB))
 	{
-		for (auto& Window : ImGui::GetCurrentContext()->Windows)
+		Windows().DrawAll();
+
+		if (!CaptureInputs)
 		{
-			auto Blocked = InputBlockedWindows.find(Window->ID);
-			if (CaptureInputs)
+			for (auto& Window : ImGui::GetCurrentContext()->Windows)
 			{
-				if (Blocked == InputBlockedWindows.end())
-					continue;
-				if (!Blocked->second)
-					Window->Flags &= ~ImGuiWindowFlags_NoInputs;
-				InputBlockedWindows.erase(Blocked);
-			}
-			else
-			{
-				if (Blocked == InputBlockedWindows.end())
-					InputBlockedWindows[Window->ID] = (Window->Flags & ImGuiWindowFlags_NoInputs) != 0;
 				Window->Flags |= ImGuiWindowFlags_NoInputs;
 			}
 		}
-		Windows().DrawAll();
 	}
 	else 
 	{

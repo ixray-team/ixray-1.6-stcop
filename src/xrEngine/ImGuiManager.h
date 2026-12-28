@@ -106,7 +106,6 @@ private:
 	bool DrawUIRender = true;
 	bool CaptureInputs = false;
 	bool CaptureKeyProcessed = false;
-	xr_hash_map<u32, bool> InputBlockedWindows;
 	bool MouseLook = false;
 	Fvector2 MouseLookDelta = {};
 };
