@@ -39,7 +39,8 @@ void BodyDentField::Imprint::InitWaves(u32 Seed)
 	}
 }
 
-bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const
+template <bool Derivatives>
+bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const
 {
 	// Evaluate every imprint at the original position, including duplicate vertices
 	// at material boundaries. The falloff and its derivative vanish at the edge.
@@ -79,15 +80,21 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float End = Along < 0.f ? Span.BackWeight : Span.FrontWeight;
 				const float T = std::min(std::abs(Along) / Reach, 1.f);
 				Strength += (End - 1.f) * T * T * (3.f - 2.f * T);
-				Slope = (End - 1.f) * 6.f * T * (1.f - T) / (Along < 0.f ? -Reach : Reach);
+				if constexpr (Derivatives)
+				{
+					Slope = (End - 1.f) * 6.f * T * (1.f - T) / (Along < 0.f ? -Reach : Reach);
+				}
 			}
 		}
 		const float Weight = 1.f - Distance2 / Radius2;
 		const float Base = Weight * Weight;
-		Fvector BaseGradient;
-		BaseGradient.mul(Delta, -4.f * Weight / Radius2);
 		float Profile = Base;
-		Fvector Gradient = BaseGradient;
+		Fvector BaseGradient{}, Gradient{};
+		if constexpr (Derivatives)
+		{
+			BaseGradient.mul(Delta, -4.f * Weight / Radius2);
+			Gradient = BaseGradient;
+		}
 		if (Settings.Randomness > 0.f)
 		{
 			// A smooth bind-space pattern keeps UV seams closed. Its envelope
@@ -100,7 +107,10 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float Phase = Position.dotproduct(Dent.Waves[Index]) + Dent.Phases[Index];
 				const float Scale = Settings.Randomness * Amplitudes[Index];
 				Noise += Scale * std::sin(Phase);
-				NoiseGradient.mad(Dent.Waves[Index], Scale * std::cos(Phase));
+				if constexpr (Derivatives)
+				{
+					NoiseGradient.mad(Dent.Waves[Index], Scale * std::cos(Phase));
+				}
 			}
 			// Leave ordinary folds linear. Above the knee, approach +/-1
 			// smoothly so the noise alone cannot push metal out of the dent.
@@ -109,11 +119,17 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 			{
 				const float Attenuation = 1.f / (1.f + 4.f * Excess);
 				Noise = std::copysign(1.f - 0.25f * Attenuation, Noise);
-				NoiseGradient.mul(Attenuation * Attenuation);
+				if constexpr (Derivatives)
+				{
+					NoiseGradient.mul(Attenuation * Attenuation);
+				}
 			}
 			const float Envelope = Profile * (1.f - Profile);
-			Gradient.mul(1.f + Noise * (1.f - 2.f * Profile));
-			Gradient.mad(NoiseGradient, Envelope);
+			if constexpr (Derivatives)
+			{
+				Gradient.mul(1.f + Noise * (1.f - 2.f * Profile));
+				Gradient.mad(NoiseGradient, Envelope);
+			}
 			Profile += Noise * Envelope;
 		}
 		if (Settings.Bulge > 0.f || Dent.SpreadScale > 0.f)
@@ -131,19 +147,22 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float Q7 = Q2 * Q2 * Q2 * Q;
 				const float Rim = Settings.Bulge * Normalize * Normalize * Q7;
 				Profile -= Rim * Q * Base;
-				Gradient.mad(BaseGradient, -Rim * Q);
-				Fvector RimGradient = Radial;
-				if (Interior)
+				if constexpr (Derivatives)
 				{
-					RimGradient.mad(Span.Axis, -Radial.dotproduct(Span.Axis));
+					Gradient.mad(BaseGradient, -Rim * Q);
+					Fvector RimGradient = Radial;
+					if (Interior)
+					{
+						RimGradient.mad(Span.Axis, -Radial.dotproduct(Span.Axis));
+					}
+					Gradient.mad(RimGradient, -16.f * Rim * Base / Radius2);
 				}
-				Gradient.mad(RimGradient, -16.f * Rim * Base / Radius2);
 			}
 			if (Dent.SpreadScale > 0.f)
 			{
 				const float Scale = Dent.SpreadScale * Base * Strength;
 				Shift.mad(Radial, Scale);
-				if (Tangent && Binormal)
+				if constexpr (Derivatives)
 				{
 					const auto SpreadDerivative = [&](Fvector& Result, const Fvector& Direction)
 					{
@@ -167,12 +186,15 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 		}
 		if (Capsule)
 		{
-			Gradient.mul(Strength);
-			Gradient.mad(Span.Axis, Profile * Slope);
+			if constexpr (Derivatives)
+			{
+				Gradient.mul(Strength);
+				Gradient.mad(Span.Axis, Profile * Slope);
+			}
 			Profile *= Strength;
 		}
 		Shift.mad(Dent.Offset, Profile);
-		if (Tangent && Binormal)
+		if constexpr (Derivatives)
 		{
 			DeltaT.mad(Dent.Offset, Gradient.dotproduct(*Tangent));
 			DeltaB.mad(Dent.Offset, Gradient.dotproduct(*Binormal));
@@ -188,18 +210,21 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 	if (Length > Settings.MaxOffset)
 	{
 		const float Scale = Settings.MaxOffset / Length;
-		Fvector Axis;
-		Axis.mul(Shift, 1.f / Length);
-		const auto Project = [&](Fvector& Delta)
+		if constexpr (Derivatives)
 		{
-			Delta.mad(Axis, -Delta.dotproduct(Axis));
-			Delta.mul(Scale);
-		};
-		Project(DeltaT);
-		Project(DeltaB);
+			Fvector Axis;
+			Axis.mul(Shift, 1.f / Length);
+			const auto Project = [&](Fvector& Delta)
+			{
+				Delta.mad(Axis, -Delta.dotproduct(Axis));
+				Delta.mul(Scale);
+			};
+			Project(DeltaT);
+			Project(DeltaB);
+		}
 		Shift.mul(Scale);
 	}
-	if (Tangent && Binormal)
+	if constexpr (Derivatives)
 	{
 		Tangent->add(DeltaT);
 		Binormal->add(DeltaB);
@@ -207,12 +232,17 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 	return true;
 }
 
+bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift) const
+{
+	return Evaluate<false>(Position, Shift, nullptr, nullptr);
+}
+
 bool BodyDentField::Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const
 {
 	Fvector Shift;
 	Fvector T = Tangent;
 	Fvector B = Binormal;
-	if (!Sample(Position, Shift, &T, &B))
+	if (!Evaluate<true>(Position, Shift, &T, &B))
 	{
 		return false;
 	}
@@ -541,6 +571,7 @@ void CKinematics::BodyDentState::PrepareDraw()
 		if (PoseChanged)
 		{
 			Current.Dents.swap(Posed);
+			++DrawRevision;
 			Current.Lights.swap(PosedLights);
 			Current.Hinges.swap(PosedHinges);
 			PoseChanged = false;

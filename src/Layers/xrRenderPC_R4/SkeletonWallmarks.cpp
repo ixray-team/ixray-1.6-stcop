@@ -173,7 +173,7 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 	if ((wm == nullptr) || (nullptr==bones) || (nullptr==bone_instances))	return;
 
 	CBoneInstance* Pose = bone_instances;
-	const BodyDentField* Dents = nullptr;
+	const Fvector* Dented = nullptr;
 	if (wm->BulletBone != BI_NONE)
 	{
 		Pose = SkinningBones();
@@ -183,7 +183,35 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 			Pose = BodyDamage->ApplyPivotOffsets(*this, Pose, *wm->XFORM());
 			if (!BodyDamage->Current.Dents.empty())
 			{
-				Dents = &BodyDamage->Current;
+				// Cache model-space vertices only. Skinning must still follow
+				// moving doors and wheels every frame.
+				const auto& Field = BodyDamage->Current;
+				auto& Points = wm->DentedVertices;
+				if (wm->DentRevision != BodyDamage->DrawRevision || Points.size() != wm->m_Faces.size() * 3)
+				{
+					Points.resize(wm->m_Faces.size() * 3);
+					size_t Index = 0;
+					for (const auto& Face : wm->m_Faces)
+					{
+						for (u32 K = 0; K < 3; ++K)
+						{
+							Fvector& Point = Points[Index++];
+							Point = Face.vert[K];
+							bool Rigid = false;
+							for (u16 Bone : Face.bone_id[K])
+							{
+								Rigid |= Bone != BI_NONE && Field.BoneModes[Bone] != BodyDentField::Deformable;
+							}
+							Fvector Shift;
+							if (!Rigid && Field.Sample(Point, Shift))
+							{
+								Point.add(Shift);
+							}
+						}
+					}
+					wm->DentRevision = BodyDamage->DrawRevision;
+				}
+				Dented = Points.data();
 			}
 		}
 	}
@@ -196,22 +224,9 @@ void CKinematics::RenderWallmark(intrusive_ptr<CSkeletonWallmark> wm, FVF::LIT* 
 		w = (RDEVICE.fTimeGlobal - wm->TimeStart()) / ps_r__WallmarkTTL;
 		for (u32 k=0; k<3; k++)
 		{
-			Fvector vert = F.vert[k];
+			Fvector vert = Dented ? *Dented++ : F.vert[k];
 			auto& bone_id = F.bone_id[k];
 			auto& weight = F.weight[k];
-			if (Dents)
-			{
-				bool Rigid = false;
-				for (u16 Bone : bone_id)
-				{
-					Rigid |= Bone != BI_NONE && Dents->BoneModes[Bone] != BodyDentField::Deformable;
-				}
-				Fvector Shift;
-				if (!Rigid && Dents->Sample(vert, Shift))
-				{
-					vert.add(Shift);
-				}
-			}
 			if(bone_id[3] != BI_NONE)
 			{
 				w0 = weight[0]; w1 = weight[1]; w2 = weight[2]; w3 = 1.0f - w0 - w1 - w2;

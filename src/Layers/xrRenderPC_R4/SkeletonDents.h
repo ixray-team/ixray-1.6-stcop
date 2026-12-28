@@ -64,7 +64,9 @@ struct BodyDentField
 		}
 	}
 
-	bool Sample(const Fvector& Position, Fvector& Shift, Fvector* Tangent = nullptr, Fvector* Binormal = nullptr) const;
+	template <bool Derivatives>
+	bool Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const;
+	bool Sample(const Fvector& Position, Fvector& Shift) const;
 	bool Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const;
 };
 
@@ -125,6 +127,7 @@ struct CKinematics::BodyDentState
 
 	u32 Frame = u32(-1);
 	BodyDentField Current;
+	u32 DrawRevision = 0;
 	xr_vector<u8> MaskedGlassChildren;
 	xr_vector<xr_unique_ptr<BodyDentSurface>> Surfaces;
 
