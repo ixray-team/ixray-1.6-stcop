@@ -31,6 +31,7 @@ public:
 	void				SetXFORM			(const Fmatrix& m);
 	IC	Fmatrix&		XFORM				() {return renderable.xform;}
 	void				UpdateParent		(const Fmatrix& m, const Fvector& vel);
+	void QueueVehicleParent(const Fmatrix& Transform, const Fvector& Velocity);
 	void SetScale(float Scale);
 	void SetOpacity(float Opacity);
 	void SetParentMotionOverride(float Value);
@@ -59,6 +60,16 @@ public:
 	const shared_str	Name				();
 
 	PAPI::ParticleAction* FindAction		(shared_str PEName, PAPI::PActionEnum type);
+private:
+	struct VehicleParent
+	{
+		xrCriticalSection Lock;
+		Fmatrix Transform;
+		Fvector Velocity;
+		bool Pending = false;
+	};
+	xr_unique_ptr<VehicleParent> Emitter;
+	void ApplyVehicleParent();
 };
 
 
