@@ -48,12 +48,8 @@ constexpr u32 ViewWidth = 192;
 constexpr u32 ViewHeight = 108;
 constexpr u32 CubeSize = 128;
 constexpr u32 CubeMips = 8;
-// The mean light of a day's sky: that of the stock clear weather at noon, whose sky the sun, the ambient light and the
-// exposure of the weathers were set by. Against a white wall in the sun a real sky is half as bright
-constexpr float DayLight = 0.27f;
-// The eye's own adaptation: a sky a hundred times darker is drawn six times darker. The sun goes by the same, so that the
-// one stays to the other as the air has them
-constexpr float Adaptation = 0.4f;
+// Preserve the reference daylight on an open white plane at 45 degrees. Exposure belongs to the camera.
+constexpr float DayDiffuse = 0.27f;
 // The sun's height, degrees, under which nothing is left of this sky, and from which it is all there is
 constexpr float NightHeight = -8.0f;
 constexpr float DuskHeight = -4.0f;
@@ -98,6 +94,7 @@ ProceduralSky::~ProceduralSky()
 void ProceduralSky::Destroy()
 {
 	CubeWrites.push_back(ViewWrite);
+	CubeWrites.push_back(DiffuseWrite);
 
 	for (nri::Descriptor* View : CubeWrites)
 	{
@@ -109,8 +106,10 @@ void ProceduralSky::Destroy()
 
 	CubeWrites.clear();
 	ViewWrite = nullptr;
+	DiffuseWrite = nullptr;
+	DiffusePass = nullptr;
 
-	for (ref_texture* Texture : { &Transmittance, &Multiple, &ViewTable, &Cube, &Weather[0], &Weather[1] })
+	for (ref_texture* Texture : { &Transmittance, &Multiple, &ViewTable, &Cube, &Diffuse, &Weather[0], &Weather[1] })
 	{
 		if (*Texture)
 		{
@@ -168,6 +167,13 @@ bool ProceduralSky::Make()
 	ViewTable->Make(Desc, nullptr);
 	ViewWrite = ViewTable->Resource().VolumeStorageView(0);
 
+	// Nine signed RGB coefficients and the horizontal sky response packed in alpha.
+	Desc.Width = 9;
+	Desc.Height = 1;
+	Diffuse.create("$user$sky_diffuse");
+	Diffuse->Make(Desc, nullptr);
+	DiffuseWrite = Diffuse->Resource().VolumeStorageView(0);
+
 	Desc.Width = CubeSize;
 	Desc.Height = CubeSize;
 	Desc.ArraySize = 6;
@@ -187,7 +193,8 @@ bool ProceduralSky::Make()
 	Weather[1].create("$user$sky_weather1");
 	ViewPass = DEV->_CreateCS("sky_view");
 	CubePass = DEV->_CreateCS("sky_cube");
-	return IsMade && ViewPass && CubePass && MakeTables();
+	DiffusePass = DEV->_CreateCS("sky_diffuse");
+	return IsMade && ViewPass && CubePass && DiffusePass && DiffuseWrite && Diffuse->BoundView() && MakeTables();
 }
 
 // The aerosol by steps of six percent: the tables are made anew for each, which a weather that comes in would else ask for
@@ -212,7 +219,9 @@ void ProceduralSky::BuildAir(float Haze)
 
 	constexpr float Halfway = 0.70711f;
 	Tables.Build(Haze);
-	Unit = 1.0f / std::max(Luminance(Tables.SkyMean(Halfway)), 1e-6f);
+	Fvector3 Reference;
+	Tables.SkyMean(Halfway, &Reference);
+	Unit = 1.0f / std::max(Luminance(Reference), 1e-6f);
 	SunUnit = std::max(Luminance(Tables.SunAtGround(Halfway)), 1e-6f);
 	MeanSunUp = 2.0f;
 	RimSunUp = 2.0f;
@@ -224,7 +233,8 @@ void ProceduralSky::TakeMean(float SunUp)
 	if (std::abs(MeanSunUp - SunUp) > 1e-5f)
 	{
 		MeanSunUp = SunUp;
-		Mean = Tables.SkyMean(SunUp).mul(Unit);
+		Mean = Tables.SkyMean(SunUp, &Horizontal).mul(Unit);
+		Horizontal.mul(Unit);
 	}
 }
 
@@ -241,7 +251,7 @@ Fvector3 ProceduralSky::SunThroughAt(float Over, float SunUp) const
 Fvector3 ProceduralSky::ClearSun(const Fvector3& Through) const
 {
 	Fvector3 Light;
-	Light.mul(Through, SunShare * SunAdapted / SunUnit);
+	Light.mul(Through, SunShare / SunUnit);
 	return Light;
 }
 
@@ -291,8 +301,6 @@ void ProceduralSky::LightWeather(CEnvDescriptorMixer& Env)
 	SunShare = Share;
 	// By the luma the weather says how bright the sun is, under the horizon too: the hue stays that of the horizon there
 	SunThrough = Tables.SunAtGround(g_SkySun == 2 ? std::max(SunUp, 0.0f) : SunUp);
-	TakeMean(SunUp);
-	SunAdapted = std::pow(std::max(Luminance(Mean), 1e-5f), Adaptation - 1.0f);
 	const Fvector3 Flash = { Env.sun_color.x - Env.SkySunColor.x, Env.sun_color.y - Env.SkySunColor.y, Env.sun_color.z - Env.SkySunColor.z };
 	Env.sun_color.add(SunColour(Env.SkySunColor), Flash);
 }
@@ -334,7 +342,7 @@ Fvector3 ProceduralSky::Tint(const Fvector3& Light, const Fvector3& Through) con
 		Tinted[Channel] = Through[Channel] * (1.0f + (Light[Channel] / Bright - 1.0f) * g_SkySunTint);
 	}
 
-	return Tinted.mul(Bright / (g_SkySun == 2 ? std::max(Luminance(Tinted), 1e-6f) : SunUnit / SunAdapted));
+	return Tinted.mul(Bright / (g_SkySun == 2 ? std::max(Luminance(Tinted), 1e-6f) : SunUnit));
 }
 
 void ProceduralSky::Prepare()
@@ -382,9 +390,8 @@ void ProceduralSky::Prepare()
 	IsAirNew = false;
 
 	TakeMean(SunUp);
-	const float Level = std::max(Luminance(Mean), 1e-5f);
 	Sun.set(Env.SkySun.x, Env.SkySun.y, Env.SkySun.z, Share);
-	Air.set(DayLight * g_SkyBrightness * std::pow(Level, Adaptation - 1.0f), Unit, Haze, Env.weight);
+	Air.set(DayDiffuse * g_SkyBrightness, Unit, Haze, Env.weight);
 	IsOn = true;
 }
 
@@ -411,7 +418,7 @@ void ProceduralSky::LightDisc(const CloudLayer& Clouds)
 	DiscLow.set(Lower.x, Lower.y, Lower.z, DiscGlow);
 }
 
-void ProceduralSky::MixLight(Fvector3& Light, const CloudLayer* Over, bool IsFlashed) const
+void ProceduralSky::MixLight(Fvector3& Light, const CloudLayer* Over, bool IsFlashed, bool IsHorizontal) const
 {
 	if (!IsOn)
 	{
@@ -419,7 +426,7 @@ void ProceduralSky::MixLight(Fvector3& Light, const CloudLayer* Over, bool IsFla
 	}
 
 	Fvector3 Own;
-	Own.mul(Mean, Air.x);
+	Own.mul(IsHorizontal ? Horizontal : Mean, Air.x);
 
 	// The weather's sky has its clouds painted in it, this one is clear
 	if (Over)
@@ -529,6 +536,14 @@ void ProceduralSky::Render(GfxCmdList& Cmd)
 				const u32 Groups = ((CubeSize >> Mip) + 7) / 8;
 				const NriBinding Write = { 0, nullptr, 0, CubeWrites[Mip], nullptr, false, Cube->Resource().Texture };
 				IsDrawn = Nri.Dispatch(Cmd, CubePass._get(), Reads, ReadCount, &Write, 1, Groups, Groups, 6);
+			}
+
+			if (IsDrawn)
+			{
+				GPU_EVENT(sky_diffuse);
+				const NriBinding Source = { 0, nullptr, 0, Cube->BoundView() };
+				const NriBinding Target = { 0, nullptr, 0, DiffuseWrite, nullptr, false, Diffuse->Resource().Texture };
+				IsDrawn = Nri.Dispatch(Cmd, DiffusePass._get(), &Source, 1, &Target, 1, 1, 1, 1);
 			}
 
 			CubeSun = Sun;

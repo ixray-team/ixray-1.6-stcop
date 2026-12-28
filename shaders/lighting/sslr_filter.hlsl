@@ -207,7 +207,7 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 		FinalWeight += SampleWeight;
 	}
 
-	FinalColor *= rcp(FinalWeight);
+	FinalColor *= rcp(max(FinalWeight, 1e-10f));
 
 	Moment1 *= rcp(max(tested, 1e-3f));
 	Moment2 *= rcp(max(tested, 1e-3f));
@@ -216,7 +216,7 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 	float3 BoxMin = Moment1 - Sigma;
 	float3 BoxMax = Moment1 + Sigma;
 
-	float4 Current = float4(saturate(FinalColor.xyz), O.ViewDist);
+	float4 Current = float4(clamp(FinalColor.xyz, 0.0f, 65504.0f), O.ViewDist);
 
 	// Reflected point along the view ray at the mean hit distance, for the reprojection of mirror-like reflections
 	ReflectPoint = View * (FinalColor.w + O.ViewDist);

@@ -98,7 +98,7 @@ float3 SimpleTranslucency(float3 Radiance, float3 Light, float3 Normal)
 	float Factor = 1.0f - saturate(abs(Scale) * 13.0f - 1.0f);
 
 	float SSS = lerp(saturate(NdotL), Attention, Factor * Factor);
-	return GammaToLinear(Radiance.xyz * saturate(1.5f * SSS));
+	return GammaToLinear(Radiance.xyz) * saturate(1.5f * SSS);
 }
 
 // Thick translucent surfaces (skin): view-dependent transmission and soft terminator, tinted towards red
@@ -204,10 +204,10 @@ float3 SunLight(IXRayGbuffer O, float3 Direct, float4 Radiance, float3 Direction
 
 	if (Shadow > 0.0f)
 	{
-		Light *= GammaToLinear(min(1.0f, Contact / Shadow));
+		Light *= min(1.0f, Contact / Shadow);
 	}
 
-	return Light * GammaToLinear(Shadow);
+	return Light * Shadow;
 }
 
 #endif

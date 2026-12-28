@@ -29,9 +29,9 @@ struct debris_vertex
 {
     float4 hpos : SV_POSITION;
     float2 at : TEXCOORD0; // -1..1 across the quad
-    nointerpolation float4 colour : TEXCOORD1; // rgb the light on it and its fog's share folded in, in gamma; a: the piece's opacity
+    nointerpolation float4 colour : TEXCOORD1; // rgb the light on it and its fog's share folded in; a: the piece's opacity
     nointerpolation float4 frame : TEXCOORD2; // xy: its frame's corner in the sheet, zw: a frame's size, both in uv
-    nointerpolation float3 fog : TEXCOORD3; // the fog's colour times its share, in gamma
+    nointerpolation float3 fog : TEXCOORD3; // the fog's colour times its share
     nointerpolation float sheet : TEXCOORD4; // 0 the puffs, 1 the green leaves, 2 the brown
 };
 
@@ -83,7 +83,7 @@ debris_vertex vs_main(PULL_INPUT, uint instance : SV_InstanceID)
         normal = dot(normal, eye_position - piece.position) < 0.0f ? -normal : normal;
         float facing = dot(normal, to_sun);
         // A thin leaf lets the sun through: lit from behind it keeps 60 % of its front's light
-        float3 light = L_sun_color.rgb * (saturate((abs(facing) + 0.4f) / 1.4f) * (facing > 0.0f ? 1.0f : 0.6f)) + L_hemi_color.rgb * (0.5f + 0.5f * normal.y) + L_ambient.rgb;
+        float3 light = SceneFromGamma(L_sun_color.rgb) * (saturate((abs(facing) + 0.4f) / 1.4f) * (facing > 0.0f ? 1.0f : 0.6f)) + SceneFromGamma(L_hemi_color.rgb) * (0.5f + 0.5f * normal.y) + SceneFromGamma(L_ambient.rgb);
         colour = light * lerp(1.05f, 1.45f, debris_hash(piece.seed ^ 0x3C6EF372u));
         alpha = fade;
         // Curled along its length, by a share of its own and a flex that follows its tumble and grows with the wind;
@@ -96,7 +96,7 @@ debris_vertex vs_main(PULL_INPUT, uint instance : SV_InstanceID)
         float3 from_eye = piece.position - eye_position;
         float dist = length(from_eye);
         float glow = saturate(dot(from_eye, to_sun) / max(dist, 1e-3f));
-        float3 light = L_sun_color.rgb * (0.45f + 0.55f * glow * glow) + L_hemi_color.rgb * 0.75f + L_ambient.rgb;
+        float3 light = SceneFromGamma(L_sun_color.rgb) * (0.45f + 0.55f * glow * glow) + SceneFromGamma(L_hemi_color.rgb) * 0.75f + SceneFromGamma(L_ambient.rgb);
         // The sheet's puffs are grey, 0.73 at their middle: the dust's tan over that
         colour = float3(0.62f, 0.55f, 0.43f) * (1.0f / 0.73f) * light;
         // The corner's colour is half the level's dust opacity (GpuSceneDebris.cpp)
@@ -129,7 +129,7 @@ debris_vertex vs_main(PULL_INPUT, uint instance : SV_InstanceID)
     // A sheet's leaf lies along v: the strip's length is its v
     output.at = is_leaf ? corner.P.yx : corner.P.xy;
     output.colour = float4(colour * (1.0f - fogged), alpha);
-    output.fog = fog_color.rgb * fogged;
+    output.fog = SceneFromGamma(fog_color.rgb) * fogged;
     return output;
 }
 
@@ -149,5 +149,5 @@ float4 ps_main(debris_vertex input) : SV_Target0
         texel = s_leaves_brown.SampleGrad(smp_linear, uv, across, down);
     }
 
-    return float4(SceneFromGamma(texel.rgb * input.colour.rgb + input.fog), texel.a * input.colour.a);
+    return float4(SceneFromGamma(texel.rgb) * input.colour.rgb + input.fog, texel.a * input.colour.a);
 }

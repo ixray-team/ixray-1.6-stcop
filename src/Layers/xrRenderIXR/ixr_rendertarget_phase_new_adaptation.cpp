@@ -51,6 +51,7 @@ RHIViewport VP_NL = {
 // stored exposure, which means something else now, starts over
 void CRenderTarget::ResetExposure(GfxCmdList& Cmd)
 {
+	CameraPost.Reset();
 	CreateEffectSQ<CBlender_new_adaptation>(s_lum_copy);
 	CreateEffectSQ<CBlender_bloom_downsample>(s_bloom_downsample);
 	Cmd.ClearTarget(rt_LUM_D->pRT, ERTColor::Gray);

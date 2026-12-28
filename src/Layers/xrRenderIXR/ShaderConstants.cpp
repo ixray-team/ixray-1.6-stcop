@@ -93,6 +93,8 @@ void CShaderConstants::UpdateFrame()
 {
 	CBFrame& Frame = Write<CBFrame>();
 	const float Time = RFrame.fTimeGlobal;
+	Frame.sky_diffuse_params.set(0.0f, 0.0f, 0.0f, 0.0f);
+	Frame.sky_ground_sun.set(0.0f, 0.0f, 0.0f, 0.0f);
 	Frame.timers.set(Time, Time - RFrame.fTimeDelta, Time * 0.1f, std::sin(Time));
 	if (RFrame.HasEnv())
 	{
@@ -162,6 +164,13 @@ void CShaderConstants::UpdateFrame()
 		// The procedural sky's cube, which stands for the weather's two, has its colour and its turn in it
 		Frame.sky_sun = Sky.Sun;
 		Frame.sky_air = Sky.Air;
+		if (Sky.IsActive())
+		{
+			Frame.sky_diffuse_params.set(Sky.Sun.w, Units.DiffuseScale, g_SkyGroundAlbedo, g_SkyBrightness);
+			Fvector3 Ground = Units.GroundSun();
+			Ground.mul(std::max(Sky.Sun.y, 0.0f) * Clouds.SunThrough());
+			Frame.sky_ground_sun.set(Ground.x, Ground.y, Ground.z, 0.0f);
+		}
 		Frame.sky_weather = Frame.L_sky_color;
 		Sky.LightDisc(Clouds);
 		Frame.sky_disc_high = Sky.DiscHigh;

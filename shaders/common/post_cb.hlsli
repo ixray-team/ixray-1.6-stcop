@@ -12,7 +12,7 @@ CBUFFER(CBPost, 7)
 	float4 bloom_params; // x - bloom amount (0 - no bloom), w - exposure grade (stops)
 	float4 scatter_params; // x - how much of what the froxel fog hides of a pixel is replaced by the scene blurred around it (r_vfog_scatter, 0 - not drawn), y - the share of that for the sky
 	float4 tonemap_params; // x - compression, y - desaturation, z - white, w - exposure bias (stops)
-	float4 spp_params; // x - saturation, y - vignette
+	float4 spp_params; // x - saturation, y - vignette, z - grey material for lighting views
 	float4 dof_params; // x - focal length (mm), y - f-number, z - sensor height (m), w - output height
 	float4 dof_combine_params; // xy - output size, z - output pixels per blur pixel, w - maximum radius
 	float4 dof_focus_params; // x - frame blend, y - manual mode, z - manual/fallback distance (m), w - minimum focus (m)

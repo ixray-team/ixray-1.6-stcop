@@ -5,6 +5,7 @@
 			<texture name="s_base1" src="@base"/>
 			<texture name="s_hemi0" src="@base_nm"/>
 			<texture name="s_hemi1" src="@base_nm"/>
+			<texture name="s_sky_diffuse" src="$user$sky_diffuse"/>
 		</pass>
 	</normal>
 	<l_special>
@@ -13,6 +14,7 @@
 			<texture name="s_base1" src="@base"/>
 			<texture name="s_hemi0" src="@base_nm"/>
 			<texture name="s_hemi1" src="@base_nm"/>
+			<texture name="s_sky_diffuse" src="$user$sky_diffuse"/>
 		</pass>
 	</l_special>
 </shader>

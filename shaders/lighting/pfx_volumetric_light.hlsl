@@ -65,5 +65,5 @@ float4 ps_main(PSInput s) : SV_Target
 
 	P *= length(z); P = 1. - exp(-P / 8);
 
-	return float4(SceneFromGamma(P) * Ldynamic_color.xyz,0.);
+	return float4(P * Ldynamic_color.xyz,0.);
 }

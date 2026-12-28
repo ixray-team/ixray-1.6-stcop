@@ -47,9 +47,9 @@ surface_data fetch_entry(surface_vertex input)
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Environment
     // A card with no side of its own: the sky all around it, the sun as a card turned at random takes it. The frame
     // that shades a pixel once draws a particle in its own colour, which leaves smoke glowing grey at night
-    surface.light = L_ambient.xyz + L_hemi_color.xyz + 0.5f * L_sun_color.xyz;
+    surface.light = SurfaceRadiance(L_ambient.xyz + L_hemi_color.xyz) + 0.5f * SurfaceRadiance(L_sun_color.xyz);
 #else
-    surface.light = 0.5f;
+    surface.light = SurfaceRadiance(0.5f);
 #endif
     return surface;
 }
@@ -74,7 +74,7 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     // Behind the froxel fog as anything that blends: one that covers takes the air's light in front of it, one that is
     // added keeps what the air leaves of it. By the weather's own fog colour far smoke stood out of the air
     [branch] if (VFOG_DRAWN) {
-        float4 seen = float4(surface_plain(surface.base.rgb, surface), pow(max(surface.base.a, 0.0f), 2.2f));
+        float4 seen = float4(surface_plain(surface.base.rgb, surface), surface.base.a);
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Environment
         seen.rgb = vfog_shade(seen.rgb, input);
 #else
@@ -90,18 +90,16 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     float clear = 1.0f - saturate(length(input.position_world - eye_position) * fog_params.w + fog_params.x);
     // What is behind a far particle has gone into the sky by the fog squared (default_shade): the particle leaves
     // the picture by as much, one that covers in its share, one that is added in its colour
-    float far = pow(1.0f - clear, 2.2f);
-    float shown = 1.0f - far * far;
+    float fog = 1.0f - clear;
+    float shown = 1.0f - fog * fog;
+    float4 color = float4(surface_plain(surface.base.rgb, surface), surface.base.a);
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Environment
-    float4 fogged = lerp(fog_color, surface.base, clear);
-    fogged.a *= pow(shown, 1.0f / 2.2f);
+    color.rgb = lerp(color.rgb, SurfaceDecode(fog_color.rgb), fog);
+    color.a *= shown;
 #else
-    float4 fogged = surface.base * clear;
-    fogged.rgb *= pow(shown, 1.0f / 2.2f);
+    color *= clear;
+    color.rgb *= shown;
 #endif
-    // That frame decodes a particle's share with its colour, which thins a faint card many times over: measured in
-    // a capture, a gas card's share was 0.01 there against 0.04-0.1 here
-    float4 color = float4(surface_plain(fogged.rgb, surface), pow(max(fogged.a, 0.0f), 2.2f));
 #endif
     clip(color.a - 0.01f / 255.0f);
     return color;

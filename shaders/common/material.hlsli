@@ -147,7 +147,7 @@ inline IXRayGbuffer LitSurface(IXRayMaterial M, float3 Point)
 	O.Color = Albedo * (1.0f - M.Metalness);
 	O.Specular = lerp(F0, Albedo, M.Metalness);
 	O.Roughness = M.Roughness;
-	O.AO = GammaToLinear(M.AO);
+	O.AO = M.AO;
 	O.SSS = M.SSS;
 	O.TerrainHeight = M.TerrainHeight;
 	O.HasTerrainHeight = M.HasTerrainHeight;

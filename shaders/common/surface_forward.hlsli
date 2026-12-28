@@ -137,7 +137,7 @@ float3x3 detail_turn(float4 q)
 struct surface_data {
     float4 base;                            // .a - alpha
     float3 detail;                          // multiplies the base, 0.5 leaves it as it is
-    float3 light;                           // baked light on the surface, the sun and the sky on it
+    float3 light;                           // linear indirect and baked light above classic shading quality
     float3 local;                           // what the local lights add, in linear light
     float3 sun;                             // the sun that reaches the surface, in linear light, where light is summed so
     float3 normal;                          // in the world, zero for what has no side
@@ -169,6 +169,42 @@ SamplerComparisonState smp_smap : register(s5);
 
 #include "common\surface_light.hlsli"
 #include "common\sky_cube_way.hlsli"
+#include "common\sky_diffuse.hlsli"
+
+// Separate the sky at the point where the baked and ambient terms are still known.
+// A depth prepass also carries lighting data for the visibility path and must stay intact.
+#if defined(USE_DEPTH_PREPASS) || defined(SURFACE_NO_DEBUG_VIEW)
+#define FORWARD_LIGHT_VIEW DebugView_None
+#else
+#define FORWARD_LIGHT_VIEW DEBUG_VIEW
+#endif
+
+float3 ForwardHemi(float3 Base, float3 Sky, float Share)
+{
+    float3 Light = HemiLight(Base, Sky, Share);
+    return FORWARD_LIGHT_VIEW == DebugView_Skylight ? Light - SurfaceRadiance(Base) : Light;
+}
+
+// Replace only the linear sky endpoint. Ambient, baked lamps and card sunlight stay separate.
+float3 ForwardDiffuse(float3 light, float3 normal, float share)
+{
+#if !defined(USE_SURFACE_CLASSIC) && !defined(USE_DEPTH_PREPASS)
+    [branch] if (sky_diffuse_params.x > 0.0f && share >= 0.0f) {
+        float3 old_sky = SurfaceRadiance(L_ambient.xyz + L_hemi_color.xyz) - SurfaceRadiance(L_ambient.xyz);
+        float3 sky = sky_diffuse_light(normal, FORWARD_LIGHT_VIEW == DebugView_Skylight);
+        light += (sky - old_sky) * (share * sky_diffuse_params.x);
+    }
+#endif
+    return light;
+}
+
+float3 ForwardBaked(float3 Baked, float3 Sky, float Share)
+{
+    if (FORWARD_LIGHT_VIEW == DebugView_Skylight) {
+        return ForwardHemi(L_ambient.xyz, Sky, Share);
+    }
+    return BakedLight(Baked, Sky, Share);
+}
 
 #ifdef SURFACE_MIRRORS_CUBE
 #include "common\mirror_cube.hlsli"
@@ -697,7 +733,7 @@ surface_matter default_matter(inout surface_vertex input)
     // The rain wets the grass with the ground it stands on, as it wets an old map, by how much of the sky the blade
     // has: the rain's map is not asked, a pixel of grass is written too many times over for its taps
     [branch] if (rain_setup.w > 0.0f) {
-        float grass_open = smoothstep(0.1f, 0.6f, saturate(dot(input.light.rgb, 1.0f / 3.0f) / max(dot(L_hemi_color.rgb + L_ambient.rgb, 1.0f / 3.0f), 1e-3f)));
+        float grass_open = smoothstep(0.1f, 0.6f, saturate(dot(input.light.rgb, 1.0f / 3.0f) / max(dot(HemiLight(L_ambient.rgb, L_hemi_color.rgb, 1.0f), 1.0f / 3.0f), 1e-3f)));
         float grass_far = 1.0f - smoothstep(min(rain_setup.y - 15.0f, rain_setup.x), rain_setup.y, input.position_proj.w);
         float grass_soak = grass_open * grass_far * grass_far * saturate(rain_params.x) * dot(matter.base.rgb, 0.33f);
         matter.base.rgb *= max(1.0f - sqrt(grass_soak), 0.5f);
@@ -752,7 +788,7 @@ surface_matter default_matter(inout surface_vertex input)
         } else {
             // How much of the sky's light the point has: where nothing tells it, the share of the sky's light in the
             // light of its vertex
-            float sky_reach = matter.sky_known >= 0.0f ? saturate(matter.sky_known) : saturate(dot(input.light.rgb, 1.0f / 3.0f) / max(dot(L_hemi_color.rgb + L_ambient.rgb, 1.0f / 3.0f), 1e-3f));
+            float sky_reach = matter.sky_known >= 0.0f ? saturate(matter.sky_known) : saturate(dot(input.light.rgb, 1.0f / 3.0f) / max(dot(HemiLight(L_ambient.rgb, L_hemi_color.rgb, 1.0f), 1.0f / 3.0f), 1e-3f));
             float3 wet_at = surface_world(input.position_world);
             float rain_reached;
             wet = rain_exposure(wet_at, normalize(input.normal), sky_reach, input.position_proj.w, input.position_proj.xy, rain_reached);
@@ -827,8 +863,6 @@ surface_matter default_matter(inout surface_vertex input)
 surface_data default_lit(surface_vertex input, surface_matter matter)
 {
 #if defined(USE_SURFACE_SUN_SHADOWS) && !defined(SURFACE_NO_SUN_SHADOWS) && !defined(USE_SURFACE_CLASSIC) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
-    // The clouds' shadow dims the sun, an encoded share, decoded with the light it scales. Without the old clouds' mask
-    // the sun stood three times stronger against the sky's light, and what the sun does not reach looked black
     input.sun *= surface_cloud_share(surface_world(input.position_world));
 #endif
     surface_data surface;
@@ -876,13 +910,11 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 #endif
 #else
 #if SURFACE_VERTEX(FEATURE_SET) == SurfaceVertex_Detail && !defined(USE_SURFACE_CLASSIC)
-    // A blade lets the sun through on the side turned from it: SimpleTranslucency of common\lighting.hlsli. The
-    // cosine is encoded with the light: the sun is decoded after it is doubled
+    // Only moving grass transmits the light behind it.
     float blade_facing = dot(normalize(input.normal), -L_sun_dir_w.xyz);
     // Only what sways lets the sun through, as in the other frame: a bush or a fir that stands still is not a blade
     // The share is what the linear sum takes: without it every blade had all of the sun, whichever way it faced
-    float3 sun_share = saturate(blade_facing) + pow(surface_through(-blade_facing), 2.2f) * input.detail.w;
-    float3 sun = input.sun * pow(sun_share, 1.0f / 2.2f);
+    float3 sun_share = saturate(blade_facing) + surface_through(-blade_facing) * input.detail.w;
 #else
     float3 sun = input.sun;
     float3 sun_share = 1.0f;
@@ -915,7 +947,7 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     // High lighting quality takes nothing a lightmap holds: no baked lamp, and the sun wherever no cascade hides it
     baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
     float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
-    float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
+    float3 around = ForwardBaked(baked.rgb, input.light.rgb, matter.hemi.x);
     surface.specular = highlight * sun_reach;
 // What is unlit stays unlit when its draw reads its material from the record
 #elif defined(SURFACE_FOLDED) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
@@ -924,14 +956,14 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 
     [branch] if (surface_material.flags & (SCENE_MATERIAL_VERTEX_LIT | SCENE_MATERIAL_PLACED)) {
         // What the vertex was baked to get of the sun gives way to the cascade inside it, as a lightmap's alpha does
-        sun_reach = surface_option(SURFACE_OPTION_DYNAMIC) ? min(lerp(1.0f, cascade.x, cascade.y), surface_cascade_cap(input.tint.r, sky_known)) : lerp(input.tint.r, cascade.x, cascade.y);
+        sun_reach = surface_option(SURFACE_OPTION_DYNAMIC) ? min(lerp(1.0f, cascade.x, cascade.y), surface_cascade_cap(input.tint.r, (surface_material.flags & SCENE_MATERIAL_PLACED) ? -1.0f : sky_known)) : lerp(input.tint.r, cascade.x, cascade.y);
         around = input.light.rgb;
     } else {
         float4 baked = SURFACE_MAP_AT(s_lmap, smp_rtlinear, input.uv.zw, ddx(input.uv.zw), ddy(input.uv.zw));
         float sun_cap = surface_cascade_cap(baked.a, sky_known);
         baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
         sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
-        around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
+        around = ForwardBaked(baked.rgb, input.light.rgb, matter.hemi.x);
     }
 
     surface.specular = highlight * sun_reach;
@@ -940,14 +972,14 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     float sun_cap = surface_cascade_cap(baked.a, sky_known);
     baked = surface_option(SURFACE_OPTION_DYNAMIC) ? float4(0.0f, 0.0f, 0.0f, 1.0f) : baked;
     float sun_reach = min(lerp(baked.a, cascade.x, cascade.y), sun_cap);
-    float3 around = L_ambient.xyz + baked.rgb + input.light.rgb * matter.hemi;
+    float3 around = ForwardBaked(baked.rgb, input.light.rgb, matter.hemi.x);
     surface.specular = highlight * sun_reach;
 #elif SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_None
 #if defined(SURFACE_SELFLIGHT) && (defined(USE_LEGACY_LIGHT) || !defined(USE_SURFACE_CLASSIC))
     // What gives off light gives off four times its texture, as the frame that shades a pixel once added it
-    float3 around = 2.0f;
+    float3 around = SurfaceRadiance(2.0f);
 #else
-    float3 around = 0.5f;
+    float3 around = SurfaceRadiance(0.5f);
 #endif
 #else
     // What the vertex was baked to get of the sun gives way to the cascade inside it, as a lightmap's alpha does
@@ -973,17 +1005,16 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     // The sun's highlight was the ground's: snow scatters, it does not shine
     surface.specular *= 1.0f - matter.snow;
 #endif
+#if SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None && SURFACE_VERTEX(FEATURE_SET) != SurfaceVertex_Particle
+    around = ForwardDiffuse(around, surface.normal, sky_known);
+#endif
 #if !defined(USE_SURFACE_CLASSIC) && defined(USE_DEPTH_PREPASSED) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
     // What reaches the pixel from all around is dimmed by its occlusion, computed from the depth pass; the sun and
     // the local lights are not
-    // The occlusion is a share of linear light and this light is decoded in the end: its gamma encoding is taken,
-    // or half an occlusion would leave a fifth of the light
     float dimmed = surface_option(SURFACE_OPTION_OCCLUSION) ? s_occ.Load(int3(input.position_proj.xy, 0)).x : 1.0f;
-#ifdef USE_LEGACY_LIGHT
-    around *= dimmed;
-#else
-    around *= pow(dimmed, 1.0f / 2.2f);
-#endif
+    if (!DEBUG_BEFORE_AO(FORWARD_LIGHT_VIEW)) {
+        around *= dimmed;
+    }
 #endif
 #if (FEATURE_SET) & SurfaceMask_Bump
     // The sky lights what looks up more than what looks down. The vertex weighed it by its own normal: the mapped
@@ -991,27 +1022,26 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     float3 flat = input.normal * rsqrt(max(dot(input.normal, input.normal), 1e-8f));
     float relief = (0.5f + 0.5f * surface.normal.y) / max(0.5f + 0.5f * flat.y, 0.25f);
     // A third of it: the ambient cube of the dynamic renderer changes by a tenth with the direction, not by half
-    relief = lerp(1.0f, relief, 0.3f);
+    relief = lerp(1.0f, relief, 0.3f * (1.0f - sky_diffuse_params.x));
     if (is_pbr) {
         // What the surroundings reflect is taken as the light that falls on the point, the local lights included: a
         // metal has nothing else to show
         surface.reflect = surface.f0 * 2.0f;
-        surface.base.rgb *= 1.0f - metalness;
+
         // The occlusion map darkens what comes from all around, not what a light sends straight at the point
         relief *= occlusion;
     }
     // How much of the sky's light the point has: its baked hemi, or what its tracker measured for an object.
     // Where neither is known, the share of the sky's light in the light on it, before the mapped normal's tilt
-    float sky_reach = saturate(dot(around, 1.0f / 3.0f) / max(dot(L_hemi_color.rgb + L_ambient.rgb, 1.0f / 3.0f), 1e-3f));
+    float sky_reach = saturate(dot(around, 1.0f / 3.0f) / max(dot(HemiLight(L_ambient.rgb, L_hemi_color.rgb, 1.0f), 1.0f / 3.0f), 1e-3f));
     sky_reach = sky_known >= 0.0f ? saturate(sky_known) : sky_reach;
     around *= relief;
 #ifdef USE_SURFACE_IBL
-    // The sky's light has the colour of the sky the surface looks at, as the ambient cube of the dynamic renderer
-    // gives it: the coarsest level of the sky cube that way, its brightness left out. Half of its colour: the sky
-    // itself is more saturated than the cube that holds its light
-    float3 sky_tint = lerp(sky_s0.SampleLevel(smp_rtlinear, surface.normal, 16.0f).rgb, sky_s1.SampleLevel(smp_rtlinear, surface.normal, 16.0f).rgb, L_hemi_color.w);
-    sky_tint = lerp(1.0f, sky_tint / max(dot(sky_tint, 1.0f / 3.0f), 1e-3f), 0.5f);
-    around *= sky_tint;
+    // Textured weather uses the old half tint. The SH already includes colour and brightness.
+    [branch] if (sky_diffuse_params.x < 1.0f) {
+        float3 sky_tint = lerp(SkyCubeLight(sky_s0.SampleLevel(smp_rtlinear, surface.normal, 16.0f)), SkyCubeLight(sky_s1.SampleLevel(smp_rtlinear, surface.normal, 16.0f)), L_hemi_color.w);
+        around *= lerp(1.0f, sky_tint / max(dot(sky_tint, 1.0f / 3.0f), 1e-3f), 0.5f * (1.0f - sky_diffuse_params.x));
+    }
 #endif
     // What mirrors, and what the local lights fall on, has the rain's rings and the water that stands on it
     surface.normal = matter.wet_normal;
@@ -1052,7 +1082,7 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     float3 mirrored = reflect(-to_eye, surface.normal);
     float sky_lod = (sky_levels - 1.0f) * mirror_roughness * (1.7f - 0.7f * mirror_roughness);
     float3 sky_way = sky_cube_way(mirrored, exp2(sky_lod) / sky_width);
-    float3 sky = lerp(sky_s0.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, sky_s1.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
+    float3 sky = lerp(SkyCubeLight(sky_s0.SampleLevel(smp_rtlinear, sky_way, sky_lod)), SkyCubeLight(sky_s1.SampleLevel(smp_rtlinear, sky_way, sky_lod)), L_hemi_color.w) * SurfaceDecode(L_sky_color.rgb);
 #if defined(SURFACE_MIRRORS_CUBE) && defined(USE_SURFACE_REFLECTIONS)
     // Glass out of the depth, or any surface where the frame traces no reflections: the reflection passes never trace it.
     // The HUD, in its own range of depth, stands at the eye: its clusters keep the world's eye_position, and marched from
@@ -1092,7 +1122,6 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
     // what lies behind it
     mirror_f0 = 0.04f;
 #endif
-    // The frame is lit in gamma space, and a share of light is a share of linear light
     surface.mirrored = saturate(mirror_f0 * response.x + response.y);
 #if defined(USE_LEGACY_LIGHT) && !defined(SURFACE_GLASS)
     // A surface with the old gloss map mirrors as the old light model's ambient highlight did: by its gloss, most of
@@ -1103,34 +1132,33 @@ surface_data default_lit(surface_vertex input, surface_matter matter)
 #endif
     // What the cube shows is light the scene already has: the sky's reach dims the sky alone
     // The sky a ray was seen to escape to is dimmed as the cube's light is, by the screen's occlusion alone
-    surface.mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), pow(max(around_eye.rgb, 0.0f), 1.0f / 2.2f) * around_eye_reach, around_eye.a) * pow(surface.mirrored, 1.0f / 2.2f);
+    surface.mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), around_eye.rgb * around_eye_reach, around_eye.a) * surface.mirrored;
     surface.reflect *= 1.0f - surface.sky_reach;
 #endif
 #endif
     // The sun stays out of what comes from all around: only low shading quality sums the two, and a pass that asks
     // for neither drops the sun's shadow with it
     surface.light = around;
+#if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_None
+    if (DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+        surface.light = 0.0f;
+    }
+#endif
 #if defined(USE_SURFACE_CLASSIC) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
-    surface.light += sun * sun_reach;
+    if (DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+        surface.sun = sun * sun_reach;
+    } else {
+        surface.light += sun * sun_reach;
+    }
 #endif
 #ifdef USE_R1_EMISSION
-    surface.light += SURFACE_MAP(s_emission, smp_base, input.uv.xy).rgb;
+    if (!DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+        surface.light += SurfaceRadiance(SURFACE_MAP(s_emission, smp_base, input.uv.xy).rgb);
+    }
 #endif
 #if !defined(USE_SURFACE_CLASSIC) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
-    // From medium shading quality up the light is summed in linear, as the dynamic renderer sums it. The sun leaves
-    // the gamma sum, which keeps what comes from all around, and is handed over as linear light, its highlight
-    // with it. A light of one half is the unit of the gamma sum: its values are doubled before they are decoded
-    float3 radiance = pow(max(input.sun * 2.0f, 0.0f), 2.2f);
-    // The cascade's answer is decoded like any other light of the gamma sum, as SunLight of common\lighting.hlsli
-    // decodes its shadow: half a shadow leaves a fifth of the sun, and a penumbra is darker for it
-    float sun_through = pow(sun_reach, 2.2f);
-#ifdef USE_LEGACY_LIGHT
-    // The old light model sums the sun with the rest as a gamma value: surface_lit decodes the sum
-    surface.sun = input.sun * 2.0f * sun_share * sun_reach;
-#else
-    surface.sun = radiance * sun_share * sun_through;
-#endif
-    surface.specular = radiance * (surface.specular / max(input.sun * max(sun_reach, 1e-6f), 1e-6f)) * sun_through * SURFACE_HIGHLIGHT_LINEAR;
+    surface.sun = input.sun * sun_share * sun_reach;
+    surface.specular *= SURFACE_HIGHLIGHT_LINEAR;
 #endif
     return surface;
 }
@@ -1157,22 +1185,13 @@ float3 default_light(surface_vertex input, surface_data surface, light_shading_d
 // gamma, five thin layers of a glowing gas came out eight times as bright
 float3 surface_scene(float3 color)
 {
-#ifdef USE_SURFACE_CLASSIC
-    return color;
-#else
-    return pow(max(color, 0.0f), 2.2f);
-#endif
+    return SurfaceDecode(color);
 }
 
-// returns the light on a surface, linear. The old light model (USE_LEGACY_LIGHT) sums the sky, the sun and the
-// local lights as gamma values, as its own frame did, and decodes the sum once; sun and local are gamma values then
+// All three contributions carry linear radiance above classic shading quality.
 float3 surface_lit(surface_data surface)
 {
-#ifdef USE_LEGACY_LIGHT
-    return pow(max(surface.light * 2.0f + surface.sun + surface.local, 0.0f), 2.2f);
-#else
-    return pow(max(surface.light * 2.0f, 0.0f), 2.2f) + surface.sun + surface.local;
-#endif
+    return surface.light + surface.sun + surface.local;
 }
 
 // returns the colour of a plain surface of this base colour under the light on it, as the scene takes it. Low
@@ -1183,7 +1202,7 @@ float3 surface_plain(float3 base, surface_data surface)
 #ifdef USE_SURFACE_CLASSIC
     return surface.light * base * 2.0f;
 #else
-    return pow(max(base, 0.0f), 2.2f) * surface_lit(surface);
+    return SurfaceDecode(base) * surface_lit(surface);
 #endif
 }
 
@@ -1227,15 +1246,15 @@ float4 default_shade(surface_vertex input, surface_data surface)
 #else
     // The surface's colour under a light of one half is its albedo; what it mirrors of the light on it and of its
     // surroundings is added as light, and the share it mirrors is taken from what it scatters
-    float3 albedo = pow(max(surface.base.rgb * surface.detail * 2.0f, 0.0f), 2.2f);
+    float3 albedo = SurfaceRadiance(surface.base.rgb * surface.detail) * (1.0f - saturate(surface.metalness));
     float3 lit = surface_lit(surface);
     float3 color = albedo * lit + surface.specular;
 #ifdef USE_SURFACE_IBL
-    color = color * (1.0f - surface.mirrored) + pow(max(surface.mirror, 0.0f), 2.2f);
+    color = color * (1.0f - surface.mirrored) + surface.mirror;
 #ifdef SURFACE_GLASS
     // Glass blends by its alpha: what it mirrors lies over what shows through it whole, and only the rest by the alpha.
     // Blended as one, a lens's mirror came out at a tenth or less of itself
-    float3 mirror_light = pow(max(surface.mirror, 0.0f), 2.2f);
+    float3 mirror_light = surface.mirror;
     float cover = 1.0f - (1.0f - surface.base.a) * (1.0f - dot(surface.mirrored, 1.0f / 3.0f));
     color = ((color - mirror_light) * surface.base.a + mirror_light) / max(cover, 1e-3f);
     surface.base.a = cover;
@@ -1244,8 +1263,7 @@ float4 default_shade(surface_vertex input, surface_data surface)
     // With nothing mirrored, a metal shows the light on it instead
     color += surface.reflect * 0.5f * lit;
 #endif
-    // The fog as the frame that shades a pixel once lays it: over linear colour, its amount and its colour decoded.
-    // Laid over the encoded colour it lifted a dark scene several times over
+    // Fog blends linear radiance by the distance fraction.
     // The froxel fog where the frame drew it (docs/engine/volumetric-fog.md): laid by vfog_apply on what is opaque, here
     // on what blends; a reflection face and a frame without it keep the distance fog
 #if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
@@ -1256,8 +1274,8 @@ float4 default_shade(surface_vertex input, surface_data surface)
     {
         // By how far the pixel is from the eye, as ApplyFog of common\ambient.hlsli: a plane's distance set at the
         // vertices fogs the sides of the view less and a large triangle wrongly
-        float fog = pow(saturate(length(eye_position - input.position_world) * fog_params.w + fog_params.x), 2.2f);
-        color = lerp(color, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
+        float fog = saturate(length(eye_position - input.position_world) * fog_params.w + fog_params.x);
+        color = lerp(color, SurfaceDecode(fog_color.xyz), fog);
         // What is far goes into the sky behind it by the fog squared, as ApplyFog hands it to that frame's blend over
         // the sky: fogged to one colour alone, a far hill stood as a flat shape against the clouds
 #ifndef SURFACE_REFLECTION_FACE

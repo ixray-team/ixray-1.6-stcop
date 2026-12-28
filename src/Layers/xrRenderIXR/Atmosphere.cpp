@@ -275,11 +275,12 @@ Fvector3 Atmosphere::SkyLight(float Up, float SunUp, float TurnCosine) const
 	return Integrate(EyeHeight, Up, SunUp, Along, Steps, Phases).Light;
 }
 
-Fvector3 Atmosphere::SkyMean(float SunUp) const
+Fvector3 Atmosphere::SkyMean(float SunUp, Fvector3* Diffuse) const
 {
 	constexpr u32 Turns = 8;
 	constexpr u32 Rows = 8;
 	Fvector3 Mean = { 0.0f, 0.0f, 0.0f };
+	Fvector3 Horizontal = {};
 
 	for (u32 Row = 0; Row < Rows; ++Row)
 	{
@@ -287,10 +288,17 @@ Fvector3 Atmosphere::SkyMean(float SunUp) const
 
 		for (u32 Turn = 0; Turn < Turns; ++Turn)
 		{
-			Mean.mad(SkyLight(Up, SunUp, std::cos(PI * (float(Turn) + 0.5f) / float(Turns))), 1.0f / float(Turns * Rows));
+			const Fvector3 Light = SkyLight(Up, SunUp, std::cos(PI * (float(Turn) + 0.5f) / float(Turns)));
+			Mean.mad(Light, 1.0f / float(Turns * Rows));
+			Horizontal.mad(Light, 2.0f * Up / float(Turns * Rows));
 		}
 	}
 
+	// Equal solid angles over the upper hemisphere, E / pi for a horizontal white plane.
+	if (Diffuse)
+	{
+		*Diffuse = Horizontal;
+	}
 	return Mean;
 }
 

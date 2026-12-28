@@ -41,26 +41,6 @@ float water_view_depth(float depth)
     return m_P._34 / (depth - m_P._33);
 }
 
-// returns what the local lights add in the gamma space the water is shaded in: the old light model has it there
-float3 water_local(float3 local)
-{
-#if defined(USE_SURFACE_CLASSIC) || defined(USE_LEGACY_LIGHT)
-    return local;
-#else
-    return pow(max(local, 0.0f), 1.0f / 2.2f);
-#endif
-}
-
-// returns a colour of the scene in the gamma space the water is shaded in
-float3 water_gamma(float3 scene)
-{
-#ifdef USE_SURFACE_CLASSIC
-    return scene;
-#else
-    return pow(max(scene, 0.0f), 1.0f / 2.2f);
-#endif
-}
-
 #if defined(USE_SSLR_ON_WATER) && !defined(WATER_DISTORT)
 #define WATER_MIRROR_STEPS 32
 #define WATER_MIRROR_REFINE 4
@@ -211,11 +191,11 @@ surface_data fetch_entry(surface_vertex input)
     sky_dir /= max(abs(sky_dir.x), max(abs(sky_dir.y), abs(sky_dir.z)));
     sky_dir.y = sky_dir.y * 2.0f - 1.0f;
 #endif
-    surface.mirror = lerp(sky_s0.SampleLevel(smp_rtlinear, sky_dir, 0.0f).rgb, sky_s1.SampleLevel(smp_rtlinear, sky_dir, 0.0f).rgb, L_ambient.w);
+    surface.mirror = lerp(SkyCubeLight(sky_s0.SampleLevel(smp_rtlinear, sky_dir, 0.0f)), SkyCubeLight(sky_s1.SampleLevel(smp_rtlinear, sky_dir, 0.0f)), L_ambient.w);
 #ifdef USE_BGRA_SKYCOLOR
-    surface.mirror *= L_sky_color.zyx;
+    surface.mirror *= SurfaceDecode(L_sky_color.zyx);
 #else
-    surface.mirror *= L_sky_color.xyz;
+    surface.mirror *= SurfaceDecode(L_sky_color.xyz);
 #endif
     // How much the water mirrors and covers grows as the eye meets it more at a graze
     surface.sky_reach = pow(saturate(dot(mirrored, from_eye)), 5.0f);
@@ -227,7 +207,7 @@ surface_data fetch_entry(surface_vertex input)
 #ifdef SURFACE_LIGHT_SUN
     // The old clouds' texture never lay on the water
     [branch] if (CLOUD_SHADOW_ON) {
-        sun_reach *= cloud_shadow_encoded(surface_world(input.position_world));
+        sun_reach *= cloud_shadow(surface_world(input.position_world));
     }
 #endif
     surface.sun = input.sun * r1_lambert(dot(surface.normal, -L_sun_dir_w.xyz)) * sun_reach;
@@ -235,7 +215,7 @@ surface_data fetch_entry(surface_vertex input)
 #if defined(USE_SOFT_WATER) || defined(WATER_PUDDLE)
     // The sun's glitter on the ripples
     float3 half_dir = from_eye + L_sun_dir_w.xyz;
-    surface.specular = surface_scene(L_sun_color.xyz * pow(abs(dot(half_dir, -normal)) * rsqrt(max(dot(half_dir, half_dir), 1e-8f)), 256.0f) * sun_reach);
+    surface.specular = SurfaceDecode(L_sun_color.xyz) * pow(abs(dot(half_dir, -normal)) * rsqrt(max(dot(half_dir, half_dir), 1e-8f)), 256.0f) * sun_reach;
 #endif
 #endif
     return surface;
@@ -247,9 +227,7 @@ float3 light_entry(surface_vertex input, surface_data surface, light_shading_dat
     return default_light(input, surface, light);
 }
 
-// returns final output color. The water is shaded in gamma space as the other frame shades it and decoded once at the
-// end: what it mirrors - the trace of the screen over the cube around the eye over the sky - covers a share of what
-// lies under it that grows to the grazing eye; the fog tints it and thins it out
+// Screen hits, the reflection cube and the sky are already in scene space.
 float4 shade_entry(surface_vertex input, surface_data surface)
 {
 #ifdef WATER_DISTORT
@@ -257,7 +235,7 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     return float4(lerp(push, 0.5f, surface.base.a), 0.0f, 0.5f);
 #else
     float3 to_water = input.position_world - eye_position;
-    float3 lit = surface.light + water_local(surface.local);
+    float3 lit = surface.light + surface.local;
     float3 mirror = surface.mirror;
 #ifdef USE_SSLR_ON_WATER
     float noise = mirror_noise(input.position_proj.xy);
@@ -272,18 +250,18 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     float open = 0.0f;
     float met = -1.0f;
     float4 around = leaves >= 0.0f ? mirror_cube_from(mirror_cube_origin(input.position_world), surface.reflect, leaves, noise, 0.0f, 0.0f, open, met) : 0.0f;
-    mirror = lerp(mirror, water_gamma(around.rgb), around.a);
+    mirror = lerp(mirror, around.rgb, around.a);
 #endif
-    mirror = lerp(mirror, water_gamma(seen.rgb), seen.a);
+    mirror = lerp(mirror, seen.rgb, seen.a);
 #endif
-    float3 colour = lerp(mirror * (0.2f + 0.2f * surface.sky_reach), surface.base.rgb * lit, surface.base.a);
+    float3 colour = lerp(mirror * (0.2f + 0.2f * surface.sky_reach), SurfaceDecode(surface.base.rgb) * lit, surface.base.a);
     float alpha = lerp(0.45f + 0.45f * surface.sky_reach, 1.0f, surface.base.a);
 #ifdef WATER_PUDDLE
     // A puddle thins out over the first two centimetres of water at its shore; the sun glitters on it
     float own = water_view_depth(input.position_proj.z);
     float behind = water_view_depth(s_position.Load(int3(input.position_proj.xy, 0)).x);
     alpha *= saturate(max(behind - own, 0.0f) * length(to_water) / own * 50.0f);
-    colour += water_gamma(surface.specular);
+    colour += surface.specular;
 #endif
 #ifdef USE_SOFT_WATER
     // How much water lies between the surface and what is seen through it: the shore fades in, deep water is its
@@ -297,22 +275,22 @@ float4 shade_entry(surface_vertex input, surface_data surface)
     float3 caustic = s_water_caustic.Sample(smp_base, bottom.xz * 0.45f).ggg;
     caustic += ddx(caustic) * float3(1.25f, 0.0f, -1.25f);
     caustic += ddy(caustic) * float3(1.25f, 0.0f, -1.25f);
-    colour += water_gamma(surface.specular) + max(caustic, 0.0f) * 0.25f * (surface.sun + water_local(surface.local)) * (1.0f - surface.base.a);
+    colour += surface.specular + max(caustic, 0.0f) * 0.25f * (surface.sun + surface.local) * (1.0f - surface.base.a);
     float4 foam = s_water_foam.Sample(smp_base, input.uv.xy);
     float band = saturate(deep * dot(surface.normal, -normalize(to_water)));
     float foamed = foam.a * (1.0f - surface.base.a) * smoothstep(0.025f, 0.05f, band) * smoothstep(0.1f, 0.075f, band);
-    colour = lerp(colour, foam.rgb * water_intensity.x * lit, foamed);
+    colour = lerp(colour, SurfaceDecode(foam.rgb) * water_intensity.x * lit, foamed);
     alpha = max(alpha, foamed);
 #endif
     // Under the froxel fog the water is drawn after vfog_apply has fogged what lies under it: it is fogged at its own
     // depth, its colour dimmed and the air's light added, its share kept (docs/engine/volumetric-fog.md)
 #if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
     [branch] if (VFOG_DRAWN) {
-        return float4(vfog_blended(surface_scene(colour), input.position_proj.xy, input.position_world), alpha);
+        return float4(vfog_blended(colour, input.position_proj.xy, input.position_world), alpha);
     }
 #endif
     float fog = saturate(length(to_water) * fog_params.w + fog_params.x);
-    return float4(surface_scene(lerp(colour, fog_color.xyz, fog)), alpha * (1.0f - fog * fog));
+    return float4(lerp(colour, SurfaceDecode(fog_color.xyz), fog), alpha * (1.0f - fog * fog));
 #endif
 }
 

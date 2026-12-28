@@ -22,7 +22,8 @@ void CRenderTarget::DoAsyncScreenshot()
 void CRenderTarget::phase_post(GfxCmdList& Cmd)
 {
 	GPU_EVENT(phase_post);
-	const bool _menu_pp = g_pGamePersistent ? g_pGamePersistent->OnRenderPPUI_query() : false;
+	const bool IsMenu = g_pGamePersistent && (g_pGamePersistent->OnRenderPPUI_query() ||
+		(g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive()));
 	// Low shading quality has one pass from the scene to the target (combine_plain) in place of the scale, the bloom,
 	// the exposure and combine_2, where nothing after the scene reads its depth: no SMAA, TAA, depth of field, motion
 	// vectors, upscaler or debug view
@@ -116,8 +117,7 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 
 	Cmd.SetStencil(FALSE);
 
-	// A debug view shows values, not a scene: nothing is measured and nothing glows, the exposure is one. Exposed by
-	// its own average, a count of layers read brighter the fewer layers the frame had
+	// Keep exposure fixed and bloom off in all debug views. Diagnostic readback never drives the camera.
 	const bool IsDebugView = ps_r_debug_view != 0;
 
 	if (IsDebugView)
@@ -140,9 +140,18 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 	// The froxel fog's scattered image, from the bloom's first level, which both ways above draw
 	const bool IsScattered = !IsDebugView && !IsPlain && phase_vfog_scatter(Cmd);
 
-	if (!IsDebugView && !IsPlain)
+	// Scopes sample the original adapted luminance even when the camera has its own history.
+	if (!IsDebugView && !IsPlain && !IsMenu)
 	{
 		phase_new_luminance(Cmd);
+	}
+
+	const bool IsLightView = DEBUG_LIGHT_VIEW(ps_r_debug_view);
+	const bool CanMeter = !IsPlain && (!IsDebugView || IsLightView) && !IsMenu && !Device.IsEditorMode() && ForwardShadingQuality() > 0;
+	const bool UseHdr = g_HdrProfile && CanMeter && !IsDebugView && CameraPost.Prepare(Cmd, *this);
+	if (!UseHdr)
+	{
+		CameraPost.Reset();
 	}
 
 	if (RImplementation.o.DofCompiled)
@@ -177,7 +186,7 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 		Fvector3 dof;
 		g_pGamePersistent->GetCurrentDof(dof);
 
-		DrawPassSQ(Cmd, s_combine, 2, [&]
+		DrawPassSQ(Cmd, s_combine, UseHdr ? 1 : 2, [&]
 		{
 			if (RImplementation.o.DofCompiled)
 			{
@@ -190,6 +199,10 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 			{
 				Cmd.Constants.Write<CBPost>().dof_combine_params.set(0.0f, 0.0f, 0.0f, 0.0f);
 			}
+			if (UseHdr)
+			{
+				CameraPost.Bind(Cmd);
+			}
 			Cmd.Constants.Write<CBPost>().bloom_params.set(g_Bloom && !IsDebugView ? Device.Grade(1, ps_r2_bloom_amount) : 0.0f, 0.0f, 0.0f, Device.Grade(0, 0.f));
 			Cmd.Constants.Write<CBPost>().scatter_params.set(IsScattered ? g_VFogScatter : 0.0f, g_VFogScatterSky, 0.0f, 0.0f);
 
@@ -199,9 +212,13 @@ void CRenderTarget::phase_post(GfxCmdList& Cmd)
 			}
 
 			Cmd.Constants.Write<CBPost>().tonemap_params.set(ps_r2_tonemap_compression, ps_r2_tonemap_desaturation, ps_r2_tonemap_white, ps_r2_autoexposure_bias);
-			Cmd.Constants.Write<CBPost>().spp_params.set(ps_r2_saturation, ps_r2_ls_flags_ext.test(R2FLAG_SPP_VIGNETTE) ? 1.0f : 0.0f, 0.0f, 0.0f);
+			Cmd.Constants.Write<CBPost>().spp_params.set(ps_r2_saturation, ps_r2_ls_flags_ext.test(R2FLAG_SPP_VIGNETTE) ? 1.0f : 0.0f, IsLightView ? 1.0f : 0.0f, 0.0f);
 		});
 	}
+
+#ifdef DEBUG_DRAW
+	CameraPost.CaptureHistograms(Cmd, *this, CanMeter, UseHdr);
+#endif
 
 	Cmd.SetStencil		(FALSE);
 

@@ -55,6 +55,17 @@ TextureCube env_s1 : register(t33);
 TextureCube sky_s0 : register(t34);
 TextureCube sky_s1 : register(t35);
 
+// The same bindings carry authored weather DDS (nonnegative alpha) and the
+// linear FP16 replacement from sky_cube.hlsl (negative alpha at every mip).
+float3 SkyCubeLight(float4 Texel)
+{
+#ifdef USE_LINEAR_SCENE
+    return Texel.a < 0.0f ? Texel.rgb : pow(max(Texel.rgb, 0.0f), 2.2f);
+#else
+    return Texel.rgb;
+#endif
+}
+
 Texture3D s_blue_noise : register(t36);
 
 // Lighting/shadowing phase                     //

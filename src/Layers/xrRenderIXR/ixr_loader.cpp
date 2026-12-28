@@ -189,6 +189,7 @@ void CRender::level_Load(IReader* fs)
 
 	if (Target)
 	{
+		Target->ResetCameraHistory();
 		Target->InvalidateSpotShadowCache();
 		Target->ClearSpotShadowCache();
 	}
@@ -547,6 +548,7 @@ void CRender::level_Unload()
 	VideoSettings::SetLevelLoaded(false);
 	if (Target)
 	{
+		Target->ResetCameraHistory();
 		Target->InvalidateSpotShadowCache();
 		Target->ClearSpotShadowCache();
 	}

@@ -52,9 +52,8 @@ uint2 scene_surface_pack(scene_surface surface, float dither)
     uint2 code = uint2(saturate((folded.z >= 0.0f ? folded.xy : wrapped) * 0.5f + 0.5f) * 510.0f + 0.5f);
     uint scatter = uint(saturate(surface.scatter) * 3.0f + 0.5f);
     uint metal = scatter > 0u ? 0u : min(uint(max(saturate(surface.metalness) * 12.0f + 0.5f + dither, 0.0f)), 12u);
-    // Below a full metal the albedo holds the share that scatters, by the metalness as stored: the colour a metal
-    // mirrors is told back from it exactly
-    uint3 albedo = uint3(saturate(surface.albedo * (metal < 12u ? 1.0f - float(metal) / 12.0f : 1.0f)) * 255.0f + 0.5f);
+    // Keep the full encoded albedo. Apply the diffuse share after decoding in the light pass.
+    uint3 albedo = uint3(saturate(surface.albedo) * 255.0f + 0.5f);
     uint2 packed;
     packed.x = albedo.x | albedo.y << 8u | albedo.z << 16u | uint(saturate(surface.roughness) * 255.0f + 0.5f) << 24u;
     packed.y = (code.x + 1u) | code.y << 9u | (scatter > 0u ? 12u + scatter : metal) << 18u;

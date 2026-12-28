@@ -49,22 +49,20 @@ float3 room_sky_light(float3 dir, float3 hemi)
 
     hemi *= weight * weight;
     float3 irradiance = 1.0f;
-    hemi *= lerp(sky_last, sky_next, L_hemi_color.w);
+    hemi *= lerp(SceneFromGamma(sky_last), SceneFromGamma(sky_next), L_hemi_color.w);
 #else
-    float3 irradiance = lerp(sky_last, sky_next, L_hemi_color.w);
+    float3 irradiance = lerp(SceneFromGamma(sky_last), SceneFromGamma(sky_next), L_hemi_color.w);
 #endif
 
 #ifdef USE_DIFFUSE_SKY_COLOR
 #ifdef USE_BGRA_SKYCOLOR
-    irradiance *= sky_weather.zyx;
+    irradiance *= SceneFromGamma(sky_weather.zyx);
 #else
-    irradiance *= sky_weather.xyz;
+    irradiance *= SceneFromGamma(sky_weather.xyz);
 #endif
 #else
-    irradiance *= L_hemi_color.xyz;
+    irradiance *= SceneFromGamma(L_hemi_color.xyz);
 #endif
-
-    irradiance *= irradiance;
 
     return irradiance * hemi;
 }
@@ -98,7 +96,7 @@ void ps_main(p_bumped_new input, out IXRayForward output)
 #endif
 
     float4 room = s_env.Sample(smp_base, -on_wall);
-    float3 light = room_sky_light(on_wall, hemi) + L_ambient.xyz;
+    float3 light = room_sky_light(on_wall, hemi) + SceneFromGamma(L_ambient.xyz);
 
     // The wall behind the glass, as a point of the scene: its place in the last frame gives the velocity
     float3 wall_view = input.position.xyz + length(on_wall - on_window) * normalize(input.position.xyz);
@@ -123,14 +121,14 @@ void ps_main(p_bumped_new input, out IXRayForward output)
             shadow = pcf_3x3(s_smap_sun, smp_smap, smap_texcoord, float2(SMAP_size, 1.0 / SMAP_size), 0.0, cascade_index);
         }
 
-        light += L_sun_color.xyz * min(shadow, 1.0f - s_base.Sample(smp_base, saturate(through.xy * 0.5f + 0.5f)).w);
+        light += SceneFromGamma(L_sun_color.xyz) * min(shadow, 1.0f - s_base.Sample(smp_base, saturate(through.xy * 0.5f + 0.5f)).w);
     }
 
-    output.Color.xyz = GammaToLinear(room.xyz * light);
+    output.Color.xyz = SceneFromGamma(room.xyz) * light;
     output.Color.w = 1.0f - s_base.Sample(smp_base, input.tcdh.xy).w;
 
-    float fog = GammaToLinear(saturate(length(input.position.xyz) * fog_params.w + fog_params.x));
-    output.Color = lerp(output.Color, GammaToLinear(fog_color), fog);
+    float fog = saturate(length(input.position.xyz) * fog_params.w + fog_params.x);
+    output.Color = lerp(output.Color, float4(SceneFromGamma(fog_color.xyz), fog_color.w), fog);
 
 #ifdef USE_LENGTH_BUFFER
     output.Color.xyz = saturate(output.Color.xyz * rcp(1.0f + output.Color.xyz));

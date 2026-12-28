@@ -297,7 +297,7 @@ inline void GbufferUnpackColor(in uint2 TexCoord, inout IXRayGbuffer O)
 		O.Sun = Sample.w;
 		O.AO = 1.0f;
 	#else
-		O.AO = GammaToLinear(Sample.w);
+		O.AO = Sample.w;
 	#endif
 
 	float4 Surface = s_surface.Load(uint3(TexCoord, 0));
@@ -328,4 +328,3 @@ inline void GbufferUnpack(in uint2 HPos, inout IXRayGbuffer O)
 }
 
 #endif
-

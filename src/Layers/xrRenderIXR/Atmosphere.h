@@ -50,7 +50,7 @@ public:
 	bool IsBuilt(float Haze) const { return !Transmittance.empty() && BuiltHaze == Haze; }
 
 	// The mean light of the sky over the horizon for a sun that lights the air by 1; SunUp: the sine of the sun's height
-	Fvector3 SkyMean(float SunUp) const;
+	Fvector3 SkyMean(float SunUp, Fvector3* Diffuse = nullptr) const;
 
 	// The light of the sky a little over the horizon, all round, as three terms: its mean, what grows with the cosine of
 	// the turn from the sun's side, and with the cosine of twice that turn. So smooth that nothing of the sky shows in it

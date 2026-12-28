@@ -135,6 +135,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     float3 normal[3];
     float2 uv[3];
     float3 light[3];
+    float access[3];
     float scatter = 0.0f;
 
     [unroll] for (uint corner_idx = 0u; corner_idx < 3u; corner_idx++) {
@@ -147,6 +148,8 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         // The light of the vertex stage: the sky reaches a blade no more than its side turned to the eye looks up
         float3 to_eye = normal[corner_idx] * (dot(normal[corner_idx], eye_position - pulled.position_world) < 0.0f ? -1.0f : 1.0f);
         light[corner_idx] = saturate((L_ambient.rgb + L_hemi_color.rgb * min(abs(pulled.hemi), to_eye.y * 0.25f + 0.5f)) * pulled.shade);
+        // SH already accounts for the blade normal. Only baked visibility and sway remain.
+        access[corner_idx] = saturate(abs(pulled.hemi) * pulled.shade);
         scatter = pulled.scatter;
     }
 
@@ -196,7 +199,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     kept.material_class = SceneClass_Grass;
     // A blade that sways lets the sun through: the metalness tells one that stands
     kept.metalness = scatter > 0.0f ? 0.0f : 1.0f;
-    kept.hemi = sky_reach;
+    kept.hemi = lerp(sky_reach, GRASS_AT(access, share), sky_diffuse_params.x);
     float pattern = frac(52.9829189f * frac(dot(float2(pixel) + 0.5f, float2(0.06711056f, 0.00583715f))));
     g_surface[pixel] = scene_surface_pack(kept, pattern - 0.5f);
     g_thin[pixel] = thin_pack(normalize(mul((float3x3)m_V, kept.normal)), 1.0f, 1.0f, THIN_ID_MOVING, false, false, 0.5f);

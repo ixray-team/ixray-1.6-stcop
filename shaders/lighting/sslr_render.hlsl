@@ -52,8 +52,6 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 		
 		Final.xyz = CompureSpecularIrradance(ViewVec.xyz, 1.0f, 0.2f).xyz;
 		
-		Final.xyz *= rcp(1.0f + Final.xyz);
-		Final.xyz = saturate(Final.xyz);
 		Final.w = OriginDist;
 
 		u_sslr[DTid.xy] = Final;
@@ -118,10 +116,7 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 	SSLR *= GetBorderAtten(EndProj.xy);
 	
 	Final = s_image.SampleLevel(smp_rtlinear, ViewToTargetBefore(EndProj.xy), 0.0);
-	// The frame before is linear, but for the forward level frame of low shading quality; what the missed rays add
-	// and what reads this target are gamma space
-	Final.xyz = SceneToGamma(Final.xyz);
-	
+
 	float CubeShare = isHUDRender ? 1.0f : 0.0f;
 	float3 CubeLight = 0.0f;
 	// A ray seen to escape to the sky on the screen is not dimmed by how much sky its point sees
@@ -186,7 +181,7 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 		// Screen-space AO occludes only the sky of missed rays: the screen's hits come from the lit image, and the cube's
 		// are hits as well. Occluded with the sky, the cube's light came out darker than the screen's for the same surface
 		// (the cube holds 0.92 of what the screen does for one point, march_error_2), and VSLR stood darker than SSLR
-		float3 Color = Hemi * LinearToGamma(SpecularOcclusion(saturate(dot(O.Normal, -ViewVec)), s_occ.Load(int3(Pixel, 0)).x, Roughness));
+		float3 Color = Hemi * SpecularOcclusion(saturate(dot(O.Normal, -ViewVec)), s_occ.Load(int3(Pixel, 0)).x, Roughness);
 
 #ifdef USE_OFFSCREEN_REFLECTIONS
 		// The faces hold no sky: a ray the march lost reads, along its own direction, whatever stands near the eye there,
@@ -195,7 +190,7 @@ void cs_main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI :
 		if (VslrStart >= 0.0f && CubeShare > 0.0f)
 		{
 			// The cube holds the scene's light, as the frame before does
-			Color = lerp(Color, SceneToGamma(CubeLight), CubeShare);
+			Color = lerp(Color, CubeLight, CubeShare);
 		}
 #endif
 

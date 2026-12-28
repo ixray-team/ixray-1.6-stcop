@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RenderAPI.h"
+#include "HdrSettings.h"
 
 // Common
 extern RENDER_API u32 g_RainShading;
@@ -210,6 +211,7 @@ extern  float					ps_r__test_exp_to_shaders_1;
 extern u32 ps_r_debug_view; // DebugView_ of shaders/common/debug_view.hlsli
 // The sky, ProceduralSky.cpp
 extern u32 g_SkyModel; // 0 the weather's textures, 1 the procedural one
+extern float g_SkyGroundAlbedo;
 extern float g_SkyBrightness; // times the light of the procedural sky
 extern u32 g_SkySun; // the sun's colour. 0 the weather's, 1 through the air and as much darker, 2 as bright as the weather's
 extern float g_SkySunTint; // how much of the weather's hue is in it
@@ -291,6 +293,21 @@ extern  float					ps_r__test_exp_to_shaders_3;
 extern  float					ps_r__test_exp_to_shaders_4;
 
 // The exposure bias in stops of display values and the adaptation time
+extern float g_HdrGray;
+extern float g_HdrMinEV;
+extern float g_HdrMaxEV;
+extern float g_HdrCurve;
+extern float g_HdrResponse;
+extern HdrLocalSettings g_HdrLocal;
+extern int g_HdrFixedLocal;
+extern HdrToneSettings g_HdrTone;
+extern float g_HdrWhite;
+extern float g_HdrMired;
+extern float g_HdrTint;
+extern float g_HdrPull;
+extern float g_HdrField;
+extern int g_HdrProfile;
+extern float g_HdrFixedEV;
 extern RENDER_API float		ps_r2_autoexposure_bias;
 extern RENDER_API float		ps_r2_autoexposure_speed;
 // r_post_processing_quality from medium: the bloom chain is drawn and added in the final pass

@@ -26,6 +26,6 @@ RWStructuredBuffer<float4> g_sky_tint : register(u0);
 void main(uint3 thread_id : SV_DispatchThreadID)
 {
     float3 way = float3(uint3(0u, 1u, 2u) == (thread_id.x >> 1u)) * ((thread_id.x & 1u) ? -1.0f : 1.0f);
-    float3 tint = lerp(g_sky0.SampleLevel(smp_rtlinear, way, 16.0f).rgb, g_sky1.SampleLevel(smp_rtlinear, way, 16.0f).rgb, L_hemi_color.w);
+    float3 tint = lerp(SkyCubeLight(g_sky0.SampleLevel(smp_rtlinear, way, 16.0f)), SkyCubeLight(g_sky1.SampleLevel(smp_rtlinear, way, 16.0f)), L_hemi_color.w);
     g_sky_tint[thread_id.x] = float4(tint, 1.0f);
 }

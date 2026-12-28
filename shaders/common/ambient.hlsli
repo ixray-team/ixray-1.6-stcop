@@ -38,8 +38,8 @@ float3 CompureDiffuseIrradance(float3 N, float3 Hemi)
 	Hemi = min(Hemi, LightDirection.yyy * 0.375f + 0.375f);
 #endif
 
-	float3 SampleLast = env_s0.SampleLevel(smp_linear, LightDirection, 0.0f).xyz;
-	float3 SampleNext = env_s1.SampleLevel(smp_linear, LightDirection, 0.0f).xyz;
+	float3 SampleLast = SceneFromGamma(env_s0.SampleLevel(smp_linear, LightDirection, 0.0f).xyz);
+	float3 SampleNext = SceneFromGamma(env_s1.SampleLevel(smp_linear, LightDirection, 0.0f).xyz);
 
 #ifdef USE_CGIM_SKY_TWEAK
 	float topToDownVec = saturate(LightDirection.y);
@@ -56,12 +56,12 @@ float3 CompureDiffuseIrradance(float3 N, float3 Hemi)
 
 #ifdef USE_DIFFUSE_SKY_COLOR
 	#ifdef USE_BGRA_SKYCOLOR
-		Irradance *= sky_weather.zyx;
+		Irradance *= SceneFromGamma(sky_weather.zyx);
 	#else
-		Irradance *= sky_weather.xyz;
+		Irradance *= SceneFromGamma(sky_weather.xyz);
 	#endif
 #else
-	Irradance *= L_hemi_color.xyz;
+	Irradance *= SceneFromGamma(L_hemi_color.xyz);
 #endif
 
 
@@ -91,8 +91,8 @@ float3 CompureSpecularIrradance(float3 R, float3 Hemi, float Roughness)
 #endif
 
 #if defined(IBL_FAKE_IRRADANCE) || !defined(IBL_MAX_LOD)
-	float3 SampleLastD = env_s0.SampleLevel(smp_linear, LightDirection, 0.0f).xyz;
-	float3 SampleNextD = env_s1.SampleLevel(smp_linear, LightDirection, 0.0f).xyz;
+	float3 SampleLastD = SceneFromGamma(env_s0.SampleLevel(smp_linear, LightDirection, 0.0f).xyz);
+	float3 SampleNextD = SceneFromGamma(env_s1.SampleLevel(smp_linear, LightDirection, 0.0f).xyz);
 	#ifdef IBL_FAKE_IRRADANCE
 		float FakeIrradance = LodRoughness;
 	#else
@@ -108,8 +108,8 @@ float3 CompureSpecularIrradance(float3 R, float3 Hemi, float Roughness)
 	RemapVector(LightDirection);
 #endif
 	
-	float3 SampleLast = sky_s0.SampleLevel(smp_linear, LightDirection, Lod.x).xyz;
-	float3 SampleNext = sky_s1.SampleLevel(smp_linear, LightDirection, Lod.y).xyz;
+	float3 SampleLast = SkyCubeLight(sky_s0.SampleLevel(smp_linear, LightDirection, Lod.x));
+	float3 SampleNext = SkyCubeLight(sky_s1.SampleLevel(smp_linear, LightDirection, Lod.y));
 	
 #if defined(IBL_FAKE_IRRADANCE) || !defined(IBL_MAX_LOD)
 	SampleLast = lerp(SampleLast, SampleLastD, FakeIrradance);
@@ -119,9 +119,9 @@ float3 CompureSpecularIrradance(float3 R, float3 Hemi, float Roughness)
 	float3 Irradance = lerp(SampleLast, SampleNext, L_hemi_color.w);
 
 #ifdef USE_BGRA_SKYCOLOR
-	Irradance *= L_sky_color.zyx;
+	Irradance *= SceneFromGamma(L_sky_color.zyx);
 #else
-	Irradance *= L_sky_color.xyz;
+	Irradance *= SceneFromGamma(L_sky_color.xyz);
 #endif
 
 #ifdef USE_VIEW_REFLECTIONS	
@@ -138,9 +138,6 @@ float3 CompureSpecularIrradance(float3 R, float3 Hemi, float Roughness)
 
 float3 AmbientLightingImpl(float3 DiffuseIrradance, float3 SpecularIrradance, float NdotV, float3 Diffuse, float3 Specular, float Roughness)
 {
-	DiffuseIrradance = GammaToLinear(DiffuseIrradance);
-	SpecularIrradance = GammaToLinear(SpecularIrradance);
-
 	DiffuseIrradance *= Diffuse;
 
 	float2 BRDF = EpicGamesEnvBRDFApprox(NdotV, Roughness);
@@ -177,7 +174,7 @@ float3 AmbientLighting(float3 View, float3 Normal, float3 Diffuse, float3 Specul
 	float3 Reflect = reflect(View, Normal);
 	float NdotV = max(0.0, dot(Normal, -View));
 
-	float3 DiffuseIrradance = CompureDiffuseIrradance(Normal, Hemi) + L_ambient.xyz;
+	float3 DiffuseIrradance = CompureDiffuseIrradance(Normal, Hemi) + SceneFromGamma(L_ambient.xyz);
 	float3 SpecularIrradance = CompureSpecularIrradance(Reflect, SpecularOcclusion(NdotV, Hemi, Roughness), Roughness);
 	
 	return AmbientLightingImpl(DiffuseIrradance, SpecularIrradance, NdotV, Diffuse, Specular, Roughness);
@@ -190,7 +187,7 @@ float3 AmbientLightingLegcay(float3 View, float3 Normal, float3 Color, float Mat
 	float Specular = 0.5f - 0.5f * dot(View, Reflect);
 	float2 Surface = s_material.SampleLevel(smp_material, float3(Hemi, Specular, Material), 0).xy;
 
-	float3 DiffuseIrradance = CompureDiffuseIrradance(Normal, Surface.x) + L_ambient.xyz;
+	float3 DiffuseIrradance = CompureDiffuseIrradance(Normal, Surface.x) + SceneFromGamma(L_ambient.xyz);
 	float3 SpecularIrradance = CompureDiffuseIrradance(Reflect, Surface.y);
 
 	return DiffuseIrradance * Color + SpecularIrradance * Gloss;
@@ -226,22 +223,21 @@ float3 AmbientLight(IXRayGbuffer O, float Occ, float4 Sslr)
 		float SslrBlend = 0.0f;
 	#endif
 
-	// Irradiance is gamma space here: x * LinearToGamma(o) is x * o after AmbientLightingImpl
 	float3 SpecularIrradance = 0.0f;
 
 	// Prefiltered environment where the SSLR passes skip the pixel or blend out
 	[branch]
 	if (SslrBlend < 1.0f)
 	{
-		SpecularIrradance = CompureSpecularIrradance(reflect(O.View, O.Normal), SpecularOcclusion(NdotV, SkyHemi, Roughness), Roughness) * LinearToGamma(Occ);
+		SpecularIrradance = CompureSpecularIrradance(reflect(O.View, O.Normal), SpecularOcclusion(NdotV, SkyHemi, Roughness), Roughness) * Occ;
 	}
 
 	#ifdef USE_SSLR_REFLECTIONS
 		// sslr_render applies screen-space AO to missed rays only, traced hits keep just the material AO
-		SpecularIrradance = lerp(SpecularIrradance, Sslr.xyz * LinearToGamma(SpecularOcclusion(NdotV, O.AO, Roughness)), SslrBlend);
+		SpecularIrradance = lerp(SpecularIrradance, Sslr.xyz * SpecularOcclusion(NdotV, O.AO, Roughness), SslrBlend);
 	#endif
 
-	float3 DiffuseIrradance = (CompureDiffuseIrradance(O.Normal, O.Hemi) + L_ambient.xyz) * LinearToGamma(Occ);
+	float3 DiffuseIrradance = (CompureDiffuseIrradance(O.Normal, O.Hemi) + SceneFromGamma(L_ambient.xyz)) * Occ;
 	return AmbientLightingImpl(DiffuseIrradance, SpecularIrradance, NdotV, O.Color, O.Specular, Roughness);
 #endif
 }
@@ -249,8 +245,8 @@ float3 AmbientLight(IXRayGbuffer O, float Occ, float4 Sslr)
 // xyz: the colour under the fog; w: what blends it over the sky
 float4 ApplyFog(float3 Color, float ViewDist)
 {
-	float Fog = GammaToLinear(saturate(ViewDist * fog_params.w + fog_params.x));
-	return float4(lerp(Color, GammaToLinear(fog_color.xyz), Fog), Fog * Fog);
+	float Fog = saturate(ViewDist * fog_params.w + fog_params.x);
+	return float4(lerp(Color, SceneFromGamma(fog_color.xyz), Fog), Fog * Fog);
 }
 
 #endif

@@ -149,6 +149,8 @@ void LightUnits::Settle(const Fvector3& AuthoredHemi, const Fvector3& Ambient)
 	// The weather's ambient colour, which is all there is indoors, stays; so does a weather with no light of the sky
 	const float HemiLevel = Luminance(Decode(AuthoredHemi));
 	const float Scale = Env.m_fAmbientScale * ps_r2_sun_lumscale_hemi / HemiLumscale;
+	// The SH holds absolute radiance. Black authored hemi still disables outdoor light.
+	DiffuseScale = HemiLevel > 0.0f ? Scale : 0.0f;
 	Hemi = AuthoredHemi;
 
 	if (Share > 0.0f && HemiLevel > 0.0f)
@@ -171,6 +173,14 @@ void LightUnits::Settle(const Fvector3& AuthoredHemi, const Fvector3& Ambient)
 	Levels.SunThrough = Clouds.SunThrough();
 	Levels.Sky = SkyLevel;
 	Levels.Ambient = Luminance(Decode(Open));
+	if (RImplementation.Sky.IsActive())
+	{
+		// CPU estimate for the editor. The GPU integrates the actual cloud dome.
+		Fvector3 Plane = WeatherSky(Env.SteadySkyColor);
+		RImplementation.Sky.MixLight(Plane, &Clouds, false, true);
+		const float Estimate = Luminance(Decode(Fvector3{ Ambient.x * 2.0f, Ambient.y * 2.0f, Ambient.z * 2.0f })) + Luminance(Plane) * DiffuseScale;
+		Levels.Ambient += (Estimate - Levels.Ambient) * RImplementation.Sky.Sun.w;
+	}
 	Levels.Fog = Luminance(FogLight);
 	Levels.Cloudiness = Clouds.IsReplacing() ? Clouds.Cloudiness() : Env.CloudCover;
 	Levels.Share = Share;

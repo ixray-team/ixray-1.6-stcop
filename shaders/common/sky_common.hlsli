@@ -83,13 +83,13 @@ float3 sky_of_weather(float3 way)
     at /= max(abs(at.x), max(abs(at.y), abs(at.z)));
     at.y = at.y * 2.0f - 1.0f;
 #endif
-    float3 held = lerp(s_sky0.SampleLevel(smp_rtlinear, at, 0.0f).rgb, s_sky1.SampleLevel(smp_rtlinear, at, 0.0f).rgb, sky_air.w);
+    float3 held = lerp(pow(abs(s_sky0.SampleLevel(smp_rtlinear, at, 0.0f).rgb), SKY_GAMMA), pow(abs(s_sky1.SampleLevel(smp_rtlinear, at, 0.0f).rgb), SKY_GAMMA), sky_air.w);
 #ifdef USE_BGRA_SKYCOLOR
-    held *= sky_weather.zyx;
+    held *= pow(abs(sky_weather.zyx), SKY_GAMMA);
 #else
-    held *= sky_weather.xyz;
+    held *= pow(abs(sky_weather.xyz), SKY_GAMMA);
 #endif
-    return pow(abs(held), SKY_GAMMA);
+    return held;
 }
 
 float3 sky_light(float3 way)

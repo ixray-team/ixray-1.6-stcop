@@ -52,15 +52,15 @@ void ps_main(in v2p I, out sky O)
 
 	float3 s0 = s_sky0.SampleLevel(smp_rtlinear, TexCoord, 0.0f).xyz;
 	float3 s1 = s_sky1.SampleLevel(smp_rtlinear, TexCoord, 0.0f).xyz;
-	float3 sky = lerp(s0, s1, I.factor.w);
+	float3 sky = lerp(SceneFromGamma(s0), SceneFromGamma(s1), I.factor.w);
     
 #ifdef USE_BGRA_SKYCOLOR
-    sky *= L_sky_color.zyx;
+    sky *= SceneFromGamma(L_sky_color.zyx);
 #else
-    sky *= L_sky_color.xyz;
+    sky *= SceneFromGamma(L_sky_color.xyz);
 #endif
 
-	O.Color = float4(DitherR11G11B10(SceneFromGamma(sky), I.hpos.xy), 0.0f);
+	O.Color = float4(DitherR11G11B10(sky, I.hpos.xy), 0.0f);
 
 #ifndef DISABLE_MOTION_VECTORS
 	O.Velocity = I.hpos_curr.xy / I.hpos_curr.w - I.hpos_old.xy / I.hpos_old.w;

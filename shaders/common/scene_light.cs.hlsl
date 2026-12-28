@@ -50,6 +50,7 @@ SamplerComparisonState smp_smap : register(s5);
 #include "common\surface_options_fixed.hlsli"
 #include "common\surface_light.hlsli"
 #include "common\sky_cube_way.hlsli"
+#include "common\sky_diffuse.hlsli"
 
 // Without the screen trace the cube around the eye is marched from the point (r_reflection_quality low)
 #if defined(USE_OFFSCREEN_REFLECTIONS) && !defined(USE_SURFACE_REFLECTIONS)
@@ -110,7 +111,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
 
     float3 position = scene_surface_position(pixel, seen_depth);
     float3 to_sun = -L_sun_dir_w.xyz;
-    float3 sun_colour = L_sun_color.xyz;
+    float3 sun_colour = SurfaceRadiance(L_sun_color.xyz);
     float sun_reach = 1.0f;
 #ifdef USE_SURFACE_SUN_SHADOWS
     // The cascades' filter first, with the place and the normal alone: a warp keeps registers for the most its shader
@@ -131,26 +132,16 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     float facing = dot(surface.normal, to_sun);
     bool is_leaf = surface.material_class == SceneClass_Foliage || (surface.material_class == SceneClass_Grass && surface.metalness < 0.5f);
     bool is_gloss = (surface.flags & SceneSurface_Gloss) != 0u;
-    // A light of one half is the unit of the encoded sum: doubled, then decoded, the cascade's answer with it
-    float3 radiance = pow(max(sun_colour * 2.0f, 0.0f), 2.2f) * pow(sun_reach, 2.2f);
+    float3 radiance = sun_colour * sun_reach;
     float sun_share = saturate(facing);
-    float3 base = pow(surface.albedo * 2.0f, 2.2f);
+    float3 base = SurfaceRadiance(surface.albedo);
     float3 f0 = 0.0f;
-    // The albedo holds what scatters below a full metal (scene_surface_pack): the colour a metal mirrors is told back
-    // by the metalness it was stored with
-    float3 metal_colour = surface.metalness < 1.0f ? base / pow(1.0f - surface.metalness, 2.2f) : base;
-
     if (is_leaf) {
-#ifdef USE_LEGACY_LIGHT
         sun_share += surface_through(-facing);
-#else
-        sun_share = pow(sun_share, 2.2f) + pow(surface_through(-facing), 2.2f);
-#endif
     }
-
     if (!is_gloss) {
-        f0 = lerp(0.04f, metal_colour, surface.metalness);
-        base = surface.metalness < 1.0f ? base : 0.0f;
+        f0 = lerp(0.04f, base, surface.metalness);
+        base *= 1.0f - surface.metalness;
     }
 
     // What scatters through the surface: by a soft edge of the lit side through terrain and foliage, through
@@ -164,25 +155,16 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         scattered *= surface.scatter;
     }
 
-#ifdef USE_LEGACY_LIGHT
-    // The frame of the old light model summed the sun, the lamps and the sky as gamma values, a light's falloff and
-    // the cosine of its angle with them, and that sum is decoded once: a lamp fades with distance as it did there
-    float3 direct = sun_colour * 2.0f * sun_reach * (sun_share + scattered);
-#else
     float3 direct = radiance * (sun_share + scattered);
-#endif
     float3 shine = radiance * light_highlight(surface, f0, to_eye, to_sun);
 #ifdef USE_LEGACY_LIGHT
-    // A surface with the old gloss map takes its highlights as the old light model gave them: the light's colour by
-    // the gloss, added to the lit colour as a gamma value. Added as light, by the gloss squared, a lamp's glint on
-    // rusty metal was a tenth of that and the relief of its normal map went flat. The gloss is kept squared
+    // Preserve the legacy gloss lobe, adding its radiance before the display transform.
     float gloss = sqrt(surface.roughness);
-    float3 glint = is_gloss ? sun_colour * 2.0f * sun_reach * gloss * saturate(facing * 4.0f) * pow(saturate(dot(surface.normal, normalize(to_sun + to_eye))), 32.0f) : 0.0f;
-    shine = is_gloss ? 0.0f : shine;
+    if (is_gloss) {
+        shine = radiance * gloss * saturate(facing * 4.0f) * pow(saturate(dot(surface.normal, normalize(to_sun + to_eye))), 32.0f);
+    }
 #endif
 #ifdef USE_SURFACE_LIGHTS
-    // The local lights, as shade_surface of common\surface_forward_entry.hlsli sums them: a light's colour and what
-    // it projects are gamma values
     // Only those that reach the pixel's tile of the screen: a group is inside one tile, so its pixels walk the same bits
     uint2 light_tile = pixel / SCENE_LIGHT_TILE;
 
@@ -209,52 +191,54 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
 #ifdef SURFACE_LIGHT_LAMP_SHADOWS
             shape = surface_lamp_shape(light, position, surface.normal, to_light);
 #endif
-            float3 reaching = pow(max(light.color.rgb * shape, 0.0f), 2.2f) * falloff;
+            float3 reaching = SurfaceDecode(light.color.rgb) * shape * falloff;
             // r1_lambert of common\r1_static.hlsli
             // A lamp lights the grass as it lights the ground the grass stands on: a blade's normal faces the eye, and
             // by it a torch lit a tuft twice as bright as the ground around it
             float3 lit_normal = surface.material_class == SceneClass_Grass ? float3(0.0f, 1.0f, 0.0f) : surface.normal;
             float lambert = pow(saturate(dot(lit_normal, light_dir) * L_sun_dir_w.w + 1.0f - L_sun_dir_w.w), 1.0f / L_sun_dir_w.w);
-#ifdef USE_LEGACY_LIGHT
-            direct += max(light.color.rgb * shape, 0.0f) * falloff * lambert;
-#else
             direct += reaching * lambert;
-#endif
 #ifdef USE_LEGACY_LIGHT
             [branch] if (is_gloss) {
-                glint += max(light.color.rgb * shape, 0.0f) * falloff * gloss * saturate(dot(surface.normal, light_dir) * 4.0f) * pow(saturate(dot(surface.normal, normalize(light_dir + to_eye))), 32.0f);
-            } else {
+                shine += reaching * gloss * saturate(dot(surface.normal, light_dir) * 4.0f) * pow(saturate(dot(surface.normal, normalize(light_dir + to_eye))), 32.0f);
+            } else
+#endif
+            {
                 shine += reaching * light_highlight(surface, f0, to_eye, light_dir);
             }
-#else
-            shine += reaching * light_highlight(surface, f0, to_eye, light_dir);
-#endif
         }
         }
     }
 #endif
 
-    float3 around = L_ambient.xyz + L_hemi_color.xyz * surface.hemi;
-#ifdef USE_SURFACE_OCCLUSION
-    // The occlusion is a share of linear light, and this light is decoded after it
-#ifdef USE_LEGACY_LIGHT
-    around *= occluded;
-#else
-    around *= pow(occluded, 1.0f / 2.2f);
-#endif
-#endif
     thin_surface thin = thin_unpack(thin_word);
+    bool sky_only = DEBUG_VIEW == DebugView_Skylight;
+    float3 closed = SurfaceRadiance(L_ambient.xyz);
+    float3 around = HemiLinear(L_ambient.xyz, L_hemi_color.xyz, surface.hemi);
+    if (sky_only) {
+        around -= closed;
+    }
+    // The legacy colour cube is only needed for authored weather and the transition.
+    [branch] if (thin.reflects && sky_diffuse_params.x < 1.0f) {
+        float3 looks = surface.normal * surface.normal;
+        uint3 side = uint3(0u, 2u, 4u) + (surface.normal < 0.0f ? 1u : 0u);
+        float3 sky_tint = g_sky_tint[side.x].rgb * looks.x + g_sky_tint[side.y].rgb * looks.y + g_sky_tint[side.z].rgb * looks.z;
+        around *= lerp(1.0f, sky_tint / max(dot(sky_tint, 1.0f / 3.0f), 1e-3f), 0.5f);
+    }
+    [branch] if (sky_diffuse_params.x > 0.0f) {
+        float3 diffuse = sky_diffuse_light(surface.normal, sky_only) * surface.hemi;
+        around = lerp(around, diffuse + (sky_only ? 0.0f : closed), sky_diffuse_params.x);
+    }
+#ifdef USE_SURFACE_OCCLUSION
+    if (!DEBUG_BEFORE_AO(DEBUG_VIEW)) {
+        around *= occluded;
+    }
+#endif
     float3 mirrored = 0.0f;
     float3 mirror = 0.0f;
 
     // A surface with a normal map mirrors its surroundings: default_fetch of common\surface_forward.hlsli
     [branch] if (thin.reflects) {
-        // The sky's light has the colour of the sky the surface looks at, half of it
-        // By how much the surface looks along each axis, of the six colours the frame has of its sky
-        float3 looks = surface.normal * surface.normal;
-        uint3 side = uint3(0u, 2u, 4u) + (surface.normal < 0.0f ? 1u : 0u);
-        float3 sky_tint = g_sky_tint[side.x].rgb * looks.x + g_sky_tint[side.y].rgb * looks.y + g_sky_tint[side.z].rgb * looks.z;
-        around *= lerp(1.0f, sky_tint / max(dot(sky_tint, 1.0f / 3.0f), 1e-3f), 0.5f);
         float3 mirror_f0 = is_gloss ? (float3)(0.16f * surface.roughness * surface.roughness) : f0;
         float facing_eye = saturate(dot(surface.normal, to_eye));
         // A marched hit is a hit, as the screen's are: not occluded by the screen's occlusion (SSLR's hits are not). The
@@ -273,7 +257,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         float sky_lod = (sky_levels - 1.0f) * thin.roughness * (1.7f - 0.7f * thin.roughness);
         float3 away = reflect(-to_eye, surface.normal);
         float3 sky_way = sky_cube_way(away, exp2(sky_lod) / sky_width);
-        float3 sky = lerp(g_sky0.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, g_sky1.SampleLevel(smp_rtlinear, sky_way, sky_lod).rgb, L_hemi_color.w) * L_sky_color.rgb;
+        float3 sky = lerp(SkyCubeLight(g_sky0.SampleLevel(smp_rtlinear, sky_way, sky_lod)), SkyCubeLight(g_sky1.SampleLevel(smp_rtlinear, sky_way, sky_lod)), L_hemi_color.w) * SurfaceDecode(L_sky_color.rgb);
         float4 around_eye = 0.0f;
         float around_eye_open = 0.0f;
 #ifdef USE_OFFSCREEN_REFLECTIONS
@@ -344,20 +328,11 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         }
 #endif
         // What the cube shows is light the scene already has: the sky's reach dims the sky alone
-        mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), pow(max(around_eye.rgb, 0.0f), 1.0f / 2.2f) * (is_marched ? 1.0f : around_eye_reach), around_eye.a) * pow(mirrored, 1.0f / 2.2f);
+        mirror = lerp(sky * lerp(sky_reach, around_eye_reach, around_eye_open), around_eye.rgb * (is_marched ? 1.0f : around_eye_reach), around_eye.a) * mirrored;
     }
 
-#ifdef USE_LEGACY_LIGHT
-    float3 lit = pow(max(around * 2.0f + direct, 0.0f), 2.2f);
-#else
-    float3 lit = pow(max(around * 2.0f, 0.0f), 2.2f) + direct;
-#endif
-    // The share it mirrors is taken from what it scatters
-    float3 shaded = base * lit + shine;
-#ifdef USE_LEGACY_LIGHT
-    shaded = is_gloss ? pow(max(surface.albedo * 2.0f * (around * 2.0f + direct) + glint, 0.0f), 2.2f) : shaded;
-#endif
-    float3 colour = shaded * (1.0f - mirrored) + pow(max(mirror, 0.0f), 2.2f);
+    float3 lit = around + direct;
+    float3 colour = (base * lit + shine) * (1.0f - mirrored) + mirror;
     // Where the frame draws the froxel fog (docs/engine/volumetric-fog.md) vfog_apply lays it over the opaque pixels
     // after the marks on them; the pass leaves them clear
 #ifdef USE_VFOG
@@ -366,8 +341,8 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
 #endif
     {
         // The fog by how far the pixel is from the eye, and what is far goes into the sky behind it by the fog squared
-        float fog = pow(saturate(length(eye_position - position) * fog_params.w + fog_params.x), 2.2f);
-        colour = lerp(colour, pow(max(fog_color.xyz, 0.0f), 2.2f), fog);
+        float fog = saturate(length(eye_position - position) * fog_params.w + fog_params.x);
+        colour = lerp(colour, SurfaceDecode(fog_color.xyz), fog);
 
         [branch] if (fog > 0.0f) {
             colour = lerp(colour, g_sky_behind[pixel].rgb, fog * fog);
@@ -381,8 +356,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         float3 shown = 0.5f;
 
         if (mode == DebugView_Base) {
-            // The albedo as its maps made it: stored, it holds only the share that scatters below a full metal
-            shown = surface.albedo * 2.0f / (surface.metalness < 1.0f ? 1.0f - surface.metalness : 1.0f);
+            shown = surface.albedo * 2.0f;
         } else if (mode == DebugView_Normal) {
             shown = surface.normal * 0.5f + 0.5f;
         } else if (mode == DebugView_Roughness) {
@@ -391,10 +365,10 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
             shown = surface.hemi;
         } else if (mode == DebugView_Metalness) {
             shown = is_gloss ? float3(0.05f, 0.1f, 0.4f) : (float3)surface.metalness;
-        } else if (mode == DebugView_Lit) {
-            shown = pow(lit, 1.0f / 2.2f) * 0.5f;
+        } else if (DEBUG_LIGHT_VIEW(mode)) {
+            shown = mode == DebugView_Lit ? lit : mode == DebugView_Direct ? direct : around;
         } else if (mode == DebugView_Highlight) {
-            shown = pow(max(shine, 0.0f), 1.0f / 2.2f);
+            shown = shine;
         } else if (mode == DebugView_Mirror) {
             shown = mirror;
         }
@@ -406,7 +380,8 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
 #endif
         }
 
-        colour = pow(max(shown, 0.0f), 2.2f);
+        bool radiance_view = DEBUG_LIGHT_VIEW(mode) || mode == DebugView_Highlight || mode == DebugView_Mirror;
+        colour = radiance_view ? shown : SurfaceDecode(shown);
     }
 
     g_colour[pixel] = float4(max(colour, 0.0f), 1.0f);

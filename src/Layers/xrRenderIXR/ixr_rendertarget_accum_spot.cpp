@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "du_cone.h"
 #include "CHudInitializer.h"
+#include "LightUnits.h"
+#include "xrRender_console.h"
 
 Fvector3 ps_ssfx_volumetric = { .0f, 1.0f, 3.0f }; // Force Volumetric, Vol Intensity, Vol Quality
 
@@ -56,6 +58,10 @@ void CRenderTarget::accum_volumetric_lv(GfxCmdList& Cmd, light* L)
 	//Light direction (spot), color, and position. All in world space
 	Fvector L_dir, L_clr, L_pos;
 	L_clr.set(L->color.r, L->color.g, L->color.b);
+	if (ForwardShadingQuality() >= 1)
+	{
+		L_clr = LightUnits::Decode(L_clr);
+	}
 	L_clr.mul(std::max(ps_ssfx_volumetric.y, L->m_volumetric_intensity));
 	L_clr.mul(L->m_volumetric_distance);
 	L_clr.mul(L->get_LOD());

@@ -49,14 +49,16 @@ float3 light_entry(surface_vertex input, surface_data surface, light_shading_dat
 // returns final output color: the fog thins a mark out, and brings one that multiplies the wall to no change
 float4 shade_entry(surface_vertex input, surface_data surface)
 {
+#ifdef WALLMARK_MULTIPLY
+    float4 mark = float4(SurfaceDecode(surface.base.rgb * 2.0f) * 0.5f, surface.base.a);
+#endif
     // Under the froxel fog a mark drawn before vfog_apply is laid whole and fogged with the wall under it; one drawn
     // after it (the level's blended statics) is fogged at its own depth: one that covers in its colour, one that
     // multiplies brought toward no change by what the air leaves of it
 #if defined(USE_VFOG) && !defined(SURFACE_REFLECTION_FACE)
     [branch] if (VFOG_DRAWN) {
 #ifdef WALLMARK_MULTIPLY
-        float4 fogged = lerp(0.5f, surface.base, vfog_left(input.position_proj.xy, input.position_world));
-        return float4(surface_scene(fogged.rgb * 2.0f) * 0.5f, fogged.a);
+        return lerp(0.5f, mark, vfog_left(input.position_proj.xy, input.position_world));
 #else
         return float4(vfog_blended(surface_plain(surface.base.rgb, surface), input.position_proj.xy, input.position_world), surface.base.a);
 #endif
@@ -64,8 +66,7 @@ float4 shade_entry(surface_vertex input, surface_data surface)
 #endif
 #ifdef WALLMARK_MULTIPLY
     // One half leaves the wall as it is, in gamma and in linear
-    float4 mark = lerp(0.5f, surface.base, input.light.w);
-    return float4(surface_scene(mark.rgb * 2.0f) * 0.5f, mark.a);
+    return lerp(0.5f, mark, input.light.w);
 #else
     return float4(surface_plain(surface.base.rgb, surface), surface.base.a * input.light.w);
 #endif

@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "xrRender_console.h"
+#include "../../../shaders/common/debug_view.hlsli"
 #include "dxRenderDeviceRender.h"
+#include <cstdlib>
 
 bool UseWeaponRainDrops = true;
 
@@ -182,11 +184,14 @@ bool ForwardVelocityPass()
 u32 ps_r_debug_view = 0;
 xr_token debug_view_token[] = { { "off", 0 }, { "overdraw_raster", 1 }, { "overdraw_shaded", 2 }, { "clusters", 3 }, { "triangles", 4 }, { "instances", 5 }, { "materials", 6 }, { "lights", 7 },
 	{ "base", 8 }, { "normal", 9 }, { "roughness", 10 }, { "hemi", 11 }, { "lmap", 12 }, { "streaming", 13 }, { "lit", 14 }, { "highlight", 15 }, { "mirror", 16 }, { "heightfield", 17 }, { "velocity", 18 }, { "metalness", 19 }, { "wind", 20 },
-	{ "vfog_transmittance", 21 }, { "vfog_slice", 22 }, { nullptr, 0 } };
+	{ "vfog_transmittance", 21 }, { "vfog_slice", 22 },
+	{ "direct", DebugView_Direct }, { "skylight", DebugView_Skylight }, { "indirect", DebugView_Indirect }, { "indirect_ao", DebugView_IndirectAO }, { nullptr, 0 } };
+static_assert(std::size(debug_view_token) == DebugView_Count + 1);
 
 // The sky (ProceduralSky.cpp)
 u32 g_SkyModel = 0;
 xr_token SkyModelTokens[] = { { "textures", 0 }, { "procedural", 1 }, { nullptr, 0 } };
+float g_SkyGroundAlbedo = 0.29f;
 float g_SkyBrightness = 1.0f;
 float g_SkyHaze = 1.0f;
 u32 g_SkySun = 1;
@@ -362,6 +367,21 @@ int opt_dynamic = 0;
 
 float		ps_r2_df_parallax_h			= 0.02f;
 float		ps_r2_df_parallax_range		= 60.f;
+float g_HdrGray = 0.18f;
+float g_HdrMinEV = -4.0f;
+float g_HdrMaxEV = 2.0f;
+float g_HdrCurve = 0.0f;
+float g_HdrResponse = 0.65f;
+HdrLocalSettings g_HdrLocal;
+int g_HdrFixedLocal = 0;
+HdrToneSettings g_HdrTone;
+float g_HdrWhite = 0.18f;
+float g_HdrMired = 0.0f;
+float g_HdrTint = 0.8f;
+float g_HdrPull = 0.7f;
+float g_HdrField = 0.0f;
+int g_HdrProfile = 0;
+float g_HdrFixedEV = 0.0f;
 float		ps_r2_autoexposure_bias		= 0.0f;
 float		ps_r2_autoexposure_speed	= 1.f;
 bool		g_Bloom						= true;
@@ -562,6 +582,61 @@ public:
 #	include "StateManager/dx10SamplerStateCache.h"
 
 //-----------------------------------------------------------------------
+// Preserve the captured coefficients across user.ltx round trips.
+class HdrFloatCommand final : public CCC_Float
+{
+public:
+	using CCC_Float::CCC_Float;
+
+	void Execute(const char* Args) override
+	{
+		char* End = nullptr;
+		const float Input = std::strtof(Args, &End);
+		if (End == Args || !(Input >= min && Input <= max))
+		{
+			InvalidSyntax();
+			return;
+		}
+		*value = Input;
+	}
+
+	void Status(TStatus& Text) override
+	{
+		xr_sprintf(Text, sizeof(Text), "%.9g", *value);
+	}
+};
+
+// Old configs store the detail slope minus one. Save only the absolute setting.
+class HdrLocalLegacyCommand final : public IConsole_Command
+{
+public:
+	using IConsole_Command::IConsole_Command;
+
+	void Execute(const char* Args) override
+	{
+		char* End = nullptr;
+		const float Delta = std::strtof(Args, &End);
+		if (End == Args || !(Delta >= -1.0f && Delta <= 1.0f))
+		{
+			InvalidSyntax();
+			return;
+		}
+		g_HdrLocal.Detail = 1.0f + Delta;
+	}
+
+	void Status(TStatus& Text) override
+	{
+		xr_sprintf(Text, sizeof(Text), "%.7g", g_HdrLocal.Detail - 1.0f);
+	}
+
+	void Info(TInfo& Text) override
+	{
+		xr_strcpy(Text, "Detail slope offset [-1, 1], use r_hdr_local_detail for the absolute slope");
+	}
+
+	void Save(IWriter*) override {}
+};
+
 class CCC_tf_MipBias: public CCC_Float {
 public:
 	CCC_tf_MipBias(const char* N, float* v) : CCC_Float(N, v, -3.0f, 3.0f) {};
@@ -1032,6 +1107,7 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r_vfog_near", &g_VFogNear, 0.1f, 4.0f);
 	CMD4(CCC_Float, "r_vfog_density_scale", &g_VFogDensityScale, 0.0f, 10.0f);
 	CMD3(CCC_Token, "r_sky_model", &g_SkyModel, SkyModelTokens);
+	CMD4(CCC_Float, "r_sky_ground_albedo", &g_SkyGroundAlbedo, 0.0f, 1.0f);
 	CMD4(CCC_Float, "r_sky_brightness", &g_SkyBrightness, 0.1f, 4.0f);
 	CMD4(CCC_Float, "r_sky_haze", &g_SkyHaze, 0.0f, 10.0f);
 	CMD3(CCC_Token, "r_sky_sun", &g_SkySun, SkySunTokens);
@@ -1151,6 +1227,36 @@ RENDER_API void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r_rain_drops_transmission", &g_RainDropsTransmission, 0.f, 1.f);
 	CMD4(CCC_Float, "r_rain_drops_feather", &g_RainDropsFeather, 0.f, 1.f);
 
+	CMD4(CCC_Float, "r_hdr_gray", &g_HdrGray, 0.01f, 1.0f);
+	CMD4(CCC_Float, "r_hdr_min_ev", &g_HdrMinEV, -20.0f, 16.0f);
+	CMD4(CCC_Float, "r_hdr_max_ev", &g_HdrMaxEV, -20.0f, 16.0f);
+	CMD4(CCC_Float, "r_hdr_curve", &g_HdrCurve, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_hdr_response", &g_HdrResponse, 0.01f, 10.0f);
+	CMD1(HdrLocalLegacyCommand, "r_hdr_local");
+	CMD4(CCC_Integer, "r_hdr_fixed_local", &g_HdrFixedLocal, 0, 1);
+	CMD4(HdrFloatCommand, "r_hdr_local_shadows", &g_HdrLocal.Shadows, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_local_highlights", &g_HdrLocal.Highlights, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_local_detail", &g_HdrLocal.Detail, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_local_blend", &g_HdrLocal.Blend, 0.0f, 1.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_gamma", &g_HdrTone.Gamma, 1.0f, 3.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_surround", &g_HdrTone.Surround, 0.5f, 1.5f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_black", &g_HdrTone.Black, 0.0f, 1.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_white", &g_HdrTone.White, 2.0f, 200.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_glow", &g_HdrTone.Glow, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_red", &g_HdrTone.Red, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_gamut", &g_HdrTone.Gamut, 0.0f, 1.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_luma", &g_HdrTone.Luma, 0.0f, 1.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_rrt_sat", &g_HdrTone.RenderSaturation, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_odt_sat", &g_HdrTone.OutputSaturation, 0.0f, 2.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_mid", &g_HdrTone.Mid, 0.1f, 48.0f);
+	CMD4(HdrFloatCommand, "r_hdr_tone_high_slope", &g_HdrTone.HighSlope, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_hdr_wb", &g_HdrWhite, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_hdr_mired", &g_HdrMired, -200.0f, 200.0f);
+	CMD4(CCC_Float, "r_hdr_tint", &g_HdrTint, 0.0f, 2.0f);
+	CMD4(CCC_Float, "r_hdr_pull", &g_HdrPull, 0.0f, 1.0f);
+	CMD4(CCC_Float, "r_hdr_field", &g_HdrField, 0.0f, 1.0f);
+	CMD4(CCC_Integer, "r_hdr_profile", &g_HdrProfile, 0, 2);
+	CMD4(CCC_Float, "r_hdr_fixed_ev", &g_HdrFixedEV, -20.0f, 16.0f);
 	CMD4(CCC_Float, "r_exposure_bias", &ps_r2_autoexposure_bias, -10.0f, 10.0f);
 	CMD4(CCC_Float, "r_exposure_speed", &ps_r2_autoexposure_speed, 0.0f, 100.0f);
 	CMD4(CCC_Float, "r_tonemap_white", &ps_r2_tonemap_white, 1.0f, 16.0f);

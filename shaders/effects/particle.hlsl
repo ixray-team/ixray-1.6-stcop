@@ -44,6 +44,7 @@ void ps_main(v2p I, out IXRayForward O)
 {
     O = (IXRayForward)0;
     float4 result = I.c * s_base.Sample(smp_base, I.tc);
+    result.rgb = SceneFromGamma(result.rgb);
 
 #if defined(USE_SOFT_PARTICLES) && !defined(DISABLE_SOFT_PARTICLES)
     if (EDITOR_LIT)
@@ -54,16 +55,7 @@ void ps_main(v2p I, out IXRayForward O)
     }
 #endif
 
-   // clip(result.a - (0.01f / 255.0f));
-	result = EDITOR_LIT ? lerp(fog_color, result, I.fog) : result;
-    O.Color.xyz = SceneFromGamma(result.xyz);
-	
-#ifdef USE_PBR
-	O.Color.w = result.w;
-#else
-	O.Color.w = GammaToLinear(result.w);
-#endif
-	
+    O.Color = EDITOR_LIT ? lerp(float4(SceneFromGamma(fog_color.rgb), fog_color.a), result, I.fog) : result;
 	clip(O.Color.w - EPS);
 	
 #ifndef DISABLE_MOTION_VECTORS

@@ -133,7 +133,7 @@ void ps_main(in vf I, out IXRayForward O)
 #else
     float4 mark_texture = s_base.SampleLevel(smp_rtlinear, parallax_tc, 0.0);
 #endif
-	mark_texture.xyz = SceneFromGamma(mark_texture.xyz * mark_texture.w);
+	mark_texture.xyz = SceneFromGamma(mark_texture.xyz) * mark_texture.w;
 	mark_texture.w = 1.0f;
 	
 	O.Color = mark_texture;

@@ -31,12 +31,24 @@ c decal_layer
 c depth_pyramid
 c gtao_filter
 c gtao_history
+c hdr_bias
+c hdr_blur
+c hdr_debug
+c hdr_display
+c hdr_eye
+c hdr_field
+c hdr_field_sdr
+c hdr_grade
+c hdr_grid
+c hdr_histogram
+c hdr_stats
 c light_tiles
 c mirror_ibl
 c mirror_ibl MIRROR_IBL_BOX=1
 c mirror_ibl MIRROR_IBL_FILTERED=1
 c skin
 c sky_cube
+c sky_diffuse
 c sky_view
 c sslr_filter
 c sslr_hiz_reduce
@@ -59,6 +71,7 @@ p cloud_sky
 p cloud_wisps
 p clouds
 p combine_2
+p combine_2 USE_HDR_CAMERA=1
 p combine_mblur
 p combine_plain
 p combine_velocity

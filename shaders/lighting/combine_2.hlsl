@@ -2,6 +2,9 @@
 #include "common\mblur.hlsli"
 #include "postfx\dof.hlsli"
 
+#ifdef USE_HDR_CAMERA
+#include "postfx\hdr_apply.hlsli"
+#endif
 Texture3D s_lut : register(t25);
 
 #include "common\post_cb.hlsli"
@@ -19,6 +22,17 @@ float3 ps_main(PSInputFullscreen I) : SV_Target
 #ifdef USE_SURFACE_CLASSIC
     Color = pow(Color, 2.2f);
 #else
+#ifndef USE_HDR_CAMERA
+    // Keep the scene target in light units for the meter. Apply lit's grey material only on display.
+    [branch]
+    if (spp_params.z > 0.0f)
+    {
+        if (s_position.SampleLevel(smp_nofilter, I.texcoord, 0).x < 1.0f)
+        {
+            Color *= pow(0.5f, 2.2f);
+        }
+    }
+#endif
     // What the froxel fog hides of a pixel is seen through air that scatters it: by scatter_params.x of that share the
     // pixel gives way to the scene blurred around it, of the pixels the fog hides alone (s_scatter over its alpha). A
     // pixel the fog does not hide, the hands, a near wall, keeps its colour and is in no other pixel's blur. Before the
@@ -38,15 +52,35 @@ float3 ps_main(PSInputFullscreen I) : SV_Target
         }
     }
 
+#ifdef USE_HDR_CAMERA
+    [branch]
+    if (HdrCamera.w > 0)
+    {
+        Color *= HdrFieldGain(I.hpos.xy / HdrSize.xy, s_hdr_stats[uint2(2, 0)].xyz, s_hdr_stats[uint2(3, 0)].xyz);
+    }
+#endif
+
     // bloom_params.x: the bloom amount, zero without bloom. The bloom was built from this frame's own colours, which
     // already stand where the other frame's do after it makes room for its bloom: it is added, and nothing is taken
     // away for it
     [branch]
     if (bloom_params.x > 0.0f)
     {
+#ifdef USE_HDR_CAMERA
+        Color += s_bloom.SampleLevel(smp_rtlinear, min(I.texcoord, HdrBloom.zw), 0).rgb * 0.1666f * bloom_params.x;
+#else
         Color += s_bloom.Sample(smp_rtlinear, I.texcoord).rgb * 0.1666f * bloom_params.x;
+#endif
     }
 #endif
+#ifdef USE_HDR_CAMERA
+    Color = ApplyCamera(Color, I.hpos.xy, I.texcoord);
+    if (HdrCamera.x == 1)
+    {
+        // The reference profile ends here, before display looks, saturation and vignette.
+        return Color;
+    }
+#else
     Color *= exp2(bloom_params.w);
 
     // The exposure and its tone curve are set up for display values: the stops, the toe and where the curve starts
@@ -58,11 +92,12 @@ float3 ps_main(PSInputFullscreen I) : SV_Target
     Color = CommerceToneMapping(pow(max(Color, 0.0f), 1.0f / 2.2f) * Exposure, tonemap_params.x, tonemap_params.y, TonemapChannelMix, tonemap_params.z);
 #endif
 
-// Low shading quality shows the baked frame as it is lit: no grading either
-#ifndef USE_SURFACE_CLASSIC
-#ifdef USE_CGIM_COLOR_TWEAK
-	Color = Uncharted2Tonemap(Color);
+#if defined(USE_CGIM_COLOR_TWEAK) && !defined(USE_SURFACE_CLASSIC)
+    Color = Uncharted2Tonemap(Color);
 #endif
+#endif
+
+#ifndef USE_SURFACE_CLASSIC
 	
 #ifdef USE_LUT_TEXTURE
  	Color = s_lut.Sample(smp_rtlinear, saturate(Color)).xyz;

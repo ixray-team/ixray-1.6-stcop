@@ -13,6 +13,9 @@ void CRenderTarget::PhaseGammaApply(GfxCmdList& Cmd, IRHIRenderTargetView* Desti
 	float contrast = dxRenderDeviceRender::Instance().m_Gamma.fContrast;
 	float gamma = dxRenderDeviceRender::Instance().m_Gamma.fGamma;
 
+#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
+	const Fvector4 Controls = { gamma, brightness, contrast, 0.0f };
+#endif
 	brightness = (brightness - contrast) * 0.25f;
 	contrast = contrast * 0.5f + 0.5f;
 	gamma = 1.0f / std::max(EPS_S, gamma);
@@ -42,4 +45,11 @@ void CRenderTarget::PhaseGammaApply(GfxCmdList& Cmd, IRHIRenderTargetView* Desti
 		Cmd.Constants.Write<CBFrame>().color_grading.set(color_grading.r, color_grading.g, color_grading.b, 0.0f);
 		Cmd.Constants.Write<CBPass>().c_scale.set(float(Shown.x1), float(Shown.y1), w / float(std::max(Shown.width(), 1)), h / float(std::max(Shown.height(), 1)));
 	});
+#if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
+	// The game picture is shader-readable here, before ImGui scales it and draws the panels.
+	if (!Destination && Target == GRHI->RenderRTV)
+	{
+		CameraPost.CaptureOutput(Cmd, *this, Target->GetSurface(), Controls);
+	}
+#endif
 }

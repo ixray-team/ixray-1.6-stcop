@@ -13,7 +13,6 @@ struct PSInput
 
 #include "common\shadow.hlsli"
 
-#define SUN_SHAFTS_QUALITY 3
 
 #if !Volumetric_Alternative
 #if SUN_SHAFTS_QUALITY == 1
@@ -111,7 +110,7 @@ float4 ps_main(PSInput I) : SV_Target
     float saturation = 0.4f * dot(O.View, -Ldynamic_dir.xyz) + 0.6f;
     res *= saturation;
 
-    return SceneFromGamma(res * Ldynamic_color);
+    return res * SceneFromGamma(Ldynamic_color);
 #endif // SUN_SHAFTS_QUALITY
 }
 
@@ -183,12 +182,7 @@ static const float EXTINCTION_SCALE = 1.0f / 3.0f; // part of the density that d
     float4 ShadowOrigin = mul(m_shadow_sun[2], float4(RayOrigin, 1.0f));
     float4 ShadowDirection = mul(m_shadow_sun[2], float4(RayDirection, 0.0f));
 
- #ifndef USE_LEGACY_LIGHT
-    float3 fogTint = (fog_color.rgb); // remove gamma converstion later
- #else
-    float3 fogTint = fog_color.xyz * fog_color.xyz;
- #endif
-
+    float3 fogTint = SceneFromGamma(fog_color.rgb);
     fogTint /= max(max(fogTint.r, fogTint.g), fogTint.b + EPS_S);
 
     float density = max(sun_shafts_intensity.w, 0.f);
@@ -198,7 +192,7 @@ static const float EXTINCTION_SCALE = 1.0f / 3.0f; // part of the density that d
     float3 sigma_a = sigma_t * (1.f - SCATTER_RATIO) * absorbTint;
     float3 sigma_t_rgb = (sigma_s + sigma_a) * EXTINCTION_SCALE;
 
-    float3 sunCol = (Ldynamic_color.rgb); // i wont use gamma here, remove it later
+    float3 sunCol = SceneFromGamma(Ldynamic_color.rgb);
 
     float3 Ldir = normalize(Ldynamic_dir.xyz);
 
@@ -269,12 +263,7 @@ static const float EXTINCTION_SCALE = 1.0f / 3.0f; // part of the density that d
     float3 fogNeutral = lerp(fogTint, Luminance(fogTint), 0.6f);
     radiance = lerp(radiance, fogNeutral * Luminance(radiance), tFar);
 
- #ifdef USE_LEGACY_LIGHT
-    radiance = sqrt(radiance);
- #endif
-
-     // The march sums as the old light model did, in gamma values: the scene takes them decoded
-     return float4(SceneFromGamma(radiance), 1.0f);
+    return float4(radiance, 1.0f);
 
 #endif //SUN_SHAFTS_QUALITY
 }

@@ -69,6 +69,8 @@ CBUFFER(CBFrame, 0)
 	float4 cloud_drift_erosion; // xyz: the same for the noise that frays their edges
 	float def_aref;
 	uint surface_options; // the bits of surface_options.hlsli
+	float4 sky_diffuse_params; // x: blend with SH, y: linear scale, z: ground albedo, w: sky brightness
+	float4 sky_ground_sun; // steady direct light on horizontal ground under the clouds
 CBUFFER_END
 
 CBUFFER(CBView, 1)
@@ -188,7 +190,22 @@ CBUFFER_END
 
 // Holds register 8 in the list of blocks: the level's frame binds its SceneForwardBlock there
 CBUFFER(CBFree, 8)
-	float4 free_reserved;
+	// HDR camera. Keep this block within the one 256-byte slot already streamed for it.
+	float4 HdrWhite; // strength, pull to daylight, mired shift, tint scale
+	float4 HdrLooks; // procedural, combined, masked, SDR decode power during histogram capture
+	float4 HdrDepth[2]; // fade in start/end, fade out start/end
+	float4 HdrBloom; // output texel, last bloom texel center
+	float4 HdrGrid; // inverse allocated grid and broad sizes
+	float4 HdrLocal; // shadow, highlight and detail slopes, broad mix. Blur dispatch uses axis and inverse size.
+	float4 HdrSize; // output and meter extents
+	float4 HdrRender; // render extent, histogram stripes, bloom scale
+	float4 HdrTime; // dt, keep history, response, bias
+	float4 HdrExposure; // gray, EV limits, curve weight
+	float4 HdrCamera; // profile, fixed EV, local enabled, field strength
+	// Display and grading LUT bakes share these registers.
+	float4 HdrRanges[2];
+	float4 HdrWeights;
+	float4 HdrLayers; // linear, log, base weight, reserved
 CBUFFER_END
 
 #define DRAW_SOURCE_STATIC 0u

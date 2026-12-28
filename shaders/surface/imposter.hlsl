@@ -53,7 +53,10 @@ surface_data fetch_entry(surface_vertex input)
     clip(surface.base.a - m_AlphaRef);
 #endif
     float hemi = lerp(hemi0, hemi1, input.detail.z);
-    surface.light = input.light.rgb * (0.5f + 0.5f * hemi);
+    surface.light = ForwardDiffuse(input.light.rgb, input.normal, input.tint.g) * (0.5f + 0.5f * hemi);
+    if (DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+        surface.sun = input.sun * (0.5f + 0.5f * hemi);
+    }
     surface.detail = 0.5f;
     surface.specular = 0.0f;
     surface.mirror = 0.0f;

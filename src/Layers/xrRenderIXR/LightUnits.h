@@ -62,6 +62,7 @@ public:
 
 	// How much of the light is by this unit, the rest as the weather has it: none with its own sky (sky_cubemap 1)
 	float Share = 0.0f;
+	float DiffuseScale = 0.0f;
 	// What the level's shaders take for the light of an open sky, and the colour of the far fog; gamma
 	Fvector3 Hemi = { 0.0f, 0.0f, 0.0f };
 	Fvector3 FogColour = { 0.0f, 0.0f, 0.0f };

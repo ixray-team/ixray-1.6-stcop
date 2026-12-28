@@ -27,12 +27,11 @@
 #define SURFACE_MODEL_REACH(props) saturate((props).x * 2.0f)
 #endif
 
-// The sun a vertex without a normal map hands over. The pixel decodes it whole above low shading quality, so the
-// cosine goes encoded: decoded as it was, a wall the sun grazes took a tenth of what a mapped one takes
+// Decode the source colour before applying facing or interpolating vertex radiance.
 #ifdef USE_SURFACE_CLASSIC
 #define SURFACE_VERTEX_SUN(normal) r1_v_sun(normal)
 #else
-#define SURFACE_VERTEX_SUN(normal) (L_sun_color.xyz * pow(saturate(dot(normal, -L_sun_dir_w.xyz)), 1.0f / 2.2f))
+#define SURFACE_VERTEX_SUN(normal) (SurfaceRadiance(L_sun_color.xyz) * saturate(dot(normal, -L_sun_dir_w.xyz)))
 #endif
 
 #ifdef SURFACE_CLUSTER
@@ -44,6 +43,24 @@ float3 surface_tree_sway(float3 position, float3x4 xform, float weight)
     return tree_place(position, float3(xform._14, xform._24, xform._34), root_wind, trees_wind_field.w != 0.0f, wave, wind.xyz, weight);
 }
 #endif
+
+// The tree's encoded base can include baked light. Keep it while replacing
+// the directional part with the same sky endpoint used by ForwardDiffuse.
+void ForwardTree(inout surface_vertex output, float4 scaled, float3 normal, bool dynamic_light)
+{
+    float3 base = dynamic_light ? L_ambient.xyz : scaled.xyz;
+    float share = saturate(0.75f + 0.25f * normal.y) * scaled.w * (dynamic_light ? 0.5f : 1.0f);
+    output.light.rgb = ForwardHemi(base, L_hemi_color.xyz, share);
+    if (sky_diffuse_params.x > 0.0f) {
+        float access = saturate(scaled.w);
+        float3 light = ForwardHemi(L_ambient.xyz, L_hemi_color.xyz, access);
+        if (FORWARD_LIGHT_VIEW != DebugView_Skylight) {
+            light += SurfaceRadiance(base) - SurfaceRadiance(L_ambient.xyz);
+        }
+        output.light.rgb = lerp(output.light.rgb, light, sky_diffuse_params.x);
+        output.tint.g = 1.0f + access;
+    }
+}
 
 surface_vertex vs_main(PULL_INPUT)
 {
@@ -110,14 +127,14 @@ surface_vertex vs_main(PULL_INPUT)
 #endif
 #endif
     output.uv.xy = vertex.tc.xy;
-    output.light = float4((normal.y * 0.5f + 0.5f) * model_props.w * L_hemi_color.xyz + L_ambient.xyz, r1_fog_depth(output.position_proj.w));
+    float model_access = lerp((normal.y * 0.5f + 0.5f) * model_props.w, saturate(model_props.w), sky_diffuse_params.x);
+    output.light = float4(ForwardHemi(L_ambient.xyz, L_hemi_color.xyz, model_access), r1_fog_depth(output.position_proj.w));
 #if (FEATURE_SET) & SurfaceMask_Bump
     // From medium shading quality up a model takes the sky's light as the dynamic renderer gives it: by the six
-    // faces of the cube its tracker measured where it stands. The hemi colour of this frame is half of what that
-    // renderer's ambient cube gives of it, and is doubled and decoded in the end
+    // faces of the cube its tracker measured where it stands.
     float3 cube_faces = (normal < 0.0f) ? -model_cube_neg : model_cube_pos;
     float sky_share = saturate(dot(cube_faces, normal));
-    output.light.rgb = sky_share * L_hemi_color.xyz + L_ambient.xyz;
+    output.light.rgb = ForwardHemi(L_ambient.xyz, L_hemi_color.xyz, sky_share);
 #endif
 #if defined(SURFACE_VELOCITY) && defined(SURFACE_CLUSTER)
     float4 position_old = vertex.P;
@@ -146,14 +163,15 @@ surface_vertex vs_main(PULL_INPUT)
     output.detail = float4(vertex.tc.xy * model_detail_scale, calc_detail(output.position_world));
 #endif
 #if (FEATURE_SET) & SurfaceMask_Bump
-    output.sun = SURFACE_MODEL_SUN(model_props) * L_sun_color.xyz;
+    output.sun = SURFACE_MODEL_SUN(model_props) * SurfaceRadiance(L_sun_color.xyz);
     output.tint.r = SURFACE_MODEL_REACH(model_props);
     output.tint.g = 1.0f + sky_share;
     output.tangent = mul((float3x3)model_world, vertex.T);
     output.binormal = mul((float3x3)model_world, vertex.B);
 #else
-    output.sun = SURFACE_MODEL_SUN(model_props) * calc_sun(normal);
+    output.sun = SURFACE_MODEL_SUN(model_props) * SurfaceRadiance(L_sun_color.xyz) * r1_lambert(dot(normal, -L_sun_dir_w.xyz));
     output.tint.r = SURFACE_MODEL_REACH(model_props);
+    output.tint.g = sky_diffuse_params.x > 0.0f ? 1.0f + model_access : 0.0f;
 #endif
 #if (FEATURE_SET) & SurfaceMask_Environment
     output.reflection = calc_reflection(output.position_world, normal);
@@ -195,8 +213,14 @@ surface_vertex vs_main(PULL_INPUT)
     output.uv = float4(DecodeUV(view_b.TF, view_b.UV), DecodeUV(view_a.TF, view_a.UV));
     output.detail.z = fade.y;
     output.tint.a = fade.x;
+    output.tint.g = baked.w;
     baked.rgb = surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : baked.rgb;
-    output.light.rgb = baked.rgb + L_hemi_color.xyz * baked.w + L_sun_color.xyz * sun * (1.0f + 0.7f * dot(normal, L_sun_dir_w.xyz)) + L_ambient.xyz;
+    float3 card_sun = SurfaceRadiance(L_sun_color.xyz) * sun * (1.0f + 0.7f * dot(normal, L_sun_dir_w.xyz));
+    output.light.rgb = ForwardBaked(baked.rgb, L_hemi_color.xyz, baked.w) + card_sun;
+    if (DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+        output.light.rgb = ForwardBaked(baked.rgb, L_hemi_color.xyz, baked.w);
+        output.sun = card_sun;
+    }
     output.light.w = r1_fog(position_world);
     output.position_world = position_world;
     output.normal = normal;
@@ -206,15 +230,17 @@ surface_vertex vs_main(PULL_INPUT)
     PulledVertex vertex = pulled.vertex;
     float4 position_world = float4(pulled.position_world, 1.0f);
 #ifdef USE_SURFACE_CLASSIC
-    float3 light = (L_ambient.rgb + L_hemi_color.rgb * abs(pulled.hemi)) * pulled.shade;
+    float3 light = ForwardHemi(L_ambient.rgb, L_hemi_color.rgb, abs(pulled.hemi)) * pulled.shade;
 #else
-    // The sky reaches a blade no more than its side turned to the eye looks up: AmbientLight of commonmbient.hlsli
+    // Keep the old blade cap only for the share lit by the weather texture.
     float3 to_eye = normalize(pulled.normal) * (dot(pulled.normal, eye_position - pulled.position_world) < 0.0f ? -1.0f : 1.0f);
-    float3 light = (L_ambient.rgb + L_hemi_color.rgb * min(abs(pulled.hemi), to_eye.y * 0.25f + 0.5f)) * pulled.shade;
+    float grass_access = lerp(min(abs(pulled.hemi), to_eye.y * 0.25f + 0.5f), abs(pulled.hemi), sky_diffuse_params.x);
+    float3 light = ForwardHemi(L_ambient.rgb, L_hemi_color.rgb, grass_access) * pulled.shade;
+    output.tint.g = sky_diffuse_params.x > 0.0f ? 1.0f + grass_access * pulled.shade : 0.0f;
 #endif
 #ifdef USE_SURFACE_CLASSIC
     float3 detail_normal = float3(0.0f, 1.0f, 0.0f);
-    float3 sun = L_sun_color.rgb * (sign(pulled.hemi) * 0.25f + 0.25f) * pulled.shade;
+    float3 sun = SurfaceRadiance(L_sun_color.rgb) * (sign(pulled.hemi) * 0.25f + 0.25f) * pulled.shade;
 #else
     // The sun on a blade as the frame that shades a pixel once has it: all of it where the blade's place is open to
     // the sun, by how the side of the blade turned to the eye faces it. The pixel turns the model's normal to the
@@ -222,7 +248,7 @@ surface_vertex vs_main(PULL_INPUT)
     float3 detail_normal = normalize(pulled.normal);
     // High lighting quality takes nothing that was baked: where the sun reaches a blade is the cascades' answer,
     // not that of the sun the level was baked with
-    float3 sun = L_sun_color.rgb * (surface_option(SURFACE_OPTION_DYNAMIC) ? 1.0f : sign(pulled.hemi) * 0.5f + 0.5f) * pulled.shade;
+    float3 sun = SurfaceRadiance(L_sun_color.rgb) * (surface_option(SURFACE_OPTION_DYNAMIC) ? 1.0f : sign(pulled.hemi) * 0.5f + 0.5f) * pulled.shade;
     output.detail = float4(0.0f, 0.0f, 0.0f, pulled.scatter);
 #endif
     output.material = pulled.material | debug_tag(DrawId, DrawId, VertexId / 3u);
@@ -234,8 +260,9 @@ surface_vertex vs_main(PULL_INPUT)
     float3x3 turn = detail_turn(float4(instance.quat, sqrt(max(0.0f, 1.0f - dot(instance.quat, instance.quat)))));
     float4 position_world = float4(mul(turn, vertex.P * instance.scale) + instance.pos, 1.0f);
     float3 detail_normal = float3(0.0f, 1.0f, 0.0f);
-    float3 light = L_ambient.rgb + L_hemi_color.rgb * abs(instance.hemi);
-    float3 sun = L_sun_color.rgb * (sign(instance.hemi) * 0.25f + 0.25f);
+    float3 light = ForwardHemi(L_ambient.rgb, L_hemi_color.rgb, abs(instance.hemi));
+    float grass_access = abs(instance.hemi);
+    float3 sun = SurfaceRadiance(L_sun_color.rgb) * (sign(instance.hemi) * 0.25f + 0.25f);
 #if !((FEATURE_SET) & SurfaceMask_Still)
     float sway = calc_cyclic(dot(position_world, wave));
     float rigidity = DecodeS16x2(vertex.X).x / 2048.0f;
@@ -243,11 +270,16 @@ surface_vertex vs_main(PULL_INPUT)
     float shade = consts.w + consts.z * max(0.0f, sway) * rigidity;
     light *= shade;
     sun *= shade;
+    grass_access *= shade;
 #endif
+    output.tint.g = sky_diffuse_params.x > 0.0f ? 1.0f + grass_access : 0.0f;
 #endif
     output.position_proj = mul(m_VP, position_world);
     output.uv.xy = vertex.UV;
-    output.light = float4(saturate(light), r1_fog(position_world.xyz));
+#if defined(USE_SURFACE_CLASSIC) || defined(USE_DEPTH_PREPASS)
+    light = saturate(light);
+#endif
+    output.light = float4(light, r1_fog(position_world.xyz));
     output.sun = sun;
     output.tint.r = 1.0f;
     output.position_world = position_world.xyz;
@@ -300,24 +332,24 @@ surface_vertex vs_main(PULL_INPUT)
 #if (FEATURE_SET) & SurfaceMask_Bump
     output.tangent = tangent;
     output.binormal = binormal;
-    output.sun = L_sun_color.xyz;
+    output.sun = SurfaceRadiance(L_sun_color.xyz);
 #else
     output.sun = SURFACE_VERTEX_SUN(normal);
 #ifdef SURFACE_OLD_LEAF
-    // The pixel takes the vertex's sun as it is: what comes through the leaf joins it here, encoded as the cosine is
+    // The pixel takes the sum of reflected and transmitted sunlight.
     if (SURFACE_IS_LEAF(kind)) {
         float leaf_facing = dot(normalize(normal), -L_sun_dir_w.xyz);
-        output.sun = L_sun_color.xyz * pow(pow(r1_lambert(leaf_facing), 2.2f) + pow(surface_through(-leaf_facing), 2.2f), 1.0f / 2.2f);
+        output.sun = SurfaceRadiance(L_sun_color.xyz) * (r1_lambert(leaf_facing) + surface_through(-leaf_facing));
     }
 #endif
 #endif
 
     if (is_tree) {
         bool is_dynamic = surface_option(SURFACE_OPTION_DYNAMIC);
-        output.light.rgb = (is_dynamic ? L_ambient.xyz : tree_scaled.xyz) + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * tree_scaled.w * (is_dynamic ? 0.5f : 1.0f);
+        ForwardTree(output, tree_scaled, normal, is_dynamic);
         output.tint.r = baked * tree_sun.x + tree_sun.y;
     } else if (kind & SCENE_MATERIAL_VERTEX_LIT) {
-        output.light.rgb = (surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz) + r1_v_hemi(normal) * baked + L_ambient.xyz;
+        output.light.rgb = ForwardBaked(surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz, r1_v_hemi(normal), baked);
         output.tint.r = DecodeU8x4(vertex.C).y;
         output.tint.g = 1.0f + baked;
     } else {
@@ -395,9 +427,9 @@ surface_vertex vs_main(PULL_INPUT)
 #endif
 
 #if SURFACE_LIGHT(FEATURE_SET) == SurfaceLight_Vertex
-    output.light.rgb = (surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz) + r1_v_hemi(normal) * DecodeU8x4(vertex.C).x + L_ambient.xyz;
+    output.light.rgb = ForwardBaked(surface_option(SURFACE_OPTION_DYNAMIC) ? 0.0f : DecodeU8x4(vertex.X).xyz, r1_v_hemi(normal), DecodeU8x4(vertex.C).x);
 #if (FEATURE_SET) & SurfaceMask_Bump
-    output.sun = L_sun_color.xyz;
+    output.sun = SurfaceRadiance(L_sun_color.xyz);
 #else
     output.sun = SURFACE_VERTEX_SUN(normal);
 #endif
@@ -409,20 +441,20 @@ surface_vertex vs_main(PULL_INPUT)
     // High lighting quality takes no baked lamp here either: a truck by a baked fire stayed lit by it at night while
     // the ground around it was not
     bool is_dynamic = surface_option(SURFACE_OPTION_DYNAMIC);
-    output.light.rgb = (is_dynamic ? L_ambient.xyz : scaled.xyz) + L_hemi_color.xyz * saturate(0.75f + 0.25f * normal.y) * scaled.w * (is_dynamic ? 0.5f : 1.0f);
+    ForwardTree(output, scaled, normal, is_dynamic);
 #if (FEATURE_SET) & SurfaceMask_Bump
-    output.sun = L_sun_color.xyz;
+    output.sun = SurfaceRadiance(L_sun_color.xyz);
 #elif defined(SURFACE_OLD_LEAF)
-    // The pixel takes the vertex's sun as it is: what comes through the leaf joins it here, encoded as the cosine is
+    // The pixel takes the sum of reflected and transmitted sunlight.
     float leaf_facing = dot(normalize(normal), -L_sun_dir_w.xyz);
-    output.sun = L_sun_color.xyz * pow(pow(r1_lambert(leaf_facing), 2.2f) + pow(surface_through(-leaf_facing), 2.2f), 1.0f / 2.2f);
+    output.sun = SurfaceRadiance(L_sun_color.xyz) * (r1_lambert(leaf_facing) + surface_through(-leaf_facing));
 #else
     output.sun = SURFACE_VERTEX_SUN(normal);
 #endif
     output.tint.r = baked * tree_sun.x + tree_sun.y;
 #elif (FEATURE_SET) & SurfaceMask_Bump
     output.light.rgb = r1_v_hemi(normal);
-    output.sun = L_sun_color.xyz;
+    output.sun = SurfaceRadiance(L_sun_color.xyz);
 #else
     output.light.rgb = r1_v_hemi(normal);
     output.sun = SURFACE_VERTEX_SUN(normal);
@@ -462,6 +494,8 @@ surface_vertex vs_main(PULL_INPUT)
 // The tiles of the screen that say which local lights reach a pixel
 #include "common\light_lists.hlsli"
 
+void AddSurfaceLights(surface_vertex input, inout surface_data surface);
+
 float4 shade_surface(surface_vertex input)
 {
     surface_data surface = fetch_entry(input);
@@ -477,6 +511,12 @@ float4 shade_surface(surface_vertex input)
         surface.base.rgb *= input.position_proj.z < 0.02f ? 1.0f : tint;
     }
 #endif
+    AddSurfaceLights(input, surface);
+    return shade_entry(input, surface);
+}
+
+void AddSurfaceLights(surface_vertex input, inout surface_data surface)
+{
 #if defined(USE_SURFACE_LIGHTS) && !defined(SURFACE_NO_LIGHTS) && SURFACE_LIGHT(FEATURE_SET) != SurfaceLight_None
     uint light_count = (uint)g_surface_lights[0].position.x;
 #ifdef SURFACE_REFLECTION_FACE
@@ -518,17 +558,14 @@ float4 shade_surface(surface_vertex input)
 #ifdef USE_SURFACE_CLASSIC
             // Low shading quality adds a local light to the baked light, as the classic frame did
             light_shading_data shading = { light.color.rgb * shape * falloff, light_dir };
-            surface.light += light_entry(input, surface, shading);
+            if (DEBUG_LIGHT_VIEW(FORWARD_LIGHT_VIEW)) {
+                surface.local += light_entry(input, surface, shading);
+            } else {
+                surface.light += light_entry(input, surface, shading);
+            }
 #else
-            // A light's colour is a gamma value, as the dynamic renderer's local lights take it, and so is what it projects
-            light_shading_data shading = { pow(max(light.color.rgb * shape, 0.0f), 2.2f) * falloff, light_dir };
-#ifdef USE_LEGACY_LIGHT
-            // The old light model adds it as a gamma value, its falloff with it; its highlight stays linear light
-            light_shading_data added = { max(light.color.rgb * shape, 0.0f) * falloff, light_dir };
-            surface.local += light_entry(input, surface, added);
-#else
+            light_shading_data shading = { SurfaceDecode(light.color.rgb) * shape * falloff, light_dir };
             surface.local += light_entry(input, surface, shading);
-#endif
 #endif
 #if (FEATURE_SET) & SurfaceMask_Bump
             surface.specular += shading.color * surface_highlight(surface, normalize(eye_position - input.position_world), light_dir) * SURFACE_HIGHLIGHT_LINEAR;
@@ -537,10 +574,16 @@ float4 shade_surface(surface_vertex input)
         }
     }
 #endif
-    return shade_entry(input, surface);
 }
 
 // The pixel of a debug view, see debug_view.hlsli
+float3 DebugSceneColour(uint Mode, float3 Colour)
+{
+    // Layer counts and measured radiance are already in scene units.
+    bool Measured = Mode <= DebugView_OverdrawShaded || Mode == DebugView_Lmap || DEBUG_LIGHT_VIEW(Mode) || Mode == DebugView_Highlight || Mode == DebugView_Mirror;
+    return Measured ? Colour : SurfaceDecode(Colour);
+}
+
 float4 debug_surface(surface_vertex input)
 {
     uint mode = DEBUG_VIEW;
@@ -580,11 +623,21 @@ float4 debug_surface(surface_vertex input)
     } else if (mode == DebugView_Metalness) {
         color = surface.metalness < 0.0f ? float3(0.05f, 0.1f, 0.4f) : (float3)surface.metalness;
     } else if (mode == DebugView_Lmap) {
+#ifdef USE_SURFACE_CLASSIC
         color = surface.light * 2.0f;
-    } else if (mode == DebugView_Lit) {
-        color = pow(surface_lit(surface), 1.0f / 2.2f) * 0.5f;
+#else
+        color = surface.light;
+#endif
+    } else if (DEBUG_LIGHT_VIEW(mode)) {
+        if (mode == DebugView_Direct || mode == DebugView_Lit) {
+            AddSurfaceLights(input, surface);
+        }
+        color = mode == DebugView_Lit ? surface_lit(surface) : mode == DebugView_Direct ? surface.sun + surface.local : surface.light;
+#ifdef USE_SURFACE_CLASSIC
+        color = pow(max(color, 0.0f), 1.0f / 2.2f) * 0.5f;
+#endif
     } else if (mode == DebugView_Highlight) {
-        color = pow(max(surface.specular, 0.0f), 1.0f / 2.2f);
+        color = surface.specular;
     } else if (mode == DebugView_Mirror) {
         color = surface.mirror;
     } else if (mode == DebugView_Heightfield) {
@@ -809,7 +862,7 @@ prepass_output ps_main(surface_vertex input)
     kept.hemi = sky_reach;
 #if (FEATURE_SET) & SurfaceMask_Bump
     is_mapped = true;
-    kept.hemi *= lerp(1.0f, (0.5f + 0.5f * kept.normal.y) / max(0.5f + 0.5f * flat.y, 0.25f), 0.3f) * (matter.is_pbr ? matter.occlusion : 1.0f);
+    kept.hemi *= lerp(1.0f, (0.5f + 0.5f * kept.normal.y) / max(0.5f + 0.5f * flat.y, 0.25f), 0.3f * (1.0f - sky_diffuse_params.x)) * (matter.is_pbr ? matter.occlusion : 1.0f);
     thin_roughness = matter.is_pbr ? matter.roughness : surface_roughness_wide(matter.wet_normal, normalize(eye_position - input.position_world), surface_kind() * 0.25f + 0.15f);
     thin_roughness = lerp(lerp(thin_roughness, min(0.2f, thin_roughness), matter.wet), 0.03f, matter.puddle);
 #endif
@@ -868,7 +921,7 @@ oit_output ps_main(surface_vertex input)
         discard;
 #else
         colour = debug_surface(input);
-        colour.rgb = surface_scene(colour.rgb);
+        colour.rgb = DebugSceneColour(DEBUG_VIEW, colour.rgb);
 #endif
     } else {
         colour = shade_surface(input);
@@ -910,7 +963,7 @@ float4 ps_main(surface_vertex input) : SV_Target
         float4 shown = debug_surface(input);
         // A count of layers is summed by the blend: its step goes in as it is, as the pass that counts what is shaded
         // writes it. Decoded, a layer added a tenth of that pass's step and the two counts did not compare
-        shown.rgb = DEBUG_VIEW <= DebugView_OverdrawShaded ? shown.rgb : surface_scene(shown.rgb);
+        shown.rgb = DebugSceneColour(DEBUG_VIEW, shown.rgb);
         return shown;
 #endif
     }

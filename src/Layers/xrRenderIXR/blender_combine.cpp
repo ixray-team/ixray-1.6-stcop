@@ -12,8 +12,13 @@ void	CBlender_combine::Compile(CBlender_Compile& C)
 
 	switch (C.iElement)
 	{
+	case 1:
 	case 2:
 	{
+		if (C.iElement == 1)
+		{
+			C.AddDefine("USE_HDR_CAMERA", "1");
+		}
 		auto is_loot_present = !!FS.exist(_game_textures_, "shaders\\lut.dds");
 		is_loot_present |= !!FS.exist("$level$", "shaders\\lut.dds");
 

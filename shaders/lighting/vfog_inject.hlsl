@@ -336,7 +336,7 @@ float3 vfog_lamp_light(float2 uv, uint3 froxel, uint2 lamps, float near, float f
                         float3 shape = surface_lamp_shape(light, at, 0.0f, to_light);
 
                         if (shape.x >= 0.0f) {
-                            lit += reach * pow(shape, 2.2f);
+                            lit += reach * shape;
                             weight += reach;
                         }
                     }
@@ -346,7 +346,7 @@ float3 vfog_lamp_light(float2 uv, uint3 froxel, uint2 lamps, float near, float f
                     share = lit / weight;
                 } else {
                     float3 shape = surface_lamp_shape(light, best_at, 0.0f, light.position.xyz - best_at);
-                    share = shape.x >= 0.0f ? pow(shape, 2.2f) : 0.0f;
+                    share = shape.x >= 0.0f ? shape : 0.0f;
                 }
             }
 
@@ -584,7 +584,7 @@ void cs_main(uint3 froxel : SV_DispatchThreadID, uint3 group : SV_GroupID, uint 
 
 #ifdef USE_SURFACE_SUN_SHADOWS
         // The sun by its cascades and, past them, the level's heightfield, as a surface with no normal there: the
-        // answer a gamma value as a surface decodes it, the mean over the froxel's points. Not looked up with no sun,
+        // mean visibility over the froxel's points. Not looked up with no sun,
         // and a frame with none leaves no history to the next (VolumetricFog::Light): what is written then is no share
         float2 at_uv;
         float sun_count = is_kept ? 1.0f : vfog_medium.z;
@@ -598,7 +598,7 @@ void cs_main(uint3 froxel : SV_DispatchThreadID, uint3 group : SV_GroupID, uint 
             float3 position = vfog_shadowed(uv, froxel, sun_idx, sun_count, is_kept, turn, at_uv);
             vfog_sun_source = shown == 3 ? 0 : shown;
             float2 cascade = surface_sun_shadow(position, 0.0f);
-            sun += pow(lerp(1.0f, cascade.x, cascade.y), 2.2f);
+            sun += lerp(1.0f, cascade.x, cascade.y);
 
             if (shown == 3) {
                 vfog_sun_source = 2;

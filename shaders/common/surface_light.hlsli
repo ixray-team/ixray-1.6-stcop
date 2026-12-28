@@ -20,6 +20,54 @@
 
 #include "common\surface_options.hlsli"
 
+// Decode authored colours once. The baked light convention uses half for unit light.
+float3 SurfaceDecode(float3 Code)
+{
+#ifdef USE_SURFACE_CLASSIC
+    return Code;
+#else
+    return pow(max(Code, 0.0f), 2.2f);
+#endif
+}
+
+float3 SurfaceRadiance(float3 Code)
+{
+#ifdef USE_SURFACE_CLASSIC
+    return Code;
+#else
+    return SurfaceDecode(Code * 2.0f);
+#endif
+}
+
+// Hemi is a linear share. Decode the two lighting endpoints, preserving both the
+// baked baseline and the weather's calibrated open-sky level. Half is unit light.
+float3 HemiLinear(float3 Base, float3 Sky, float Share)
+{
+    float3 Closed = SurfaceRadiance(Base);
+    float3 Open = SurfaceRadiance(Base + Sky);
+    return lerp(Closed, Open, max(Share, 0.0f));
+}
+
+// The depth pass reconstructs the raw sky share from the original vertex values.
+float3 HemiLight(float3 Base, float3 Sky, float Share)
+{
+#if defined(USE_SURFACE_CLASSIC) || defined(USE_DEPTH_PREPASS)
+    return Base + Sky * Share;
+#else
+    return HemiLinear(Base, Sky, Share);
+#endif
+}
+
+// Baked lamps add to the calibrated ambient and sky, independently of sky access.
+float3 BakedLight(float3 Baked, float3 Sky, float Share)
+{
+#if defined(USE_SURFACE_CLASSIC) || defined(USE_DEPTH_PREPASS)
+    return Baked + HemiLight(L_ambient.xyz, Sky, Share);
+#else
+    return SurfaceRadiance(Baked) + HemiLight(L_ambient.xyz, Sky, Share);
+#endif
+}
+
 // A local light of the frame, in the world. The first record of the buffer holds their count in .x
 // and the place of the eye in .yzw
 struct surface_light {
@@ -68,8 +116,8 @@ float3 surface_projector(uint slot, float2 uv)
     }
 }
 
-// returns what of a local light reaches the point: its shadow map and, for a spot, the texture it projects, a gamma
-// value. light.color.w is the index of the record the light's shadow entries start at, below one for a light with none,
+// returns what of a local light reaches the point: its shadow map and, for a spot, the decoded texture it projects.
+// light.color.w is the index of the record the light's shadow entries start at, below one for a light with none,
 // plus a half for a light the frame wants a shadow of: under SURFACE_LAMP_NEEDS_MAP nothing of such a light reaches a
 // point it has no map for, where a surface takes it whole; and a quarter for one the froxel fog leaves out
 // (r_vfog_local_use_omni 0), which it alone reads. There the answer is below 0 for such a light with no map, which the fog leaves out of
@@ -79,8 +127,7 @@ float3 surface_projector(uint slot, float2 uv)
 // edge by as much as they reach; what the spot projects is read where the point is, not where the lookup was moved to:
 // read there, the edge of the picture was stretched over up to ten texels, more the wider the filter. The taps take
 // the depth as the air gave it, with no bias of their own: a share of the map's depth, it grew with the square of the
-// way from the lamp on top of the air's 2.5 cm, and only under a filter. The share of the texels that are lit
-// is returned as a gamma value of it: decoded by the caller it is that share, where a surface's is its power 2.2;
+// way from the lamp on top of the air's 2.5 cm, and only under a filter. Visibility is a linear fraction.
 // an entry is two records, the matrix from the world into the atlas and then color.x - whether the entry has a map,
 // .y - its page, .z - the scale from the atlas to the projected texture, .w - that texture's slot plus one,
 // direction.xy - the middle of the entry's place in the atlas, .zw - the scale and the bias of the depth in the matrix.
@@ -167,7 +214,7 @@ float3 surface_lamp_shape(surface_light light, float3 position_world, float3 nor
         } else {
             lit = s_smap.SampleCmpLevelZero(smp_smap, float3(coord.xy, tail.color.y), coord.z);
         }
-        shape = pow(lit, 1.0f / 2.2f);
+        shape = lit;
 #elif defined(SURFACE_REFLECTION_FACE)
         // A face of the cube around the eye is 256 pixels a side: one tap
         shape = s_smap.SampleCmpLevelZero(smp_smap, float3(coord.xy, tail.color.y), coord.z);
@@ -179,7 +226,7 @@ float3 surface_lamp_shape(surface_light light, float3 position_world, float3 nor
     }
     [branch]
     if (tail.color.w != 0.0f) {
-        shape *= surface_projector((uint)tail.color.w - 1u, (projected - tail.direction.xy) * tail.color.z + 0.5f);
+        shape *= SurfaceDecode(surface_projector((uint)tail.color.w - 1u, (projected - tail.direction.xy) * tail.color.z + 0.5f));
     }
     return shape;
 }
@@ -192,14 +239,14 @@ Texture2D s_sunmask : register(t23);
 #endif
 #include "common\cloud_shadow.hlsli"
 
-// returns how much of the sun the clouds leave to a point of the world, as a share of its encoded colour: their own
+// returns how much of the sun the clouds leave to a point of the world, as a linear fraction: their own
 // shadow with r_clouds, else the texture that slides over the level
 float surface_cloud_share(float3 position_world)
 {
     float share = 1.0f;
 
     [branch] if (CLOUD_SHADOW_ON) {
-        share = cloud_shadow_encoded(position_world);
+        share = cloud_shadow(position_world);
     }
 #ifdef USE_SURFACE_SUNMASK
     else {
@@ -235,7 +282,6 @@ float surface_cloud_share(float3 position_world)
 float surface_cascade_filter(float3 coord, float bias, float slice, float texel, float depth_range)
 {
 #ifdef SURFACE_SHADOW_FILTER
-    // The share of the texels that are lit, as a gamma value of it (see surface_lamp_shape)
     float lit;
     [branch]
     if (SURFACE_SHADOW_FILTER > 1.5f) {
@@ -245,7 +291,7 @@ float surface_cascade_filter(float3 coord, float bias, float slice, float texel,
     } else {
         lit = s_smap_sun.SampleCmpLevelZero(smp_smap, float3(coord.xy, slice), coord.z - bias);
     }
-    return pow(lit, 1.0f / 2.2f);
+    return lit;
 #elif defined(SURFACE_REFLECTION_FACE)
     // A face of the cube around the eye is 256 pixels a side: one gather, its four texels weighed as a bilinear tap
     // weighs them
@@ -452,8 +498,7 @@ float2 surface_sun_shadow(float3 position_world, float3 normal)
 
 #ifdef SURFACE_HEIGHTFIELD
     // The heightfield takes the place of what the cascades leave to the baked sun, as far as it covers the point: the
-    // answer and its share are what the caller's lerp from the baked sun then gives. Its light is linear, the
-    // cascades' a gamma value
+    // answer and its share are what the caller's lerp from the baked sun then gives. Both return linear visibility.
     [branch]
     if (surface_option(SURFACE_OPTION_DYNAMIC) && HeightfieldParams.x > 0.0f && found.y < 1.0f
 #ifdef SURFACE_SUN_SOURCE
@@ -464,7 +509,7 @@ float2 surface_sun_shadow(float3 position_world, float3 normal)
         float coverage = heightfield_coverage(texel);
         [branch]
         if (coverage > 0.0f) {
-            float beyond = pow(heightfield_visibility(texel, position_world.y + HeightfieldParams.z), 1.0f / 2.2f) * coverage * (1.0f - found.y);
+            float beyond = heightfield_visibility(texel, position_world.y + HeightfieldParams.z) * coverage * (1.0f - found.y);
             float reach = found.y + coverage * (1.0f - found.y);
             found = float2((beyond + found.x * found.y) / reach, reach);
         }

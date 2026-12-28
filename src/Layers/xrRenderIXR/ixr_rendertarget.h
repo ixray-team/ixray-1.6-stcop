@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ColorMapManager.h"
+#include "HdrPost.h"
 #include "ScreenPostProcessTypes.h"
 
 class light;
@@ -22,6 +23,7 @@ private:
 	u32							dwHeight;
 	float NightVisionInterference = 0.0f;
 	bool NightVisionInterferenceInitialized = false;
+	HdrPost CameraPost;
 
 	struct SpotShadowCacheKey
 	{
@@ -528,6 +530,7 @@ public:
 	// Levels: how many of the chain; the first alone is what the exposure is measured from
 	void						phase_bloom_downsample(GfxCmdList& Cmd, u32 Levels = 7);
 	void						ResetExposure(GfxCmdList& Cmd);
+	void ResetCameraHistory() { CameraPost.Reset(); }
 	// The passes made by their blenders, which a recompile does not reach, with the settings of now
 	void						RemakeBlenderPasses();
 	void						phase_bloom_upsample(GfxCmdList& Cmd);

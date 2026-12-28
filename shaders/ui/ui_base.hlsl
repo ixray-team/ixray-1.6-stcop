@@ -30,7 +30,7 @@ float3 AmbientLightingUI(float3 View, float3 Normal, float3 Diffuse, float3 Spec
 
 	float NdotV = max(0.0, dot(Normal, -View));
 
-	float3 light = AmbientLightingImpl(LinearToGamma(DiffuseIrradance), LinearToGamma(SpecularIrradance), NdotV, Diffuse, Specular, Roughness);
+	float3 light = AmbientLightingImpl(DiffuseIrradance, SpecularIrradance, NdotV, Diffuse, Specular, Roughness);
 	return pow(light, 1.3f);
 #else
 	float HdotV = 0.5f - 0.5f * dot(View, Reflect);

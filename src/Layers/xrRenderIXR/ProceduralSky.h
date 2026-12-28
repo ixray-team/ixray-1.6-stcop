@@ -66,10 +66,11 @@ public:
 	bool IsActive() const { return IsOn; }
 	// What stands for the weather's sky cubes, null while they stand themselves
 	CTexture* StandIn() const { return IsStanding ? Cube._get() : nullptr; }
+	CTexture* DiffuseMap() const { return IsStanding ? Diffuse._get() : nullptr; }
 	CTexture* View() const { return ViewTable._get(); }
 	// The mean light of the weather's sky turned into this sky's, as far as it shows; linear. Over: the clouds it is seen
 	// through, none for the light that falls on them. IsFlashed: with a flash of lightning on those
-	void MixLight(Fvector3& Light, const CloudLayer* Over = nullptr, bool IsFlashed = true) const;
+	void MixLight(Fvector3& Light, const CloudLayer* Over = nullptr, bool IsFlashed = true, bool IsHorizontal = false) const;
 	// How much of the weather's light is this sky's to set, by day and by night: all but the share of the weather's own cubes
 	// (sky_cubemap), 0 with r_sky_model textures
 	float OwnShare(const CEnvDescriptorMixer& Env) const;
@@ -116,8 +117,9 @@ private:
 	bool MakeTables();
 
 	Atmosphere Tables;
-	// What the table holds is by this: the sky's mean light with the sun halfway up
+	// The unit of the sky table is the horizontal white response at 45 degrees.
 	float Unit = 1.0f;
+	Fvector3 Horizontal = {};
 	Fvector3 Mean = { 0.0f, 0.0f, 0.0f };
 	float MeanSunUp = 2.0f;
 	Fvector3 Rim[3] = {};
@@ -128,8 +130,6 @@ private:
 	// What the air lets through of the sun, and that light's brightness with the sun halfway up
 	Fvector3 SunThrough = { 1.0f, 1.0f, 1.0f };
 	float SunUnit = 1.0f;
-	// The eye's adaptation, which the sky is drawn by, on the sun
-	float SunAdapted = 1.0f;
 	// How much of the sun's colour is this one, the rest the weather's
 	float SunShare = 0.0f;
 	float OwnDisc = 0.0f;
@@ -138,6 +138,9 @@ private:
 	ref_texture Multiple;
 	ref_texture ViewTable;
 	ref_texture Cube;
+	ref_texture Diffuse;
+	nri::Descriptor* DiffuseWrite = nullptr;
+	ref_cs DiffusePass;
 	// The weather's two cubes, whatever stands under their own names
 	ref_texture Weather[2];
 	nri::Descriptor* ViewWrite = nullptr;

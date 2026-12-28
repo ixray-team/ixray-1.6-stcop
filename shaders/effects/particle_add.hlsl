@@ -23,6 +23,7 @@ void ps_main(v2p I, out IXRayForward O)
 {
     O = (IXRayForward)0;
     float4 result = I.c * s_base.Sample(smp_base, I.tc);
+    result.rgb = SceneFromGamma(result.rgb);
 
 #if defined(USE_SOFT_PARTICLES) && !defined(DISABLE_SOFT_PARTICLES)
     if (EDITOR_LIT)
@@ -36,13 +37,8 @@ void ps_main(v2p I, out IXRayForward O)
     clip(result.w - EPS);
 
     float Fog = EDITOR_LIT ? I.fog : 1.0f;
-    O.Color.xyz = SceneFromGamma(result.xyz * Fog);
-    O.Color.w = result.w * Fog;
+    O.Color = result * Fog;
 
-#ifndef USE_PBR
-	O.Color.w = GammaToLinear(O.Color.w);
-#endif
-	
 #ifndef DISABLE_MOTION_VECTORS
 	O.Velocity = 0.0f;
 #endif

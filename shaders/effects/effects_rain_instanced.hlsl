@@ -77,17 +77,17 @@ float4 ps_main(RainVertex I) : SV_Target0
 	//float Fog = saturate(length(I.Point) * fog_params.w + fog_params.x);
 	//Coverage *= 1.0f - Fog;
 
+	float3 Tint = SceneFromGamma(RainColor.rgb);
 	[branch] if (RainShading.x < 0.5f)
 	{
-		float3 Light = CompureDiffuseIrradance(N, 0.85f) + L_ambient.rgb;
-		return float4((Light * RainColor.rgb), Coverage * saturate(0.333f * RainColor.a));
+		float3 Light = CompureDiffuseIrradance(N, 0.85f) + SceneFromGamma(L_ambient.rgb);
+		return float4((Light * Tint), Coverage * saturate(0.333f * RainColor.a));
 	}
 
 	float NdotV = saturate(dot(N, -Incident)); // Incident * 0.5 + 0.5
 	float Grazing = 1.0f - NdotV;
 	float Fresnel = 0.0204f + 0.9796f * Grazing * Grazing * Grazing * Grazing * Grazing;
-	float3 Reflected = RainColor.rgb * CompureSpecularIrradance(reflect(Incident, N), 1.0f, 0.08f);
-    Reflected = SceneFromGamma(Reflected);
+	float3 Reflected = Tint * CompureSpecularIrradance(reflect(Incident, N), 1.0f, 0.08f);
     
 	float Wr = Fresnel;
 	float Wt = 0.0f;
@@ -100,7 +100,7 @@ float4 ps_main(RainVertex I) : SV_Target0
 	Wt = RainShading.z * (1.0f - Fresnel);
 	float Weight = Wr + Wt;
     float3 Color = Wr * Reflected + Wt * Transmitted / max(Weight, 1e-5f); //(Wr * Reflected + Wt * Transmitted) / max(Weight, 1e-5f);
-	Color = lerp(Color, RainColor.rgb, RainShading.y);
+	Color = lerp(Color, Tint, RainShading.y);
     
 	return float4(Color, Coverage * saturate(Weight * RainColor.a));
 }

@@ -31,7 +31,7 @@
 #define DebugView_Hemi 11
 #define DebugView_Lmap 12
 #define DebugView_Streaming 13              // The base texture's head: loaded or not, needed or not
-#define DebugView_Lit 14                    // The light that falls on the surface, half of it shown: the sun, the sky, the lamps
+#define DebugView_Lit 14                    // Diffuse illumination before albedo: sun, lamps and occluded indirect light
 #define DebugView_Highlight 15              // The sun's highlight
 #define DebugView_Mirror 16                 // What the surface mirrors of its surroundings
 #define DebugView_Heightfield 17            // The sun the heightfield lets through; blue where it does not answer
@@ -40,7 +40,14 @@
 #define DebugView_Wind 20                 // The grass's wind at the pixel's place, over the finished frame: its way as hue, its speed as brightness
 #define DebugView_VFogTransmittance 21    // The share of the surface's light the froxel fog lets through to the eye; blue where the fog is not drawn
 #define DebugView_VFogSlice 22            // The froxel fog's layer of depth the pixel lies in, a colour a layer; grey past the grid
-#define DebugView_Count 23
+#define DebugView_Direct 23
+#define DebugView_Skylight 24
+#define DebugView_Indirect 25
+#define DebugView_IndirectAO 26
+#define DebugView_Count 27
+
+#define DEBUG_LIGHT_VIEW(Mode) ((Mode) == DebugView_Lit || ((Mode) >= DebugView_Direct && (Mode) <= DebugView_IndirectAO))
+#define DEBUG_BEFORE_AO(Mode) ((Mode) == DebugView_Skylight || (Mode) == DebugView_Indirect)
 
 #define DEBUG_LIGHT_BUDGET 8.0f             // Lights on a pixel that show as red
 #define DEBUG_TAG_SHIFT 16u                 // A cluster's vertices carry a tag above their material while a view is on

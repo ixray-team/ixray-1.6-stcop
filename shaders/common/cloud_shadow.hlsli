@@ -54,11 +54,5 @@ float cloud_shadow(float3 at)
 
     return share;
 }
-
-// returns cloud_shadow as a share of a light that is decoded after it (a gamma value, as L_sun_color is)
-float cloud_shadow_encoded(float3 at)
-{
-    return pow(max(cloud_shadow(at), 0.0f), 1.0f / 2.2f);
-}
 #endif
 #endif

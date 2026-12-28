@@ -234,7 +234,7 @@ bool GpuScene::IsVisibilityFrame() const
 	// only a forward shader has (the lights that reach the pixel, the lightmap, the heightfield): the frame is drawn
 	// forward for them, with the same clusters in the same order
 	const u32 View = ps_r_debug_view;
-	const bool IsShown = View == 0 || (View >= 8 && View <= 11) || (View >= 14 && View <= 16) || View == DebugView_Velocity || View == DebugView_Metalness || View == DebugView_Wind;
+	const bool IsShown = View == 0 || (View >= 8 && View <= 11) || DEBUG_LIGHT_VIEW(View) || View == DebugView_Highlight || View == DebugView_Mirror || View == DebugView_Velocity || View == DebugView_Metalness || View == DebugView_Wind;
 	return IsShown && RenderingPath() != 3 && IsForwardBinned() && ForwardOcclusionNormals() && !ps_r_msaa;
 }
 
@@ -366,7 +366,7 @@ void GpuScene::Light(GfxCmdList& Cmd, IRHISurface* Surface, IRHISurface* Depth, 
 	CRenderTarget& Frame = *RImplementation.Target;
 	// The registers of the textures the frame's spots project (surface_light.hlsli)
 	static const u32 ProjectorSlots[8] = { 36, 38, 39, 41, 42, 43, 44, 45 };
-	NriBinding Reads[20 + std::size(ProjectorSlots)] ={ { 0, Surface }, { 1, Depth }, { 2, nullptr, 0, TileViews[2] }, { 5, Thin }, { 50, Frame.rt_smap_depth_sun->pSurface }, { 51, Frame.rt_smap_depth_tex },
+	NriBinding Reads[21 + std::size(ProjectorSlots)] ={ { 0, Surface }, { 1, Depth }, { 2, nullptr, 0, TileViews[2] }, { 5, Thin }, { 50, Frame.rt_smap_depth_sun->pSurface }, { 51, Frame.rt_smap_depth_tex },
 		{ 56, nullptr, 0, ForwardLightsView() } };
 	u32 ReadCount = 7;
 
@@ -388,6 +388,12 @@ void GpuScene::Light(GfxCmdList& Cmd, IRHISurface* Surface, IRHISurface* Depth, 
 	ReadTexture(Reads, ReadCount, 6, Sky[0]._get());
 	ReadTexture(Reads, ReadCount, 7, Sky[1]._get());
 
+	if (CTexture* Diffuse = RImplementation.Sky.DiffuseMap())
+	{
+		ReadTexture(Reads, ReadCount, 61, Diffuse);
+	}
+
+	if (!RImplementation.Sky.DiffuseMap() || RImplementation.Sky.Sun.w < 1.0f)
 	{
 		GPU_EVENT(sky_tint);
 		NriBinding Skies[2];

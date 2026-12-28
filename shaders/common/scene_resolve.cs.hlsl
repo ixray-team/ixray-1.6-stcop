@@ -476,8 +476,11 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
     // A tree's share of the sky as the deferred frame had it: a leaf's is held under what its side of the crown
     // can see, not scaled by it, which took a quarter off every leaf that looks sideways and half off one that looks down
     bool is_leaf = (kind & (SCENE_MATERIAL_PLACED | SCENE_MATERIAL_STILL)) == SCENE_MATERIAL_PLACED && is_cut;
-    hemi = saturate((tree_light.scale.w * hemi + tree_light.bias.w) * 0.5f);
+    float tree_access = tree_light.scale.w * hemi + tree_light.bias.w;
+    hemi = saturate(tree_access * 0.5f);
     hemi = is_leaf ? min(hemi, 0.5f + 0.25f * normal.y) : hemi;
+    // The tree loader has already halved scale and bias. SH supplies the normal dependence.
+    hemi = lerp(hemi, saturate(tree_access), sky_diffuse_params.x);
     surface.material_class = is_leaf ? SceneClass_Foliage : SceneClass_Plain;
 #else
     [branch] if (has_lightmap) {
@@ -542,7 +545,7 @@ void main(uint3 group_id : SV_GroupID, uint3 inside : SV_GroupThreadID)
         }
 
         // The sky lights what looks up more than what looks down, a third of the way, and the occlusion map dims it
-        hemi *= lerp(1.0f, (0.5f + 0.5f * surface.normal.y) / max(0.5f + 0.5f * normal.y, 0.25f), 0.3f) * occlusion;
+        hemi *= lerp(1.0f, (0.5f + 0.5f * surface.normal.y) / max(0.5f + 0.5f * normal.y, 0.25f), 0.3f * (1.0f - sky_diffuse_params.x)) * occlusion;
         thin_normal = surface.normal;
     }
 

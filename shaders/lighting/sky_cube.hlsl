@@ -12,7 +12,7 @@
 * The above copyright notice and this license text must be included in all
 * copies or substantial portions of this file.
 **************************************************************************************/
-// The procedural sky as a cube laid as the weather's sky cubes are: gamma, the sky over the horizon drawn out over the
+// The procedural sky as a cube laid as the weather's sky cubes are: linear HDR, the sky over the horizon drawn out over the
 // five sides that are not the lower one. Everything that reads those cubes reads this one unchanged. A dispatch a level,
 // each made from the sky itself. The clouds of r_clouds are in it, by the newest finished map of their dome, and the high ones behind them
 #define SKY_READS
@@ -93,5 +93,6 @@ void cs_main(uint3 id : SV_DispatchThreadID)
         }
     }
 
-    u_sky_cube[id] = float4(pow(max(light / float(taps * taps), 0.0f), 1.0f / SKY_GAMMA), 1.0f);
+    // SkyCubeLight distinguishes this linear cube from weather DDS by its alpha.
+    u_sky_cube[id] = float4(max(light / float(taps * taps), 0.0f), -1.0f);
 }

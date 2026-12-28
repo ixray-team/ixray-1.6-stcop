@@ -48,8 +48,8 @@ float3 sample_sky(float3 dir)
 	dir.y = (dir.y - max(cos(dir.x) * 0.65, cos(dir.z) * 0.65)) * 2.1;
 	dir.y -= -0.35;
 
-	float3 sky0 = s_env0.SampleLevel(smp_base, dir, 0).xyz;
-	float3 sky1 = s_env1.SampleLevel(smp_base, dir, 0).xyz;
+	float3 sky0 = SkyCubeLight(s_env0.SampleLevel(smp_base, dir, 0));
+	float3 sky1 = SkyCubeLight(s_env1.SampleLevel(smp_base, dir, 0));
 
 	return lerp(sky0, sky1, L_ambient.w);
 }
@@ -80,8 +80,10 @@ float4 sample_reflections(float2 tc, float3x3 TBNw_inv, float3 w_pos, float3 w_n
 	
 	float4 color_direct = s_base.Sample(smp_rtlinear, float2(tc.x / 2 + 0.5, tc.y / 2));
 	float4 color_angled = s_base.Sample(smp_rtlinear, float2(tc.x / 2 + 0.5, tc.y / 2 + 0.5));
+	color_direct.rgb = SceneFromGamma(color_direct.rgb);
+	color_angled.rgb = SceneFromGamma(color_angled.rgb);
 	float4 color = lerp(color_direct, color_angled, smoothstep(0, 0.5, angle_factor));
-	reflections = saturate(reflections * color.rgb);
+	reflections *= color.rgb;
 	
 	return float4(reflections, current_lum() * smoothstep(0, 0.03, angle_factor) * color.a);
 }
@@ -89,14 +91,14 @@ float4 sample_reflections(float2 tc, float3x3 TBNw_inv, float3 w_pos, float3 w_n
 // calc_model_lq_lighting of r1_static.hlsli, which this shader doesn't include
 float3 dirt_lighting(float3 normal, float4 props)
 {
-	float3 sun = L_sun_color.xyz * max(0.0f, dot(normal, -L_sun_dir_w.xyz));
-	return (normal.y * 0.5f + 0.5f) * props.w * L_hemi_color.xyz + L_ambient.xyz + props.xyz * sun;
+	float3 sun = SceneFromGamma(L_sun_color.xyz) * max(0.0f, dot(normal, -L_sun_dir_w.xyz));
+	return (normal.y * 0.5f + 0.5f) * props.w * SceneFromGamma(L_hemi_color.xyz) + SceneFromGamma(L_ambient.xyz) + props.xyz * sun;
 }
 
 float4 sample_dirt(float2 tc, float3 w_nrm, float4 props)
 {	
 	float4 color = s_base.Sample(smp_rtlinear, float2(tc.x / 2, tc.y / 2 + 0.5));
-	return float4(color.rgb * 2 * dirt_lighting(w_nrm, props), color.a);
+	return float4(SceneFromGamma(color.rgb * 2.0f) * dirt_lighting(w_nrm, props), color.a);
 }
 
 float4 rgba_blend(float4 b, float4 a)
@@ -109,6 +111,7 @@ float4 rgba_blend(float4 b, float4 a)
 float4 ps_main(vf I): SV_Target
 {
 	float4 lens = s_base.Sample(smp_rtlinear, I.tc0 / 2);
+	lens.rgb = SceneFromGamma(lens.rgb);
 	lens.a *= current_lum();
 	
 	float4 reflections = sample_reflections(I.tc0, transpose(float3x3(I.T, I.B, I.N)), I.P, I.N);
