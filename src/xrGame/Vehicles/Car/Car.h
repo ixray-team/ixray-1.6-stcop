@@ -609,7 +609,8 @@ public:
 	bool WantsPointImpact(u16 Bone) const override;
 	void OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind) override;
 	bool FindBodyImpact(u16 Bone, const Fvector& Direction, const Fvector& Position, Fvector& Center, Fvector& Inward);
-	void FlushBodyContacts(bool Saving = false);
+	void FlushBodyContacts(bool Repairing = false);
+	xr_vector<IKinematics::BodyDent> SnapshotBodyDents();
 	void SaveBodyDents(NET_Packet& Packet);
 	void LoadBodyDents(IReader& Packet);
 	void SerializeBodyDents(ISaveObject& Object);

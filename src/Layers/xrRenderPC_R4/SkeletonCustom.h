@@ -44,6 +44,8 @@ public:
 		};
 	};
 
+	xr_vector<Fvector> DentedVertices;
+	u32 DentRevision = u32(-1);
 	u32 BulletPane = u32(-1);
 	u16 BulletBone = BI_NONE;
 	xr_vector<WMFace>	m_Faces;		// 16 

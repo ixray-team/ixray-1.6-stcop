@@ -25,6 +25,12 @@ namespace CarDeformation
 	// File sanity bound only. Runtime reach is measured from the vehicle.
 	constexpr float MaxStoredReach = 200.f;
 
+	u32 NextSeed()
+	{
+		static thread_local CFFxRandom Patterns;
+		return 1u + Patterns.next_int();
+	}
+
 	struct ContactWindow
 	{
 		struct Sample
@@ -35,6 +41,7 @@ namespace CarDeformation
 		};
 
 		u32 Started = 0;
+		u32 Seed = 0;
 		u16 Source = 0;
 		u16 Bone = 0;
 		Fvector Position;
@@ -162,15 +169,37 @@ namespace CarDeformation
 			{
 				return Span.Back * Span.BackWeight + Span.Front * Span.FrontWeight;
 			};
+			if (!Count)
+			{
+				return false;
+			}
+			// A merged impact has its own anchor. Express every sample in the
+			// stored dent's frame before fitting or lengthening its segment.
+			Fvector Origin;
+			Origin.sub(Center, Value.Center);
+			const bool HasSpan = Value.Span.Front > 0.f || Value.Span.Back > 0.f;
 			float Best = Score(Value.Span);
 			bool Changed = false;
-			for (u8 Index = 0; Index < Count; ++Index)
+			for (u8 Index = 0; Index < (HasSpan ? 1 : Count); ++Index)
 			{
-				IKinematics::BodyDentSpan Candidate;
-				Candidate.Axis.normalize(Samples[Index].Delta);
-				for (u8 Other = 0; Other < Count; ++Other)
+				auto Candidate = HasSpan ? Value.Span : IKinematics::BodyDentSpan{};
+				if (!HasSpan)
 				{
-					const Sample& Item = Samples[Other];
+					Candidate.Axis.add(Origin, Samples[Index].Delta);
+					if (Candidate.Axis.square_magnitude() < 0.01f)
+					{
+						continue;
+					}
+					Candidate.Axis.normalize();
+				}
+				for (u8 Other = 0; Other <= Count; ++Other)
+				{
+					Sample Item{ Origin, Inward, 1.f };
+					if (Other < Count)
+					{
+						Item = Samples[Other];
+						Item.Delta.add(Origin);
+					}
 					const float Projection = Candidate.Axis.dotproduct(Item.Delta);
 					if (Item.Delta.square_magnitude() - _sqr(Projection) > _sqr(0.6f * Width))
 					{
@@ -181,7 +210,7 @@ namespace CarDeformation
 					const float Distance = std::abs(Projection);
 					// Close, weak samples should not cut a notch in the primary dent.
 					const float Weight = std::max(Item.Weight, _sqr(std::max(0.f, 1.f - _sqr(Distance / Width))));
-					if (Distance >= 0.1f && Distance * Weight > Reach * End)
+					if (Distance >= 0.1f && Distance <= MaxStoredReach && Distance * Weight > Reach * End && (!HasSpan || Distance >= Reach))
 					{
 						Reach = Distance;
 						End = Weight;
@@ -229,7 +258,7 @@ namespace CarDeformation
 	}
 
 	Dent* Add(xr_vector<Dent>& Dents, const Fvector& Center, const Fvector& Inward, float Loss, float Factor,
-		const IKinematics::BodyDentSettings& Settings = {})
+		const IKinematics::BodyDentSettings& Settings = IKinematics::BodyDentSettings{}, u32 Seed = 0)
 	{
 		// Limit the base slope independently of the visible folds.
 		const float Strength = std::min(Loss * Factor, 2.f);
@@ -265,7 +294,11 @@ namespace CarDeformation
 		if (Closest)
 		{
 			const float OldDepth = Closest->Offset.magnitude();
-			Closest->Center.lerp(Closest->Center, Center, Depth / (Depth + OldDepth));
+			// Keep both measured endpoints fixed during a local second hit.
+			if (Closest->Span.Back == 0.f && Closest->Span.Front == 0.f)
+			{
+				Closest->Center.lerp(Closest->Center, Center, Depth / (Depth + OldDepth));
+			}
 			Closest->Radius = std::max(Radius, Closest->Radius);
 			Closest->Offset.add(Impact.Offset);
 			const float Combined = Closest->Offset.magnitude();
@@ -279,8 +312,7 @@ namespace CarDeformation
 
 		// New imprints get a private pattern. Merging and repairing an existing
 		// dent keep its seed, without consuming the gameplay random sequence.
-		static thread_local CFFxRandom Patterns;
-		Impact.Seed = 1u + Patterns.next_int();
+		Impact.Seed = Seed ? Seed : NextSeed();
 		if (Dents.size() < Limit)
 		{
 			Dents.push_back(Impact);
@@ -297,6 +329,23 @@ namespace CarDeformation
 			return &*Weakest;
 		}
 		return nullptr;
+	}
+
+	bool ApplyContact(xr_vector<Dent>& Dents, const ContactWindow& Window, float Maximum, float Immunity, float Factor,
+		const IKinematics::BodyDentSettings& Settings)
+	{
+		if (!(Window.Power > 0.f && Maximum > 0.f) || !(Window.VisualOnly || (Window.Received && Window.Confirmed)))
+		{
+			return false;
+		}
+		const float Loss = std::min(Window.Power * Immunity / Maximum, Window.AvailableHealth);
+		auto* Value = Add(Dents, Window.Center, Window.Inward, Loss, Factor, Settings, Window.Seed);
+		if (!Value)
+		{
+			return false;
+		}
+		Window.Extend(*Value, Settings.RadiusFactor);
+		return true;
 	}
 
 	void Repair(xr_vector<Dent>& Dents, float Previous, float Health, float Maximum)
@@ -412,6 +461,7 @@ void CCar::OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direc
 		}
 		Current = &Windows.emplace_back();
 		Current->Size = DentContacts->Size;
+		Current->Seed = CarDeformation::NextSeed();
 		if (GetMaxHealth() > 0.f)
 		{
 			Current->AvailableHealth = std::clamp(GetfHealth() / GetMaxHealth(), 0.f, 1.f);
@@ -539,7 +589,7 @@ void CCar::ApplyBodyDents(IKinematics& Model, bool PlayBreakEffects)
 	}
 }
 
-void CCar::FlushBodyContacts(bool Saving)
+void CCar::FlushBodyContacts(bool Repairing)
 {
 	if (!DentContacts || !DentContacts->Active)
 	{
@@ -554,20 +604,10 @@ void CCar::FlushBodyContacts(bool Saving)
 		{
 			const u32 Age = Device.dwTimeGlobal - It->Started;
 			const bool Ready = It->VisualOnly || It->Received;
-			if (Ready && (Age >= Duration || Saving))
+			if (Ready && (Age >= Duration || Repairing))
 			{
-				// Convert local impact energy to the same units as strike damage.
-				// No health, hit event or gameplay cooldown is written here.
-				const float Maximum = GetMaxHealth();
-				if (It->Power > 0.f && Maximum > 0.f && (It->VisualOnly || It->Confirmed))
-				{
-					const float Loss = std::min(It->Power * GetHitImmunity(ALife::eHitTypeStrike) / Maximum, It->AvailableHealth);
-					if (auto* Dent = CarDeformation::Add(BodyDents, It->Center, It->Inward, Loss, BodyDeformationFactor, DentSettings))
-					{
-						It->Extend(*Dent, DentSettings.RadiusFactor);
-						Changed = true;
-					}
-				}
+				Changed |= CarDeformation::ApplyContact(BodyDents, *It, GetMaxHealth(), GetHitImmunity(ALife::eHitTypeStrike),
+					BodyDeformationFactor, DentSettings);
 				It = Windows.erase(It);
 			}
 			else if (!Ready && Age >= Duration && Age - Duration >= 1000)
@@ -583,7 +623,7 @@ void CCar::FlushBodyContacts(bool Saving)
 	}
 	if (Changed && Visual())
 	{
-		ApplyBodyDents(*PKinematics(Visual()), !Saving);
+		ApplyBodyDents(*PKinematics(Visual()), !Repairing);
 	}
 }
 
@@ -875,11 +915,27 @@ namespace CarDeformation
 	}
 }
 
-void CCar::SaveBodyDents(NET_Packet& Packet)
+xr_vector<IKinematics::BodyDent> CCar::SnapshotBodyDents()
 {
 	UpdateBodyDents();
-	FlushBodyContacts(true);
-	CarDeformation::WriteDents(Packet, BodyDents);
+	auto Snapshot = BodyDents;
+	if (DentContacts && DentContacts->Active)
+	{
+		// Saving must not close the live contact window or consume the
+		// break sound. The same seed is used when the impact finishes.
+		xrCriticalSectionGuard Guard(DentContacts->Mutex);
+		for (const auto& Window : DentContacts->Windows)
+		{
+			CarDeformation::ApplyContact(Snapshot, Window, GetMaxHealth(), GetHitImmunity(ALife::eHitTypeStrike),
+				BodyDeformationFactor, DentSettings);
+		}
+	}
+	return Snapshot;
+}
+
+void CCar::SaveBodyDents(NET_Packet& Packet)
+{
+	CarDeformation::WriteDents(Packet, SnapshotBodyDents());
 }
 
 void CCar::LoadBodyDents(IReader& Packet)
@@ -889,11 +945,11 @@ void CCar::LoadBodyDents(IReader& Packet)
 
 void CCar::SerializeBodyDents(ISaveObject& Object)
 {
+	xr_vector<IKinematics::BodyDent> Snapshot;
 	if (Object.IsSave())
 	{
-		UpdateBodyDents();
-		FlushBodyContacts(true);
-		if (BodyDents.empty())
+		Snapshot = SnapshotBodyDents();
+		if (Snapshot.empty())
 		{
 			return;
 		}
@@ -903,7 +959,7 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 	const char* Chunk = Capsules ? "CCar::body_dents_v3" : (Seeded ? "CCar::body_dents_v2" : "CCar::body_dents");
 	BEGIN_CHUNK(Object, Chunk)
 	{
-		u8 Count = u8(BodyDents.size());
+		u8 Count = u8(Snapshot.size());
 		Object << Count;
 		if (Count > CarDeformation::Limit)
 		{
@@ -914,7 +970,7 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 			IKinematics::BodyDent Dent;
 			if (Object.IsSave())
 			{
-				Dent = BodyDents[Index];
+				Dent = Snapshot[Index];
 			}
 			Object << Dent.Center.x << Dent.Center.y << Dent.Center.z;
 			Object << Dent.Offset.x << Dent.Offset.y << Dent.Offset.z << Dent.Radius;
@@ -1191,6 +1247,32 @@ bool ValidateBodyDentsForTest()
 	const auto& Span = Dents.front().Span;
 	if (!Valid(Dents.front()) || !Dents.front().Offset.similar(Before) || !fsimilar(Span.Front, 1.8f) ||
 		!fsimilar(Span.Back, 1.6f) || !fsimilar(Span.FrontWeight, 0.5f) || !fsimilar(Span.BackWeight, 1.f))
+	{
+		return false;
+	}
+	// A second impact must not drag either end of the old capsule.
+	xr_vector<Dent> Merged{ Dents.front() };
+	ContactWindow Later = Window;
+	Later.VisualOnly = true;
+	Later.Seed = 123;
+	Later.Center.y += 0.2f;
+	Later.Count = 0;
+	Later.Collect(Upper, Inward, 5.f);
+	Later.Collect(Lower, Inward, 10.f);
+	if (!ApplyContact(Merged, Later, 40.f, 1.f, 1.f, {}) || Merged.size() != 1 ||
+		!Merged.front().Center.similar(Window.Center) || !fsimilar(Merged.front().Span.Front, 1.8f) ||
+		!fsimilar(Merged.front().Span.Back, 1.6f))
+	{
+		return false;
+	}
+	xr_vector<Dent> Preview, Final;
+	if (!ApplyContact(Preview, Later, 40.f, 1.f, 1.f, {}) || Preview.front().Seed != Later.Seed)
+	{
+		return false;
+	}
+	Later.Collect(Fvector(Upper.x, Upper.y + 0.6f, Upper.z), Inward, 10.f);
+	if (!ApplyContact(Final, Later, 40.f, 1.f, 1.f, {}) || Final.front().Seed != Preview.front().Seed ||
+		Final.front().Span.Front <= Preview.front().Span.Front)
 	{
 		return false;
 	}
