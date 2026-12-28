@@ -198,6 +198,7 @@ public:
 	bool				StartCarBody			(CInventoryOwner* pActorInv, CInventoryBox* pBox);
 
 	virtual void		HideShownDialogs		();
+	void				ResetDialogsForLoad		();
 
 			void		AddCustomMessage		(const char* id, float x, float y, float font_size, CGameFont *pFont, u16 alignment, u32 color);
 			void		AddCustomMessage		(const char* id, float x, float y, float font_size, CGameFont *pFont, u16 alignment, u32 color/*, const char* def_text*/, float flicker );

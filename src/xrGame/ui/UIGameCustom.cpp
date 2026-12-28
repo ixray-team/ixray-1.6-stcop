@@ -456,6 +456,18 @@ void CUIGameCustom::StartTalk(bool disable_break)
 	TalkMenu->ShowDialog(true);
 }
 
+void CUIGameCustom::ResetDialogsForLoad()
+{
+	// Quickload keeps the HUD but destroys the Lua state that owns script windows.
+	while (CUIDialogWnd* Dialog = TopInputReceiver())
+	{
+		StopDialog(Dialog);
+	}
+
+	// Render-only windows have no input receiver.
+	CleanInternals();
+}
+
 void CUIGameCustom::HideShownDialogs()
 {
 	HideActorMenu();

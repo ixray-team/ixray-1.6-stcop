@@ -1003,6 +1003,11 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 		if (g_tutorial2)
 			g_tutorial2->Stop();
 
+		if (CUIGameCustom* GameUI = CurrentGameUI())
+		{
+			GameUI->ResetDialogsForLoad();
+		}
+
 		LPSTR saved_name = (LPSTR)(P1);
 
 		Level().remove_objects();
