@@ -6,11 +6,7 @@ struct XRPHYSICS_API ph_console
 {
 	static bool CollisionFixesEnabled();
 	static void SetCollisionFixes(bool Enabled);
-	static bool FrictionFixesEnabled();
-	static void SetFrictionFixes(bool Enabled);
 #ifndef IXRAY_PHYSICS_BOX3D
-	static bool PenetrationRecoveryEnabled();
-	static void SetPenetrationRecovery(bool Enabled);
 	static int ResetPenetration(CPhysicsShell& Shell);
 	static int GetLCPDebug();
 #ifdef DEBUG_DRAW

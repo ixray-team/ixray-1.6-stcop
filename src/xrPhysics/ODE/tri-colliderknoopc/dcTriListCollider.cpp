@@ -21,6 +21,78 @@ dcTriListCollider::dcTriListCollider(dxGeom* Geometry)
 
 dcTriListCollider::~dcTriListCollider() = default;
 
+// The saved face can already be outside the current query. Follow one
+// shared edge only, without requiring the old face to be in the cache.
+bool dcTriListCollider::TransferGroundSupport(dxGeom* Cylinder, const xr_vector<TriabgleCDBData>& Candidates, Triangle& Ground)
+{
+	constexpr float MinAlignment = 0.98480775f; // cos(10 degrees)
+	const auto& Saved = Ground.T.GetTri();
+	const auto SharesEdge = [&](const CDB::TRI& Face)
+	{
+		for (int Edge = 0; Edge < 3; ++Edge)
+		{
+			const u32 Start = Face.verts[Edge];
+			const u32 End = Face.verts[(Edge + 1) % 3];
+			if ((Start == Saved.verts[1] && End == Saved.verts[0]) ||
+				(Start == Saved.verts[2] && End == Saved.verts[1]) ||
+				(Start == Saved.verts[0] && End == Saved.verts[2]))
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	const dReal* Center = dGeomGetPosition(Cylinder);
+	const dReal* Rotation = dGeomGetRotation(Cylinder);
+	dReal Radius, Length;
+	dGeomCylinderGetParams(Cylinder, &Radius, &Length);
+	const TriabgleCDBData* Support = nullptr;
+	for (const auto& Face : Candidates)
+	{
+		if (Face.tris_id == Ground.T.tris_id || !SameInstance(Ground.T, Face) || !SharesEdge(Face.GetTri()) ||
+			GMLibrary().GetMaterialByIdx(Face.GetTri().material)->Flags.test(SGameMtl::flPassable))
+		{
+			continue;
+		}
+
+		Fvector Vertices[3];
+		Face.GetVerts(Vertices);
+		Fvector Area;
+		if (!(Area.crossproduct(Vertices[1] - Vertices[0], Vertices[2] - Vertices[0]).square_magnitude() > EPS_S * EPS_S))
+		{
+			continue;
+		}
+		Triangle Next;
+		CalculateTri(Face, Center, Next, reinterpret_cast<const TriPoint*>(Vertices));
+		if (!(Next.dist < 0.f && Next.norm[1] >= PenetrationRecovery::MinGroundUp && dDOT(Ground.norm, Next.norm) >= MinAlignment))
+		{
+			continue;
+		}
+
+		// The centre's projection must be both on the finite face and inside
+		// the oriented cylinder, including when the axis is horizontal.
+		const float Axial = Next.dist * dDOT14(Next.norm, Rotation + 1);
+		if (std::abs(Axial) >= 0.5f * Length || Next.dist * Next.dist - Axial * Axial >= Radius * Radius ||
+			!TriContainPoint(cast_fp(Vertices[0]), cast_fp(Vertices[1]), cast_fp(Vertices[2]), Next.norm, Next.side0, Next.side1, Center))
+		{
+			continue;
+		}
+		if (Support)
+		{
+			// Ambiguous overlapping faces must not depend on query order.
+			return false;
+		}
+		Support = &Face;
+	}
+	if (!Support)
+	{
+		return false;
+	}
+	CalculateTri(*Support, Center, Ground);
+	return true;
+}
+
 namespace
 {
 	// The plane cuts the bounding sphere in a disk containing the entire contact
@@ -69,23 +141,24 @@ void dcTriListCollider::ResetContactQuery()
 	CylinderEdges.clear();
 	BoxSupports.clear();
 	Scratch.clear();
-	CylinderScanBudget = CylinderScanLimit;
+	SeamScanBudget = SeamScanLimit;
 }
 
 void dcTriListCollider::PrepareFaceScratch()
 {
-	static_assert(CylinderScanLimit + 1 <= std::numeric_limits<u16>::max());
+	static_assert(SeamScanLimit + 1 <= std::numeric_limits<u16>::max());
 	if (Scratch.empty())
 	{
 		// Both callers reserve a complete scan before looking up an edge.
-		VERIFY(size_t(E - B) <= CylinderScanLimit);
+		VERIFY(size_t(E - B) <= SeamScanLimit);
 		Scratch.resize(E - B);
 	}
 	VERIFY(Scratch.size() == size_t(E - B));
 }
 
-// Require exactly one reversed edge in the same instance.
-size_t dcTriListCollider::FindSeamNeighbor(size_t Index, size_t Edge, bool AllowMaterialBoundary)
+// Require one reversed edge in the same instance, or a gap-free chain
+// of reversed edges when checking an entire box contact span.
+size_t dcTriListCollider::FindSeamNeighbor(size_t Index, size_t Edge, bool AllowMaterialBoundary, const Fvector* Witness, EdgeCoverage* Coverage)
 {
 	PrepareFaceScratch();
 	const auto& Face = B[Index];
@@ -97,15 +170,44 @@ size_t dcTriListCollider::FindSeamNeighbor(size_t Index, size_t Edge, bool Allow
 		return Neighbor == Candidates || AllowMaterialBoundary || B[Neighbor].GetTri().material == Tri.material ? Neighbor : Candidates;
 	};
 	auto& Cached = Scratch[Index].Neighbors[Edge];
-	if (Cached)
+	const bool Cacheable = !Witness && !Coverage;
+	if (Cached && Cacheable)
 	{
 		return Filter(Cached - 1);
 	}
-	Cached = u16(Candidates + 1);
+	// A point or clipped span cannot establish coverage of the entire edge.
+	if (Cacheable)
+	{
+		Cached = u16(Candidates + 1);
+	}
 	const auto Start = Tri.verts[Edge];
 	const auto End = Tri.verts[(Edge + 1) % 3];
 	size_t Neighbor = Candidates;
-	size_t ReverseEdge = 0;
+	const auto& Positions = Face.model->verts;
+	const auto Same = [&](u32 A, u32 BIndex)
+	{
+		const auto& P = Positions[A];
+		const auto& Q = Positions[BIndex];
+		return A == BIndex || (P.x == Q.x && P.y == Q.y && P.z == Q.z);
+	};
+	if (Same(Start, End))
+	{
+		return Candidates;
+	}
+	const Dvector Origin(Positions[Start]);
+	const Dvector Span = Dvector(Positions[End]) - Origin;
+	const double Length2 = Span.square_magnitude();
+	double Fraction = -1.0;
+	if (Witness)
+	{
+		Fvector V[3];
+		Face.GetVerts(V);
+		const Dvector WorldSpan(V[(Edge + 1) % 3] - V[Edge]);
+		if (WorldSpan.square_magnitude() > 1.e-12)
+		{
+			Fraction = WorldSpan.dotproduct(Dvector(*Witness - V[Edge])) / WorldSpan.square_magnitude();
+		}
+	}
 	for (size_t OtherIndex = 0; OtherIndex < Candidates; ++OtherIndex)
 	{
 		if (OtherIndex == Index || B[OtherIndex].model != Face.model)
@@ -115,53 +217,125 @@ size_t dcTriListCollider::FindSeamNeighbor(size_t Index, size_t Edge, bool Allow
 		const auto& Other = B[OtherIndex].GetTri();
 		for (size_t J = 0; J < 3; ++J)
 		{
-			if (Other.verts[J] != Start)
+			const auto A = Other.verts[J], C = Other.verts[(J + 1) % 3];
+			double Low = 0.0, High = 1.0;
+			bool Reversed = Same(A, End) && Same(C, Start);
+			if (!Reversed && !(Same(A, Start) && Same(C, End)))
+			{
+				if (!Coverage && !(Fraction > 0.0 && Fraction < 1.0))
+				{
+					continue;
+				}
+				// T junction: project in model space so the tolerance does not
+				// depend on the distance to the world origin.
+				const Dvector U = Dvector(Positions[A]) - Origin, V = Dvector(Positions[C]) - Origin;
+				const double From = U.dotproduct(Span) / Length2, To = V.dotproduct(Span) / Length2;
+				Low = std::min(From, To);
+				High = std::max(From, To);
+				const bool Overlap = Coverage ? Low < Coverage->Last && High > Coverage->First : Low < Fraction && High > Fraction;
+				if (!Overlap || (Coverage && From == To) ||
+					(U - Span * From).square_magnitude() > 1.e-14 || (V - Span * To).square_magnitude() > 1.e-14)
+				{
+					continue;
+				}
+				Reversed = From > To;
+			}
+			if (!SameInstance(Face, B[OtherIndex]))
 			{
 				continue;
 			}
-			const bool Reversed = Other.verts[(J + 2) % 3] == End;
-			if ((!Reversed && Other.verts[(J + 1) % 3] != End) || !SameInstance(Face, B[OtherIndex]))
+			if (!Reversed)
 			{
-				continue;
+				return Candidates;
 			}
-			if (!Reversed || Neighbor != Candidates)
+			if (Coverage)
+			{
+				if (Coverage->Count == MaxFan)
+				{
+					return Candidates;
+				}
+				Coverage->Parts[Coverage->Count++] = {Low, High, OtherIndex};
+			}
+			else if (Neighbor != Candidates)
 			{
 				return Candidates;
 			}
 			Neighbor = OtherIndex;
-			ReverseEdge = (J + 2) % 3;
 		}
 	}
-	if (Neighbor != Candidates)
+	if (Coverage && Coverage->Count)
+	{
+		auto* Parts = Coverage->Parts;
+		std::sort(Parts, Parts + Coverage->Count, [](const auto& Left, const auto& Right)
+		{
+			return Left.From < Right.From;
+		});
+		// Reject gaps and overlapping sheets. A shared split point has the
+		// same projection on both segments, regardless of traversal order.
+		if (Parts[0].From > Coverage->First || Parts[Coverage->Count - 1].To < Coverage->Last)
+		{
+			return Candidates;
+		}
+		for (size_t J = 1; J < Coverage->Count; ++J)
+		{
+			if (Parts[J - 1].To != Parts[J].From)
+			{
+				return Candidates;
+			}
+		}
+		Neighbor = Parts[0].Face;
+	}
+	if (Cacheable && Neighbor != Candidates)
 	{
 		Cached = u16(Neighbor + 1);
-		// Only a unique, non-degenerate pair has an unambiguous reverse lookup.
-		const auto Third = Tri.verts[(Edge + 2) % 3];
-		const auto Opposite = B[Neighbor].GetTri().verts[(ReverseEdge + 2) % 3];
-		if (Start != End && Third != Start && Third != End && Opposite != Start && Opposite != End)
-		{
-			Scratch[Neighbor].Neighbors[ReverseEdge] = u16(Index + 1);
-		}
 	}
 	return Filter(Neighbor);
 }
 
-size_t dcTriListCollider::CylinderSeamNeighbor(size_t Edge, const Fvector& FaceNormal, const Fvector& ContactNormal, const Fvector& Center)
+size_t dcTriListCollider::InternalSeamNeighbor(size_t Edge, const Fvector& FaceNormal, const Fvector& ContactNormal, const Fvector& Center, const Fvector* Witness, EdgeCoverage* Coverage)
 {
 	const size_t Candidates = E - B;
-	if (!CollisionFixes || Candidates < 2 || Candidates > CylinderScanLimit ||
+	if (!CollisionFixes || Candidates < 2 || Candidates > SeamScanLimit ||
 		GMLibrary().GetMaterialByIdx(I->GetTri().material)->Flags.test(SGameMtl::flPassable))
 	{
 		return Candidates;
 	}
 	// Only the topology check may cross a material boundary. Never merge
 	// the planes: each support must retain its own friction and callback.
-	const size_t Neighbor = FindSeamNeighbor(I - B, Edge, true);
-	if (Neighbor == Candidates || GMLibrary().GetMaterialByIdx(B[Neighbor].GetTri().material)->Flags.test(SGameMtl::flPassable))
+	const size_t Neighbor = FindSeamNeighbor(I - B, Edge, true, Witness, Coverage);
+#ifdef DEBUG_DRAW
+	Seam.Reason = Neighbor == Candidates ? "no-unique-neighbor" : "passable";
+#endif
+	if (Neighbor == Candidates)
 	{
 		return Candidates;
 	}
+	// Every supporting triangle must reject the proposed lateral normal.
+	// Keep a real ledge or ridge even if part of the footprint is flat.
+	const size_t Count = Coverage ? Coverage->Count : 1;
+	for (size_t J = 0; J < Count; ++J)
+	{
+		const size_t Face = Coverage ? Coverage->Parts[J].Face : Neighbor;
+		if (!RejectSeamNormal(Edge, Face, FaceNormal, ContactNormal, Center))
+		{
+			return Candidates;
+		}
+	}
+	return Neighbor;
+}
+
+bool dcTriListCollider::RejectSeamNormal(size_t Edge, size_t Neighbor, const Fvector& FaceNormal, const Fvector& ContactNormal, const Fvector& Center)
+{
+	if (GMLibrary().GetMaterialByIdx(B[Neighbor].GetTri().material)->Flags.test(SGameMtl::flPassable))
+	{
+		return false;
+	}
 	Fvector Vertices[3];
+#ifdef DEBUG_DRAW
+	Seam.NeighborFound = true;
+	Seam.NeighborId = u32(B[Neighbor].tris_id);
+	Seam.Reason = "degenerate";
+#endif
 	B[Neighbor].GetVerts(Vertices);
 	Fvector OtherNormal;
 	OtherNormal.crossproduct(Vertices[1] - Vertices[0], Vertices[2] - Vertices[0]);
@@ -171,17 +345,24 @@ size_t dcTriListCollider::CylinderSeamNeighbor(size_t Edge, const Fvector& FaceN
 	const float Length = Direction.magnitude();
 	if (!(Area > EPS_S && Length > EPS_S))
 	{
-		return Candidates;
+		return false;
 	}
 	Direction.mul(1.f / Length);
 	OtherNormal.mul(1.f / Area);
+#ifdef DEBUG_DRAW
+	Seam.NeighborNormal = OtherNormal;
+#endif
 	// Only consider a continuous, front-facing surface. Keep sharp corners,
 	// walls and back-side contacts on the original SAT path.
 	const Fvector ToCenter = Center - Vertices[Edge];
 	if (!(FaceNormal.dotproduct(OtherNormal) > 0.f && ToCenter.dotproduct(FaceNormal) >= 0.f &&
 		ToCenter.dotproduct(OtherNormal) >= 0.f))
 	{
-		return Candidates;
+#ifdef DEBUG_DRAW
+		Seam.AngleRejected = true;
+		Seam.Reason = FaceNormal.dotproduct(OtherNormal) > 0.f ? "back-side" : "sharp";
+#endif
+		return false;
 	}
 
 	// A supporting plane through the edge must leave BOTH triangle interiors
@@ -191,18 +372,87 @@ size_t dcTriListCollider::CylinderSeamNeighbor(size_t Edge, const Fvector& FaceN
 	Fvector Inward, OtherInward;
 	Inward.crossproduct(FaceNormal, Direction);
 	OtherInward.crossproduct(Direction, OtherNormal);
+#ifdef DEBUG_DRAW
+	Seam.Dots.set(ContactNormal.dotproduct(Direction), ContactNormal.dotproduct(Inward), ContactNormal.dotproduct(OtherInward));
+	Seam.Reason = "inside-cone";
+#endif
 	if (std::abs(ContactNormal.dotproduct(Direction)) > EPS_S ||
 		ContactNormal.dotproduct(Inward) < -EPS_S || ContactNormal.dotproduct(OtherInward) < -EPS_S)
 	{
-		return Neighbor;
+#ifdef DEBUG_DRAW
+		Seam.Reason = std::abs(Seam.Dots.x) > EPS_S ? "along-edge" : Seam.Dots.y < -EPS_S ? "outside-source" : "outside-neighbor";
+#endif
+		return true;
 	}
-	return Candidates;
+	return false;
 }
 
-bool dcTriListCollider::InternalCylinderVertex(u32 Vertex, const Fvector& Center, CylinderFeature& Feature) const
+bool dcTriListCollider::BeginSeamScan()
+{
+	const size_t Cost = E - B;
+	if (!CollisionFixes || Cost < 2)
+	{
+		return false;
+	}
+	if (Cost > SeamScanBudget)
+	{
+#ifdef DEBUG_DRAW
+		Seam.BudgetExhausted = Seam.Fallback = true;
+		Seam.Reason = "budget";
+#endif
+		return false;
+	}
+	SeamScanBudget -= Cost;
+	return true;
+}
+
+bool dcTriListCollider::CheckSeam(bool Vertex, int Index, const Fvector& FaceNormal, const Fvector& Center, SeamFeature& Feature, const Fvector* Witness, EdgeCoverage* Coverage)
+{
+#ifdef DEBUG_DRAW
+	Seam = {};
+	Seam.Reason = "no-scan";
+#endif
+	if (!BeginSeamScan())
+	{
+		return false;
+	}
+#ifdef DEBUG_DRAW
+	Seam.Reason = Vertex ? "fan-rejected" : "source-filter";
+#endif
+	if (Vertex)
+	{
+		if (!InternalSeamVertex(I->GetTri().verts[Index], Center, Feature))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		const size_t Neighbor = InternalSeamNeighbor(Index, FaceNormal, Feature.Normal, Center, Witness, Coverage);
+		if (Neighbor == size_t(E - B))
+		{
+			return false;
+		}
+		Feature.Count = 2;
+		Feature.Faces[0] = I - B;
+		Feature.Faces[1] = Neighbor;
+	}
+#ifdef DEBUG_DRAW
+	Feature.FaceNormal = FaceNormal;
+	Seam.NeighborFound = Seam.Internal = true;
+	if (Vertex)
+	{
+		Seam.Reason = "internal-fan";
+	}
+	Feature.Trace = Seam;
+#endif
+	return true;
+}
+
+bool dcTriListCollider::InternalSeamVertex(u32 Vertex, const Fvector& Center, SeamFeature& Feature) const
 {
 	const size_t Candidates = E - B;
-	if (!CollisionFixes || Candidates < 3 || Candidates > CylinderScanLimit)
+	if (!CollisionFixes || Candidates < 3 || Candidates > SeamScanLimit)
 	{
 		return false;
 	}
@@ -474,5 +724,3 @@ int dcTriListCollider::CollideSphere(dxGeom* Sphere, int Flags, dContactGeom* Co
 }
 
 	
-
-

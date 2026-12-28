@@ -105,6 +105,7 @@ class CPHLeaderGeomShell: public CPHStaticGeomShell
 IClimableObject		*m_pClimable;
 public:
 						CPHLeaderGeomShell		(IClimableObject* climable);
+	ECastType CastType() override { return CPHObject::tpNotDefinite; }
 virtual	void					near_callback			(CPHObject* obj) override;
 };
 

@@ -983,6 +983,15 @@ void dxQuickStepper (dxWorld *world, dxBody * const *body, int nb,
 				dSetZero(joint[i]->lambda, dxJoint::MaxRows);
 			}
 		}
+#ifdef DEBUG_DRAW
+		else if (const auto Observe = g_SolvedRowsObserver)
+		{
+			for (int Index = 0; Index < nj; ++Index)
+			{
+				Observe(joint[Index], lambda + ofs[Index], info[Index].m, stepsize, true);
+			}
+		}
+#endif
 		// if joint feedback is requested, compute the constraint force.
 		// BUT: cforce is inv(M)*J'*lambda, whereas we want just J'*lambda,
 		// so we must compute M*cforce.

@@ -878,6 +878,15 @@ void dInternalStepIsland_x2 (dxWorld *world, dxBody * const *body, int nb,
     dTimerNow ("compute constraint force");
 #   endif
     // compute cforce = J'*lambda
+#ifdef DEBUG_DRAW
+    if (const auto Observe = g_SolvedRowsObserver)
+    {
+        for (int Index = 0; Index < nj; ++Index)
+        {
+            Observe(joint[Index], lambda + ofs[Index], info[Index].m, stepsize, false);
+        }
+    }
+#endif
     for (i=0; i<nj; i++) {
       dReal *JJ = J + 2*8*ofs[i];
       dxBody* b1 = joint[i]->node[0].body;

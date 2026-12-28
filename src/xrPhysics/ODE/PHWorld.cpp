@@ -20,6 +20,112 @@
 
 #ifdef DEBUG_DRAW
 #	include "debug_output.h"
+#	include "ContactOrigin.h"
+#	include <optional>
+#	include <cmath>
+#	include "../../3rd-party/ode/ode/src/joint.h"
+
+namespace ContactOrigin
+{
+	class StepTrace;
+	static thread_local StepTrace* Active = nullptr;
+
+	class StepTrace final : private xray::noncopyable
+	{
+		StepTrace* Previous = Active;
+		dSolvedRowsObserver PreviousObserver = g_SolvedRowsObserver;
+		xr_hash_map<const void*, u32> Ids;
+		xr_hash_map<const void*, u32> Slots;
+
+		static void Solved(const dxJoint* Joint, const dReal* Rows, int Count, dReal Dt, bool Quick)
+		{
+			const auto Found = Active->Slots.find(Joint);
+			if (Found == Active->Slots.end() || Count < 1 || Count > 3)
+			{
+				return;
+			}
+			// Contact row 0 is normal; the remaining rows are friction axes.
+			const float Normal = Rows[0] * Dt;
+			const float Tangent = std::hypot(Count > 1 ? Rows[1] : 0.f, Count > 2 ? Rows[2] : 0.f) * Dt;
+			if (std::isfinite(Normal) && std::isfinite(Tangent))
+			{
+				Active->Results[Found->second - 1] = {Normal, Tangent, Quick ? "quick" : "exact"};
+			}
+		}
+
+	public:
+		xr_vector<SContactImpulse> Results;
+		xr_vector<std::pair<const IPhysicsShellHolder*, SRecoveryTrace>> Recoveries;
+
+		StepTrace()
+		{
+			Active = this;
+			g_SolvedRowsObserver = nullptr;
+		}
+
+		~StepTrace()
+		{
+			g_SolvedRowsObserver = PreviousObserver;
+			Active = Previous;
+		}
+
+		u32 Id(const void* Key)
+		{
+			return Key ? Ids.try_emplace(Key, u32(Ids.size() + 1)).first->second : 0;
+		}
+
+		u32 Watch(const void* Joint)
+		{
+			const auto [It, Added] = Slots.try_emplace(Joint, u32(Results.size() + 1));
+			if (Added)
+			{
+				Results.emplace_back();
+			}
+			g_SolvedRowsObserver = Solved;
+			return It->second;
+		}
+	};
+
+	void Recovery(const IPhysicsShellHolder* Owner, const SRecoveryTrace& Trace)
+	{
+		if (Active && Owner)
+		{
+			Active->Recoveries.emplace_back(Owner, Trace);
+		}
+	}
+
+	void Identify(SContactOrigin& Origin, const void* Body, const void* Geometry, const void* Other, const void* Joint)
+	{
+		if (Active)
+		{
+			Origin.Body = Active->Id(Body);
+			Origin.Geometry = Active->Id(Geometry);
+			Origin.OtherBody = Active->Id(Other);
+			Origin.SolveSlot = Joint ? Active->Watch(Joint) : 0;
+		}
+	}
+}
+
+void CPHContact::DebugRecovery(const IPhysicsShellHolder* Owner, xr_vector<SRecoveryTrace>& Output)
+{
+	Output.clear();
+	if (const auto* Trace = ContactOrigin::Active)
+	{
+		for (const auto& [Object, Event] : Trace->Recoveries)
+		{
+			if (Object == Owner)
+			{
+				Output.push_back(Event);
+			}
+		}
+	}
+}
+
+SContactImpulse CPHContact::DebugImpulse(u32 Slot)
+{
+	const auto* Trace = ContactOrigin::Active;
+	return Trace && Slot && Slot <= Trace->Results.size() ? Trace->Results[Slot - 1] : SContactImpulse{};
+}
 #endif
 
 //////////////CPHMesh///////////////////////////////////////////
@@ -256,6 +362,13 @@ void CPHWorld::Step()
 
 	++m_steps_num;
 	++m_steps_short_num;
+#ifdef DEBUG_DRAW
+	std::optional<ContactOrigin::StepTrace> Trace;
+	if (ph_console::CarCollisionDebug() || ContactOrigin::Active)
+	{
+		Trace.emplace();
+	}
+#endif
 	Device.StatPhysics()->ph_collision.Begin	();
 
 
