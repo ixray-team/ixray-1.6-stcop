@@ -2175,8 +2175,6 @@ void player_hud::UpdateBareSprint()
 
 void player_hud::update(const Fmatrix& cam_trans)
 {
-	UpdateBareSprint();
-
 	if(!m_attached_items[0] && !m_attached_items[1] && !m_animator_item && !BareVisible)
 	{
 		m_transform.set(cam_trans);

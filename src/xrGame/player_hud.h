@@ -646,6 +646,7 @@ public:
 	void			load				(const shared_str& model_name);
 	void			load_default		();
 	void			update				(const Fmatrix& trans);
+	void UpdateBareSprint();
 	void			render_hud			();	
 	void			render_item_ui		();
 	bool			render_item_ui_query();
@@ -709,7 +710,6 @@ public:
 
 private:
 	void UpdateHudViewportNear();
-	void UpdateBareSprint();
 	void PlayBareMotion(MotionID Motion, bool Mix);
 	void			update_inertion		(Fmatrix& trans);
 	const Fvector&	attach_rot			() const;
