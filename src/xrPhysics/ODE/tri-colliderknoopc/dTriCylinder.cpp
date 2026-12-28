@@ -864,15 +864,10 @@ depth##ox=sidePr-dFabs(dist##ox);\
 			norm[1] = outAx[1] * signum;
 			norm[2] = outAx[2] * signum;
 		}
-		const Fvector Axis = {R[1], R[5], R[9]};
-		if (CollisionFixes && BeginCylinderScan(Axis, cast_fv(triAx)))
+		if (CollisionFixes)
 		{
-			CylinderFeature Feature{cast_fv(contact->pos), cast_fv(norm), outDepth, 0, {}};
-#ifdef DEBUG_DRAW
-			Feature.FaceNormal = cast_fv(triAx);
-#endif
-			if (InternalCylinderVertex(Tri.verts[(code - 1) % 3], cast_fv(p), Feature) &&
-				std::all_of(Feature.Faces + 1, Feature.Faces + Feature.Count, [&](size_t Face) { return CylinderSideContact(Axis, Face); }))
+			SeamFeature Feature{cast_fv(contact->pos), cast_fv(norm), outDepth, 0, {}};
+			if (CheckSeam(true, (code - 1) % 3, cast_fv(triAx), cast_fv(p), Feature))
 			{
 				PendingFeatures.push_back(Feature);
 				RETURN0;
@@ -894,16 +889,12 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		norm[0] = outAx[0] * signum;
 		norm[1] = outAx[1] * signum;
 		norm[2] = outAx[2] * signum;
-		const Fvector Axis = {R[1], R[5], R[9]};
-		if (CollisionFixes && BeginCylinderScan(Axis, cast_fv(triAx)))
+		if (CollisionFixes)
 		{
-			const size_t Neighbor = CylinderSeamNeighbor(iv0, cast_fv(triAx), cast_fv(norm), cast_fv(p));
-			if (Neighbor < size_t(E - B) && CylinderSideContact(Axis, Neighbor))
+			SeamFeature Feature{cast_fv(pos), cast_fv(norm), outDepth, 0, {}};
+			if (CheckSeam(false, iv0, cast_fv(triAx), cast_fv(p), Feature, &Feature.Point))
 			{
-				PendingFeatures.push_back({cast_fv(pos), cast_fv(norm), outDepth, 2, {size_t(I - B), Neighbor}});
-#ifdef DEBUG_DRAW
-				PendingFeatures.back().FaceNormal = cast_fv(triAx);
-#endif
+				PendingFeatures.push_back(Feature);
 				RETURN0;
 			}
 		}
@@ -940,7 +931,7 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		}
 	}
 #ifdef DEBUG_DRAW
-	ContactOrigin::Record(contact, ret, code == 0 ? "face" : code < 7 ? "vertex" : "edge", cast_fv(triAx));
+	ContactOrigin::Record(contact, ret, code == 0 ? "face" : code < 7 ? "vertex" : "edge", cast_fv(triAx), false, u32(I->tris_id), 0.f, 0.f, false, Seam);
 #endif
 	return ret;
 }
@@ -965,27 +956,6 @@ bool dcTriListCollider::KeepCylinderEdge(size_t Face, dContactGeom* Point, float
 	return true;
 }
 
-bool dcTriListCollider::BeginCylinderScan(const Fvector& Axis, const Fvector& Normal)
-{
-	// Reserve a complete neighbor scan or leave the original SAT result intact.
-	const size_t Cost = E - B;
-	if (Cost > CylinderScanBudget || std::abs(Axis.dotproduct(Normal)) > M_SQRT1_2)
-	{
-		return false;
-	}
-	CylinderScanBudget -= Cost;
-	return true;
-}
-
-bool dcTriListCollider::CylinderSideContact(const Fvector& Axis, size_t Face) const
-{
-	Fvector V[3], Normal;
-	B[Face].GetVerts(V);
-	Normal.crossproduct(V[1] - V[0], V[2] - V[0]);
-	const float Area = Normal.magnitude();
-	return Area > EPS_S && std::abs(Axis.dotproduct(Normal)) <= M_SQRT1_2 * Area;
-}
-
 // Clip the cylinder's lower generator against all three half-planes of
 // the finite triangle. Work relative to the cylinder to avoid cancellation.
 int dcTriListCollider::ClipCylinderSupport(const TriabgleCDBData& Face, size_t Index, const Fvector& Center, const Fvector& Axis,
@@ -1003,12 +973,46 @@ int dcTriListCollider::ClipCylinderSupport(const TriabgleCDBData& Face, size_t I
 	Normal.mul(1.f / Area);
 	const float Axial = Normal.dotproduct(Axis);
 	const float Distance = Normal.dotproduct(Center - V[0]);
-	if (Distance < 0.f || std::abs(Axial) > M_SQRT1_2)
+	if (Distance < 0.f)
 	{
-		return 0; // Back faces and cap contacts use the original collider.
+		return 0;
 	}
 	Fvector Radial;
 	Radial.mad(Normal, Axis, -Axial);
+	if (std::abs(Axial) > M_SQRT1_2)
+	{
+		// Sample the loaded cap at its deepest rim and two points 120 degrees
+		// apart. A level cap needs a stable tangent even at zero radial slope.
+		if (Radial.square_magnitude() < 1.e-10f)
+		{
+			Radial.crossproduct(Axis, std::abs(Axis.x) < 0.8f ? Fvector(1.f, 0.f, 0.f) : Fvector(0.f, 1.f, 0.f));
+		}
+		Radial.mul(-Radius / Radial.magnitude());
+		Fvector Across;
+		Across.crossproduct(Axis, Radial);
+		const Fvector Cap = Axis * (Axial > 0.f ? -HalfLength : HalfLength);
+		int Count = 0;
+		for (const auto& Offset : {Cap + Radial, Cap - Radial * 0.5f + Across * 0.8660254f, Cap - Radial * 0.5f - Across * 0.8660254f})
+		{
+			const float Depth = -Distance - Normal.dotproduct(Offset);
+			if (!(Depth > 0.f))
+			{
+				continue;
+			}
+			bool Inside = true;
+			for (int J = 0; J < 3; ++J)
+			{
+				Fvector Inward;
+				Inward.crossproduct(Normal, V[(J + 1) % 3] - V[J]);
+				Inside &= Inward.dotproduct((Center - V[J]) + Offset) >= 0.f;
+			}
+			if (Inside)
+			{
+				Output[Count++] = {Center + Offset, Normal, Depth, Index};
+			}
+		}
+		return Count;
+	}
 	Radial.mul(-Radius / Radial.magnitude());
 	float Lower = -HalfLength, Upper = HalfLength;
 	for (size_t J = 0; J < 3; ++J)
@@ -1112,9 +1116,18 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 		// Start with the deepest support, then maximize axial separation. A
 		// different material wins near ties, never a coincident boundary point.
 		bool Supported = false;
-		for (int Pass = 0; Pass < 2 && Count < Limit; ++Pass)
+		bool Cap = false;
+		for (size_t Index : Group)
+		{
+			Fvector V[3], Normal;
+			B[Index].GetVerts(V);
+			Normal.crossproduct(V[1] - V[0], V[2] - V[0]);
+			Cap |= std::abs(Axis.dotproduct(Normal)) > M_SQRT1_2 * Normal.magnitude();
+		}
+		for (int Pass = 0; Pass < (Cap ? 3 : 2) && Count < Limit; ++Pass)
 		{
 			const FaceContact* Anchor = nullptr;
+			int Anchors = 0;
 			bool Spanned = false;
 			for (const auto& Existing : CylinderSupports)
 			{
@@ -1123,7 +1136,8 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 					continue;
 				}
 				Supported = true;
-				if (Anchor && std::abs(Axis.dotproduct(cast_fv(Anchor->Point->pos) - cast_fv(Existing.Point->pos))) > Tolerance)
+				++Anchors;
+				if (Cap ? Anchors >= 3 : Anchor && std::abs(Axis.dotproduct(cast_fv(Anchor->Point->pos) - cast_fv(Existing.Point->pos))) > Tolerance)
 				{
 					Spanned = true;
 					break;
@@ -1143,7 +1157,7 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 				std::sort(Group.begin(), Group.end(), FaceLess);
 				for (size_t Index : Group)
 				{
-					CylinderSupportPoint Ends[2];
+					CylinderSupportPoint Ends[3];
 					const int Size = ClipCylinderSupport(B[Index], Index, Center, Axis, Radius, Length * 0.5f, Ends);
 					Candidates.insert(Candidates.end(), Ends, Ends + Size);
 				}
@@ -1156,6 +1170,17 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 				if (Anchor)
 				{
 					Score = std::abs(Axis.dotproduct(Candidate.Position - cast_fv(Anchor->Point->pos)));
+					if (Cap)
+					{
+						Score = FLT_MAX;
+						for (const auto& Existing : CylinderSupports)
+						{
+							if (Contains(Existing.Face))
+							{
+								Score = std::min(Score, Candidate.Position.distance_to(cast_fv(Existing.Point->pos)));
+							}
+						}
+					}
 					if (Score <= Tolerance)
 					{
 						continue;
@@ -1205,7 +1230,8 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 			}
 			CylinderSupports.push_back({Best->Face, Point});
 #ifdef DEBUG_DRAW
-			ContactOrigin::Record(Point, 1, Fan ? "face-fan" : "face-seam", Best->Normal);
+			ContactOrigin::Record(Point, 1, Cap ? "face-cap" : Fan ? "face-fan" : "face-seam", Best->Normal,
+				false, u32(Face.tris_id), 0.f, 0.f, false, {.NeighborFound = true, .Internal = true, .Reason = "group-support"});
 #endif
 			++Count;
 		}
@@ -1254,7 +1280,10 @@ int dcTriListCollider::FinishCylinderFeatures(dxGeom* Shape, dxGeom* Mesh, dCont
 				PHCallContactCallback(Callback, Face, Point);
 			}
 #ifdef DEBUG_DRAW
-			ContactOrigin::Record(Point, 1, Feature.Count == 2 ? "edge" : "vertex", Feature.FaceNormal);
+			auto Trace = Feature.Trace;
+			Trace.Fallback = true;
+			ContactOrigin::Record(Point, 1, Feature.Count == 2 ? "edge" : "vertex", Feature.FaceNormal,
+				false, u32(Face.tris_id), 0.f, 0.f, false, Trace);
 #endif
 			++Count;
 		}

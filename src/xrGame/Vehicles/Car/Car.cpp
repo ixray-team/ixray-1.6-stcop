@@ -2566,6 +2566,12 @@ void CCar::ApplyParticleParentMotionOverride(float Value)
 void CCar::UpdateCL()
 {
 	PROF_EVENT("Car.UpdateCL");
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (CollisionTrace)
+	{
+		CollisionTrace->Drain(*this);
+	}
+#endif
 	FlushBodyContacts();
 	if (BodyDeformationFactor > 0.f && BodyDentHealth != GetfHealth())
 	{

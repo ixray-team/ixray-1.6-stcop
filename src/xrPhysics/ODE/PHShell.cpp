@@ -1710,6 +1710,22 @@ void CPHShell::ClearRecentlyDeactivated()
 	ClearCashedTries();
 }
 
+#ifdef DEBUG_DRAW
+u32 CPHContact::DebugEnabledBodies(CPhysicsShell& Shell)
+{
+	u32 Enabled = 0;
+	for (u16 Index = 0; Index < Shell.get_ElementsNumber(); ++Index)
+	{
+		auto* Element = static_cast<CPHElement*>(Shell.get_ElementByStoreOrder(Index));
+		if (auto* Body = Element->get_body(); Body && dBodyIsEnabled(Body))
+		{
+			++Enabled;
+		}
+	}
+	return Enabled;
+}
+#endif
+
 int ph_console::ResetPenetration(CPhysicsShell& Shell)
 {
 	if (inl_ph_world().Processing())

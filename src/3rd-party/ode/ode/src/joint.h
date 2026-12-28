@@ -224,6 +224,13 @@ struct dxJointContact : public dxJoint {
 extern struct dxJoint::Vtable __dcontact_vtable;
 extern struct dxJoint::Vtable __dcontact_special_vtable;
 
+#ifdef DEBUG_DRAW
+// Optional synchronous observer of solved constraint rows. QuickStep's legacy
+// feedback is a body total, so it cannot distinguish individual contacts.
+using dSolvedRowsObserver = void (*)(const dxJoint*, const dReal*, int, dReal, bool);
+inline thread_local dSolvedRowsObserver g_SolvedRowsObserver = nullptr;
+
+#endif
 // hinge 2
 
 struct dxJointHinge2 : public dxJoint {
