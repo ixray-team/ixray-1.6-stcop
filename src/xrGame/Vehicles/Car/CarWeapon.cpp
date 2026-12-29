@@ -398,6 +398,20 @@ void CCarTurret::cam_Update(float fov)
 		K->Bone_GetAnimPos(bone_xform, m_cam_bone, u8(-1), false);
 		m_cam_xform = set_pos_dir_rel(m_pcar->XFORM(), bone_xform, m_cam_pos_rel, m_cam_dir_rel);
 	}
+	else if (HasPhysical())
+	{
+		// The physical angles still drive aiming and fire checks. Only the view
+		// follows the shell's interpolated pose, like the gunner anchor above.
+		// Preserve the existing pitch-over-yaw fallback priority. CalculateBones
+		// reuses the current frame's skeleton; do not force another bone pass.
+		const u16 Bone = m_rotate_x_bone != BI_NONE ? m_rotate_x_bone : m_rotate_y_bone;
+		if (Bone != BI_NONE)
+		{
+			IKinematics* K = PKinematics(m_pcar->Visual());
+			K->CalculateBones(TRUE);
+			m_cam_xform.mul_43(m_pcar->XFORM(), K->LL_GetTransform(Bone));
+		}
+	}
     camera->vDirection = m_cam_xform.k;
     camera->vNormal = m_cam_xform.j;
     camera->vPosition = m_cam_xform.c;

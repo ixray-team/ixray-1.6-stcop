@@ -38,6 +38,7 @@ public:
 	void BindBone(IKinematics& Kinematics, CInifile& Ini, const char* Section, u16 BoneId);
 	void Unbind(IKinematics* Kinematics);
 	void CollectGearBones(xr_vector<u16>& Result) const;
+	void Update(u32 Frame, float DeltaSeconds);
 
 	void SetTelemetry(const SCarTelemetry& Value)
 	{
@@ -73,6 +74,14 @@ private:
 		ClockSeconds,
 		ClockMinutes,
 		ClockHours,
+		Count,
+	};
+
+	struct SGaugePose
+	{
+		Fmatrix Transform;
+		bool Active = false;
+		bool Valid = false;
 	};
 
 	// callback_param of a gauge bone.
@@ -193,7 +202,7 @@ private:
 	static void __stdcall GaugeCallback(CBoneInstance* Bone);
 
 	void ReadConfig(EGauge Type, CInifile& Ini, const char* Section);
-	bool Evaluate(EGauge Type, CBoneInstance& Bone, Fmatrix& Result);
+	bool Evaluate(EGauge Type, Fmatrix& Result);
 
 	bool UpdateSpeedometer(Fmatrix& Result);
 	bool UpdateTachometer(Fmatrix& Result);
@@ -207,7 +216,7 @@ private:
 	bool UpdateBrakesPressure(Fmatrix& Result);
 	bool UpdateBrakesPressureApply(Fmatrix& Result);
 	bool UpdateEngine(Fmatrix& Result);
-	bool UpdateGear(CBoneInstance& Bone, Fmatrix& Result);
+	bool UpdateGear(Fmatrix& Result);
 	bool UpdateClockSeconds(Fmatrix& Result);
 	bool UpdateClockMinutes(Fmatrix& Result);
 	bool UpdateClockHours(Fmatrix& Result);
@@ -226,6 +235,13 @@ private:
 	SBrakes Brakes;
 	SGearLever GearLever;
 	SClock Clock;
+	SGaugePose Poses[size_t(EGauge::Count)];
+	u32 LastUpdateFrame = u32(-1);
+	float DeltaSeconds = 0.f;
+
+#ifdef IXRAY_UNIT_TEST
+	friend bool ValidateCarDashboardForTest();
+#endif
 
 	xr_vector<xr_unique_ptr<SBinding>> Bindings;
 	xr_vector<u16> Bones;

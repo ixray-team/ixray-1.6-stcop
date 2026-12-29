@@ -157,6 +157,7 @@ void CCar::RestoreNetState(CSE_PHSkeleton* po)
 		Door.second.FinalizeRestoreAfterLoad();
 	}
 
+	ResetVisualSteering();
 	PKinematics(Visual())->CalculateBones_Invalidate();
 	PKinematics(Visual())->CalculateBones(TRUE);
 
