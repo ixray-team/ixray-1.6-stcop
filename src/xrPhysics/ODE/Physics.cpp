@@ -9,6 +9,7 @@
 #include "dRayMotions.h"
 #include "PHContactBodyEffector.h"
 #include "ContactOrigin.h"
+#include "ContactValidity.h"
 #include "../../xrEngine/GameMtlLib.h"
 #include "PHCollideValidator.h"
 #include "PHAICharacter.h"
@@ -300,6 +301,10 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 	for(i = 0; i < n; ++i)
 	{
 		dContact				&c		=contacts[i];
+		if (!ContactValidity::Contact(c.geom))
+		{
+			continue;
+		}
 		CPHContact				contact(c);
 		dContactGeom			&cgeom	=c.geom;
 		dSurfaceParameters		&surface=c.surface;
@@ -464,6 +469,11 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 #else
 			surface.mu = dInfinity;
 #endif
+		}
+		// Object callbacks and InitContact can edit the original geometry.
+		if (!ContactValidity::Contact(cgeom))
+		{
+			continue;
 		}
 		const bool Accepted = do_collide && collided_contacts < MAX_CONTACTS;
 		if (Accepted)

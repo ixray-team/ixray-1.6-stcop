@@ -193,10 +193,26 @@ dxGeom* dCreateTriList(dSpaceID space, dTriCallback* Callback, dTriArrayCallback
 
 #if defined(IXRAY_UNIT_TEST)
 #include "../../../xrCore/Collision/cl_intersect.h"
+#include "../PHIsland.h"
+#include <limits>
 
 namespace
 {
 	using TestGeometry = std::unique_ptr<dxGeom, decltype(&dGeomDestroy)>;
+
+	void MakeTestWall(CDB::MODEL& Wall, TriabgleCDBData& Face, u16 Material)
+	{
+		Wall.verts.resize(3);
+		Wall.verts[0].set(0.f, -1.f, 0.f);
+		Wall.verts[1].set(0.f, 1.f, 0.f);
+		Wall.verts[2].set(0.f, 0.f, 1.f);
+		Wall.tris.resize(1);
+		const u32 Indices[] = {0, 1, 2};
+		std::copy_n(Indices, 3, Wall.tris[0].verts);
+		Wall.tris[0].material = Material;
+		Face.model = &Wall;
+		Face.tris_id = 0;
+	}
 
 	bool TestBoxTrajectory(u16 Material)
 	{
@@ -427,6 +443,133 @@ bool dcTriListCollider::TestBoxTransfer(u16 Material)
 	return Saved.T.tris_id == 0 && Data.neg_tri.tris_id == 0 && Transfer() && Saved.T.tris_id == 2 &&
 		Data.neg_tri.tris_id == 2 && Data.pushing_neg && Saved.dist < 0.f && Data.RecoveryStep == 0 &&
 		Data.RecoveryStall == 0.f && cast_fv(Data.last_pos).similar(Last);
+}
+
+XRPHYSICS_API bool ValidateContactHistoryForTest()
+{
+	using namespace ContactValidity;
+	dxGeomUserData Data{};
+	TestGeometry Shape(dCreateBox(nullptr, 1.f, 1.f, 1.f), dGeomDestroy);
+	dGeomSetData(Shape.get(), &Data);
+	CDB::MODEL Wall;
+	Triangle Face;
+	MakeTestWall(Wall, Face.T, 0);
+	dVector3 Center = {0.f, 1.f, 0.f};
+	dVector3 Last = {-dInfinity, -dInfinity, -dInfinity};
+	dContact Result{};
+	if (History(Last) || !LostPlane(true, false) || LostPlane(true, true) || LostPlane(false, false) ||
+		SetBackTrajectoryCnt(Center, Last, Face, Shape.get(), nullptr, &Result.geom) != 0)
+	{
+		return false;
+	}
+	cast_fv(Last).set(0.f, 2.f, 0.f);
+	if (!History(Last) || SetBackTrajectoryCnt(Center, Last, Face, Shape.get(), nullptr, &Result.geom) != 1 ||
+		!Contact(Result.geom) || Result.geom.depth != 1.f || Result.geom.normal[1] != -1.f)
+	{
+		return false;
+	}
+	Last[1] = std::numeric_limits<float>::quiet_NaN();
+	if (History(Last) || SetBackTrajectoryCnt(Center, Last, Face, Shape.get(), nullptr, &Result.geom))
+	{
+		return false;
+	}
+	Result.geom.depth = std::numeric_limits<float>::infinity();
+	if (Contact(Result.geom))
+	{
+		return false;
+	}
+	Result.geom.depth = 0.f;
+	Result.geom.normal[2] = Last[1];
+	if (Contact(Result.geom))
+	{
+		return false;
+	}
+	Result.geom.normal[2] = 0.f;
+	Result.geom.pos[0] = Last[1];
+	return !Contact(Result.geom);
+}
+
+XRPHYSICS_API bool ValidateRecoveryEnergyForTest()
+{
+	CDB::MODEL Wall;
+	TriabgleCDBData Face;
+	MakeTestWall(Wall, Face, 0);
+	TestGeometry Mesh(dCreateTriList(nullptr, nullptr, nullptr), dGeomDestroy);
+	const auto Run = [&](int Hz, bool Quick, bool Edge, float HistoryZ)
+	{
+		// dWorldCreate resets the level's shared solver settings in this fork.
+		dxWorld World{};
+		dxGeomUserData Data{};
+		std::unique_ptr<dxBody, decltype(&dBodyDestroy)> Body(dBodyCreate(&World), dBodyDestroy);
+		TestGeometry Tire(dCreateCylinder(nullptr, 0.33783f, 0.237456f), dGeomDestroy);
+		dGeomSetData(Tire.get(), &Data);
+		dGeomSetBody(Tire.get(), Body.get());
+		dBodySetGravityMode(Body.get(), 0);
+		const Fvector Start(-0.08f, 0.f, Edge ? -0.2f : -0.5f);
+		const Fvector Last(Edge ? 0.1f : 0.6f, 0.f, HistoryZ);
+		dBodySetPosition(Body.get(), Start.x, Start.y, Start.z);
+		constexpr float Tangent = 0.3f;
+		dBodySetLinearVel(Body.get(), 0.f, Tangent, 0.f);
+
+		// For a single frictionless row through the centre of a unit mass
+		// the first impulse is known. A separating body needs no second one.
+		constexpr float ERP = 0.23077f;
+		constexpr float CFM = 1.e-6f;
+		const float Step = 1.f / Hz;
+		const Fvector Offset = Edge ? Fvector(-Start.x, 0.f, 0.f) : Last - Start;
+		const float Depth = Offset.magnitude();
+		const float Bias = ERP * std::max(0.f, Depth - World.contactp.min_depth) / Step;
+		const float Speed = std::min(Bias, World.contactp.max_vel) / (1.f + CFM / Step);
+		const Fvector Expected = Offset * (Speed / Depth) + Fvector(0.f, Tangent, 0.f);
+		const float Tolerance = 0.001f * std::max(1.f, Speed);
+		for (int Frame = 0; Frame < Hz / 4; ++Frame)
+		{
+			const auto* Center = dBodyGetPosition(Body.get());
+			std::unique_ptr<dxJoint, decltype(&dJointDestroy)> Joint(nullptr, dJointDestroy);
+			if (Center[0] < 0.f)
+			{
+				Triangle Saved;
+				CalculateTri(Face, Center, Saved);
+				dContact Contact{};
+				SetBackTrajectoryCnt(Center, cast_fp(Last), Saved, Tire.get(), Mesh.get(), &Contact.geom, true);
+				Contact.surface.mode = dContactSoftERP | dContactSoftCFM;
+				Contact.surface.soft_erp = ERP;
+				Contact.surface.soft_cfm = CFM;
+				Joint.reset(dJointCreateContact(&World, nullptr, &Contact));
+				dJointAttach(Joint.get(), nullptr, Body.get());
+			}
+			if (Quick)
+			{
+				dWorldQuickStep(&World, Step);
+			}
+			else
+			{
+				dWorldStep(&World, Step);
+			}
+			const auto& Velocity = cast_fv(dBodyGetLinearVel(Body.get()));
+			const auto& Angular = cast_fv(dBodyGetAngularVel(Body.get()));
+			if (!(Velocity.distance_to_sqr(Expected) <= Tolerance * Tolerance && Angular.square_magnitude() < 1.e-8f))
+			{
+				Msg("! [selftest] physics_recovery_energy: %d Hz quick=%d edge=%d last_z=%f step=%d velocity=(%f %f %f) expected=(%f %f %f)",
+					Hz, int(Quick), int(Edge), HistoryZ, Frame, Velocity.x, Velocity.y, Velocity.z, Expected.x, Expected.y, Expected.z);
+				return false;
+			}
+		}
+		return dBodyGetPosition(Body.get())[0] > 0.f;
+	};
+	for (int Hz : {50, 100, 150})
+	{
+		for (bool Quick : {false, true})
+		{
+			// A touching edge must ignore tangential history. A clear edge
+			// must still use the full diagonal return of about 1.11 metres.
+			if (!Run(Hz, Quick, true, 0.25f) || !Run(Hz, Quick, true, 7.25f) || !Run(Hz, Quick, false, -1.38f))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 XRPHYSICS_API bool ValidateFlatContactsForTest()
@@ -713,17 +856,8 @@ bool dcTriListCollider::TestFlatContacts()
 	// Wall facing +X. The centre projects outside the edge at Z = 0.
 	{
 		CDB::MODEL Wall;
-		Wall.verts.resize(3);
-		Wall.verts[0].set(0.f, -1.f, 0.f);
-		Wall.verts[1].set(0.f, 1.f, 0.f);
-		Wall.verts[2].set(0.f, 0.f, 1.f);
-		Wall.tris.resize(1);
-		const u32 Indices[] = {0, 1, 2};
-		std::copy_n(Indices, 3, Wall.tris[0].verts);
-		Wall.tris[0].material = u16(Material);
 		TriabgleCDBData Face;
-		Face.model = &Wall;
-		Face.tris_id = 0;
+		MakeTestWall(Wall, Face, u16(Material));
 		// A free cylinder with no holder, wheel joint or motion-ray registration.
 		dxGeomUserData Element{};
 		Element.element_position = 0;

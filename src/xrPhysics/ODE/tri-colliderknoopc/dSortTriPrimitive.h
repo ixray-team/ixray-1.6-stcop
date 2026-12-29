@@ -1,5 +1,6 @@
 #pragma once
 #include "PenetrationRecovery.h"
+#include "../ContactValidity.h"
 
 IC bool negative_tri_set_ignored_by_positive_tri(const Triangle& neg_tri, const Triangle& pos_tri)
 {
@@ -39,6 +40,10 @@ IC bool negative_tri_set_ignored_by_positive_tri(const Triangle& neg_tri, const 
 IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg_tri, dxGeom* o1, dxGeom* o2, dContactGeom* Contacts,
 	bool CylinderReturn = false)
 {
+	if (!ContactValidity::History(last_pos) || !ContactValidity::Vector(p))
+	{
+		return 0;
+	}
 	Contacts->g1 = const_cast<dxGeom*>(o2);
 	Contacts->g2 = const_cast<dxGeom*>(o1);
 	Contacts->pos[0] = p[0];
@@ -61,6 +66,10 @@ IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg
 		Contacts->normal[2] = -(last_pos[2] - p[2]);
 
 		dReal sq_mag = dDOT(Contacts->normal, Contacts->normal);
+		if (!ContactValidity::Finite(sq_mag))
+		{
+			return 0;
+		}
 		if (sq_mag < EPS_S)
 		{
 			Contacts->normal[0] = 0;
@@ -78,6 +87,10 @@ IC int SetBackTrajectoryCnt(const dReal* p, const dReal* last_pos, Triangle& neg
 		}
 	}
 
+	if (!ContactValidity::Contact(*Contacts))
+	{
+		return 0;
+	}
 	SURFACE(Contacts, 0)->mode = neg_tri.T.GetTri().material;
 
 	if (dGeomGetUserData(o1)->callback)
@@ -254,7 +267,7 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 	PROF_EVENT("dcTriListCollider::dSortTriPrimitiveCollide");
 	dxGeomUserData* data = dGeomGetUserData(o1);
 	dReal* last_pos = data->last_pos;
-	bool no_last_pos = last_pos[0] == -dInfinity;
+	bool no_last_pos = !ContactValidity::History(last_pos);
 	const dReal* p = dGeomGetPosition(o1);
 
 	Fbox last_box;
@@ -585,7 +598,18 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 			}
 		}
 #endif
-		if (Release)
+		// A saved plane from an initial overlap has no swept entry point.
+		// Once outside its finite footprint, rebuild contacts in this pass.
+		if (ContactValidity::LostPlane(no_last_pos, neg_tri_contains_point))
+		{
+			*pushing_neg = false;
+			spushing_neg = false;
+			neg_tri_contains_point = true;
+#ifdef DEBUG_DRAW
+			Event.Reason = "release-no-history";
+#endif
+		}
+		else if (Release)
 		{
 			// Rebase the trace before testing current triangles. A sweep from
 			// the frozen position would immediately recreate the stale contact.
@@ -673,14 +697,9 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 			if (debug_output().ph_dbg_draw_mask().test(phDBgDrawNegativeTries))
 				debug_output().DBG_DrawTri(*I, color_xrgb(0, 0, 255));
 #endif
-			float last_pos_dist = dDOT(last_pos, tri.norm) - tri.pos;
-#ifdef _M_X64
-			bool test_nan = isnan(last_pos_dist);
-#else
-			const bool test_nan = false;
-#endif
-			if ((!(last_pos_dist < 0.f)) || b_pushing || test_nan)
-				if (__aabb_tri(TriPoint(p), TriPoint((float*)&AABB), (TriPoint*)&vertices))
+			// Missing history is an initial overlap, never a point at infinity.
+			const float last_pos_dist = no_last_pos ? 0.f : dDOT(last_pos, tri.norm) - tri.pos;
+			if ((last_pos_dist >= 0.f || b_pushing) && __aabb_tri(TriPoint(p), TriPoint((float*)&AABB), (TriPoint*)&vertices))
 				{
 #ifdef DEBUG
 					if (debug_output().ph_dbg_draw_mask().test(phDBgDrawTriesChangesSign))
@@ -854,10 +873,18 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 				{
 					const bool CylinderReturn = RecoverCylinder && !*pushing_b_neg && neg_tri.dist < 0.f &&
 						std::abs(neg_tri.norm[1]) < PenetrationRecovery::MinGroundUp;
-					ret = SetBackTrajectoryCnt(p, last_pos, neg_tri, o1, o2, CONTACT(contact, 0), CylinderReturn);
+					const int Count = SetBackTrajectoryCnt(p, last_pos, neg_tri, o1, o2, CONTACT(contact, 0), CylinderReturn);
+					if (!Count)
+					{
+						*pushing_neg = false;
+					}
+					else
+					{
+						ret = Count;
+					}
 #ifdef DEBUG_DRAW
-					ContactOrigin::Record(contact, ret, "trajectory", cast_fv(neg_tri.norm), Recovery, TraceRecovery ? u32(neg_tri.T.tris_id) : u32(-1));
-					if (TraceRecovery)
+					ContactOrigin::Record(contact, Count, "trajectory", cast_fv(neg_tri.norm), Recovery, TraceRecovery ? u32(neg_tri.T.tris_id) : u32(-1));
+					if (TraceRecovery && Count)
 					{
 						Event.Trajectory = true;
 						Event.Last = cast_fv(last_pos);

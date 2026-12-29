@@ -2140,6 +2140,16 @@ SELFTEST(physics_flat_contacts, true)
 	return ValidateFlatContactsForTest();
 }
 
+SELFTEST(physics_contact_history, true)
+{
+	return ValidateContactHistoryForTest();
+}
+
+SELFTEST(physics_recovery_energy, true)
+{
+	return ValidateRecoveryEnergyForTest();
+}
+
 SELFTEST(physics_friction_direction, true)
 {
 	return ValidateFrictionDirectionForTest();
