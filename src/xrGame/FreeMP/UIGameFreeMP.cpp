@@ -37,6 +37,7 @@ void CUIGameFMP::Init(int stage)
 
 		CUIXmlInit::InitWindow(uiXml, "global", 0, m_window);
 		CUIXmlInit::InitStatic(uiXml, "stats", 0, m_stats);
+		m_stats->Show(false);
 	}
 	else if (stage == 1)
 	{
@@ -104,9 +105,8 @@ void CUIGameFMP::HideShownDialogs()
 void _BCL CUIGameFMP::OnFrame()
 {
 	inherited::OnFrame();
-	//g_cl_draw_mp_statistic &&
 
-	if ( Level().game->local_player)
+	if (g_cl_draw_mp_statistic && Level().game && Level().game->local_player)
 	{
 		IClientStatistic& stats = Level().GetStatistic();
 
@@ -152,11 +152,11 @@ void _BCL CUIGameFMP::OnFrame()
 		}
 
 		m_stats->SetTextST(outstr);
-		m_stats->Enable(true);
+		m_stats->Show(true);
 	}
-	else if (m_stats->IsEnabled())
+	else if (m_stats->IsShown())
 	{
 		m_stats->SetTextST("");
-		m_stats->Enable(false);
+		m_stats->Show(false);
 	}
 }

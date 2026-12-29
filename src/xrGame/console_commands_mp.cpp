@@ -104,6 +104,7 @@ extern	u32		g_sv_cta_PlayerScoresDelayTime;
 extern	u32		g_sv_cta_rankUpToArtsCountDiv;
 
 extern	bool	g_draw_downloads;
+extern	bool	g_cl_draw_mp_statistic;
 extern	bool	g_sv_mp_save_proxy_screenshots;
 extern	bool	g_sv_mp_save_proxy_configs;
 
@@ -2207,6 +2208,7 @@ void register_mp_console_commands()
 	CMD1(CCC_DbgMakeScreenshot,			"dbg_make_screenshot"		);
 #endif
 	CMD2(CCC_Boolean,					"draw_downloads",		&g_draw_downloads);
+	CMD2(CCC_Boolean,					"draw_mp_statistic",	&g_cl_draw_mp_statistic);
 	CMD2(CCC_Boolean,					"sv_savescreenshots",	&g_sv_mp_save_proxy_screenshots);
 	CMD2(CCC_Boolean,					"sv_saveconfigs",		&g_sv_mp_save_proxy_configs);
 	
