@@ -86,6 +86,13 @@ bool CUIGameFMP::IR_UIOnKeyboardPress(int dik)
 		if (!pActor->pda_disabled())
 			ShowPdaMenu();
 	} break;
+	case kSCORES:
+		if (!pActor->pda_disabled() && !TopInputReceiver())
+		{
+			IsActiveTaskShown = ShowActiveTask();
+			return IsActiveTaskShown;
+		}
+		break;
 	case kINVENTORY:
 	{
 		if (!pActor->inventory_disabled())
@@ -97,14 +104,40 @@ bool CUIGameFMP::IR_UIOnKeyboardPress(int dik)
 	return false;
 }
 
+void CUIGameFMP::HideActiveTask()
+{
+	if (IsActiveTaskShown)
+	{
+		RemoveCustomStatic("main_task");
+		RemoveCustomStatic("secondary_task");
+		IsActiveTaskShown = false;
+	}
+}
+
 void CUIGameFMP::HideShownDialogs()
 {
+	HideActiveTask();
 	inherited::HideShownDialogs();
 }
 
 void _BCL CUIGameFMP::OnFrame()
 {
 	inherited::OnFrame();
+
+	if (IsActiveTaskShown)
+	{
+		const int PrimaryKey = get_action_dik(kSCORES, 0);
+		const int SecondaryKey = get_action_dik(kSCORES, 1);
+		const bool IsScoresHeld = (PrimaryKey != 0 && pInput->iGetAsyncKeyState(PrimaryKey)) ||
+			(SecondaryKey != 0 && pInput->iGetAsyncKeyState(SecondaryKey));
+		auto* Entity = Level().CurrentEntity();
+		const auto* CurrentActor = Entity ? Entity->cast_actor() : nullptr;
+		if (!IsScoresHeld || Device.Paused() || TopInputReceiver() ||
+			!CurrentActor || !CurrentActor->g_Alive() || CurrentActor->pda_disabled())
+		{
+			HideActiveTask();
+		}
+	}
 
 	if (g_cl_draw_mp_statistic && Level().game && Level().game->local_player)
 	{

@@ -15,6 +15,7 @@ class CInventoryOwner;
 class CUIGameSP final : public CUIGameCustom
 {
 private:
+	bool IsActiveTaskShown = false;
 	game_cl_Single*		m_game;
 	typedef CUIGameCustom inherited;
 public:
@@ -32,8 +33,6 @@ public:
 	virtual void		Render					();
 #endif
 
-
-	SDrawStaticStruct*	m_game_objective;
 };
 
 

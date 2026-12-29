@@ -13,16 +13,13 @@
 #include "ActorCondition.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "object_broker.h"
-#include "GametaskManager.h"
-#include "GameTask.h"
-#include "../xrEngine/string_table.h"
 #include "ui/UIActorMenu.h"
 #include "ui/UIPdaWnd.h"
 #include "ui/UIMessageBox.h"
 
 
 CUIGameSP::CUIGameSP()
-:m_game(nullptr),m_game_objective(nullptr)
+:m_game(nullptr)
 {
 	UIChangeLevelWnd= new CChangeLevelWnd	();
 }
@@ -52,7 +49,7 @@ void CUIGameSP::OnFrame()
 	
 	if(Device.Paused())	return;
 
-	if(m_game_objective)
+	if (IsActiveTaskShown)
 	{
 		bool b_remove = false;
 		int dik = get_action_dik(kSCORES, 0);
@@ -67,7 +64,7 @@ void CUIGameSP::OnFrame()
 		{
 			RemoveCustomStatic		("main_task");
 			RemoveCustomStatic		("secondary_task");
-			m_game_objective		= nullptr;
+			IsActiveTaskShown = false;
 		}
 	}
 
@@ -239,37 +236,7 @@ void CUIGameSP::OnAction(CActor* actor, EGameActions action)
 	case kSCORES:
 		if (!actor->pda_disabled())
 		{
-			m_game_objective = AddCustomStatic("main_task", true);
-			CGameTask* t1 = Level().GameTaskManager()->ActiveTask(eTaskTypeStoryline);
-			CGameTask* t2 = Level().GameTaskManager()->ActiveTask(eTaskTypeAdditional);
-
-			if (Level().GameTaskManager()->IsMultipleTask() && t1 && t2)
-			{
-				m_game_objective->m_static->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(t1->m_Title).c_str());
-				SDrawStaticStruct* sm2 = AddCustomStatic("secondary_task", true);
-				sm2->m_static->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(t2->m_Title).c_str());
-			}
-			else
-			{
-				if (t1 || t2)
-				{
-					CGameTask* t = (t1) ? t1 : t2;
-					if (m_msgs_xml->NavigateToNode("secondary_task"))
-					{
-						m_game_objective->m_static->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(t->m_Title).c_str());
-						SDrawStaticStruct* sm2 = AddCustomStatic("secondary_task", true);
-						sm2->m_static->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(t->m_Description).c_str());
-					}
-					else
-					{
-						m_game_objective->m_static->TextItemControl()->SetTextST(g_pStringTable->ParseStringFromScript(Level().GameTaskManager()->ActiveObjective()->m_Description).c_str());
-					}
-				}
-				else
-				{
-					m_game_objective->m_static->TextItemControl()->SetTextST("st_no_active_task");
-				}
-			}
+			IsActiveTaskShown = ShowActiveTask();
 		}break;
 	}
 

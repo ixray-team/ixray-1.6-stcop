@@ -11,6 +11,9 @@ class CUIGameFMP :
 private:
 	game_cl_freemp* m_game;
 	typedef UIGameMP inherited;
+
+	bool IsActiveTaskShown = false;
+	void HideActiveTask();
 protected:
 	CUIStatic* m_stats;
 public:

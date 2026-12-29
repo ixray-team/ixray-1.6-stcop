@@ -142,6 +142,8 @@ protected:
 	CUIRadialMenuWeapon* m_RadialMenuWeapon;
 
 	xr_atomic_bool		ShowIngameIndicators = true;
+
+	bool ShowActiveTask();
 public:
 	CUIMainIngameWnd*	UIMainIngameWnd;
 	CUIMessagesWindow*	m_pMessagesWnd;

@@ -2,6 +2,8 @@
 #include "pch_script.h"
 #include "UIGameCustom.h"
 #include "Level.h"
+#include "GameTask.h"
+#include "GametaskManager.h"
 #include "UIHelperGame.h"
 #include "../xrUI/Widgets/UIStatic.h"
 #include "../xrUI/Widgets/UIDialogWnd.h"
@@ -219,6 +221,43 @@ SDrawStaticStruct* CUIGameCustom::AddCustomStatic(const char* id, bool bSingleIn
 		sss->m_endTime				= Device.fTimeGlobal + ttl;
 
 	return sss;
+}
+
+bool CUIGameCustom::ShowActiveTask()
+{
+	auto* TaskManager = Level().GameTaskManager();
+	if (!TaskManager || !m_msgs_xml || !m_msgs_xml->NavigateToNode("main_task"))
+	{
+		return false;
+	}
+
+	auto* StoryTask = TaskManager->ActiveTask(eTaskTypeStoryline);
+	auto* AdditionalTask = TaskManager->ActiveTask(eTaskTypeAdditional);
+	auto* Task = StoryTask ? StoryTask : AdditionalTask;
+	auto* MainText = AddCustomStatic("main_task", true)->wnd();
+	if (!Task)
+	{
+		MainText->SetTextST("st_no_active_task");
+		RemoveCustomStatic("secondary_task");
+		return true;
+	}
+
+	if (m_msgs_xml->NavigateToNode("secondary_task"))
+	{
+		const bool ShowBothTasks = TaskManager->IsMultipleTask() && StoryTask && AdditionalTask;
+		const auto& SecondaryText = ShowBothTasks ? AdditionalTask->m_Title : Task->m_Description;
+		MainText->SetTextST(g_pStringTable->ParseStringFromScript(Task->m_Title).c_str());
+		AddCustomStatic("secondary_task", true)->wnd()->SetTextST(
+			g_pStringTable->ParseStringFromScript(SecondaryText).c_str());
+	}
+	else
+	{
+		const auto& Description = Task->ActiveObjective().m_Description;
+		MainText->SetTextST(g_pStringTable->ParseStringFromScript(Description).c_str());
+		RemoveCustomStatic("secondary_task");
+	}
+
+	return true;
 }
 
 SDrawStaticStruct * CUIGameCustom::AddHudMessage(const char* text, const char* text2, const char* id, bool trnslate_second_text, float time, bool bSingleInstance) {
