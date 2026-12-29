@@ -47,8 +47,10 @@ void CUICustomMap::Initialize(shared_str name, const char* sh_name)
 	}
 	else
 	{
-		Msg("! Not found minimap texture in %s level", *name);
-//		m_UIStaticItem.CreateShader("");
+		const char* LevelConfig = levelIni->fname();
+		Msg("! [UIMap] Map shader '%s' was not created for level '%s' (PIE=%d). No texture selected. "
+			"Missing [level_map] bound_rect in '%s' and no [%s] in '%s'.",
+			sh_name, *name, Device.IsEditorMode(), *LevelConfig ? LevelConfig : "<in-memory level config>", *name, pGameIni->fname());
 	}
 
 	if (levelIni != g_pGameLevel->pLevel)
@@ -110,6 +112,11 @@ void CUICustomMap::Init_internal(const shared_str& name, CInifile& pLtx, const s
 	CUIStatic::SetWndSize	(sz);
 	CUIStatic::SetWndPos	(Fvector2().set(0,0));
 	CUIStatic::InitTextureEx(m_texture.c_str(), m_shader_name.c_str());
+	if (!GetShader() || !GetShader()->inited())
+	{
+		Msg("! [UIMap] Failed to initialize map shader '%s' for level '%s'. Texture='%s', config='%s', section=[%s]",
+			sh_name, *name, tex, pLtx.fname(), *sect_name);
+	}
 	
 	SetStretchTexture		(true);
 }
@@ -690,7 +697,7 @@ void CUIMiniMap::UpdateSpots()
 
 void  CUIMiniMap::Draw()
 {
-	if (!IsRounded())
+	if (!IsRounded() || !GetShader() || !GetShader()->inited())
 	{
 		inherited::Draw();
 		return;
