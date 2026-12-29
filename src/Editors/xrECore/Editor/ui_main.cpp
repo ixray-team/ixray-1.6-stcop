@@ -440,7 +440,6 @@ void TUI::Redraw()
 
 			m_Flags.set(flRedraw, true);
 
-			EDevice->m_fNearer = EDevice->mProject._43;
 			HalfTarget.x = float(View.RTSize.x) * 0.5f;
 			HalfTarget.y = float(View.RTSize.y) * 0.5f;
 			EDevice->fASPECT = float(HalfTarget.y) / float(HalfTarget.x);
@@ -736,7 +735,6 @@ bool TUI::OnCreate()
 	EDevice->fASPECT = (float)GetRenderWidth() / (float)GetRenderHeight();
 
 	EDevice->mProject.build_projection(deg2rad(EDevice->fFOV), EDevice->fASPECT, UI->CurrentView().m_Camera.m_Znear, UI->CurrentView().m_Camera.m_Zfar);
-	EDevice->m_fNearer = EDevice->mProject._43;
 
 	RCache.set_xform_project(EDevice->mProject);
 	RCache.set_xform_world(Fidentity);

@@ -33,8 +33,6 @@ class ECORE_API CEditorRenderDevice :
 	friend class TUI;
 
 private:
-	float m_fNearer;
-
 	ref_shader m_CurrentShader;
 	ref_texture SearchIcon;
 

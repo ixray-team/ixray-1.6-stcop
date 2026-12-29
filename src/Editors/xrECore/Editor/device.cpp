@@ -208,13 +208,16 @@ void CEditorRenderDevice::Clear()
 }
 
 //---------------------------------------------------------------------------
-void CEditorRenderDevice::RenderNearer(float n){
-    mProject._43=m_fNearer-n;
-    RCache.set_xform_project(mProject);
+void CEditorRenderDevice::RenderNearer(float n)
+{
+	Fmatrix OverlayProject = mProject;
+	OverlayProject._43 -= n;
+	RCache.set_xform_project(OverlayProject);
 }
-void CEditorRenderDevice::ResetNearer(){
-    mProject._43=m_fNearer;
-    RCache.set_xform_project(mProject);
+
+void CEditorRenderDevice::ResetNearer()
+{
+	RCache.set_xform_project(mProject);
 }
 //---------------------------------------------------------------------------
 bool CEditorRenderDevice::Create()
