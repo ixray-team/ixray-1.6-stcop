@@ -1,8 +1,6 @@
 #include "stdafx.h"
 #include "ThmProperties.h"
 
-#include "../xrECore/Editor/EThumbnail.h"
-
 CUIThmProperties::CUIThmProperties()
 {
 	bOpen = false;
@@ -10,40 +8,59 @@ CUIThmProperties::CUIThmProperties()
 
 void CUIThmProperties::Load(const xr_path& File)
 {
-	xr_delete(ThmPtr);
-	FileName = File.xstring();
 	mProps.ClearProperties();
+	ThmPtr.reset();
+	FileName = File.xstring();
 
-	IReader* F = FS.r_open(FileName.c_str());
-	R_ASSERT(F->find_chunk(THM_CHUNK_TYPE));
-	ECustomThumbnail::THMType FileType = ECustomThumbnail::THMType(F->r_u32());
-	F->close();
+	ECustomThumbnail::THMType FileType;
+	{
+		auto Reader = FS.rg_open(FileName.c_str());
+		if (!Reader || Reader->find_chunk(THM_CHUNK_TYPE) != sizeof(u32))
+		{
+			Msg("! Cannot read thumbnail type: %s", FileName.c_str());
+			return;
+		}
+		FileType = static_cast<ECustomThumbnail::THMType>(Reader->r_u32());
+	}
 
 	PropItemVec Vec;
-	auto LoadThmInfoLambda = [&]<class T>(T*)
+	auto LoadThumbnail = [&]<class T>(T* Thumbnail)
 	{
-		ThmPtr = CreateThumbnail(FileName.c_str(), FileType);
-		T* ThmPtrCasted = (T*)ThmPtr;
-		
-		ThmPtrCasted->Load(FileName.c_str(), "");
+		ThmPtr.reset(Thumbnail);
+		if (!Thumbnail->Load(FileName.c_str(), ""))
+		{
+			Msg("! Cannot load thumbnail: %s", FileName.c_str());
+			ThmPtr.reset();
+			return;
+		}
 
 		if constexpr (std::is_same_v<T, ETextureThumbnail>)
 		{
-			ThmPtrCasted->FillProp(Vec, &CUIThmProperties::OnPropChange);
+			Thumbnail->FillProp(Vec, &CUIThmProperties::OnPropChange);
 		}
 		else
 		{
-			ThmPtrCasted->FillProp(Vec);
+			Thumbnail->FillProp(Vec);
 		}
 	};
 
 	switch (FileType)
 	{
-	case ECustomThumbnail::THMType::ETGroup:	LoadThmInfoLambda((EGroupThumbnail*)nullptr); break;
-	case ECustomThumbnail::THMType::ETObject:	LoadThmInfoLambda((EObjectThumbnail*)nullptr); break;
-	case ECustomThumbnail::THMType::ETSound:
-	case ECustomThumbnail::THMType::ETTexture:	LoadThmInfoLambda((ETextureThumbnail*)nullptr); break;
-	default:									Msg("! Unsupported thm file!");
+	case ECustomThumbnail::ETGroup:
+		LoadThumbnail(new EGroupThumbnail(FileName.c_str(), false));
+		break;
+	case ECustomThumbnail::ETObject:
+		LoadThumbnail(new EObjectThumbnail(FileName.c_str(), false));
+		break;
+	case ECustomThumbnail::ETSound:
+		LoadThumbnail(new ESoundThumbnail(FileName.c_str(), false, true));
+		break;
+	case ECustomThumbnail::ETTexture:
+		LoadThumbnail(new ETextureThumbnail(FileName.c_str(), false));
+		break;
+	default:
+		Msg("! Unsupported thumbnail type: %s", FileName.c_str());
+		return;
 	}
 
 	mProps.AssignItems(Vec);
@@ -51,7 +68,11 @@ void CUIThmProperties::Load(const xr_path& File)
 
 void CUIThmProperties::Show()
 {
-	bOpen = true;
+	bOpen = ThmPtr != nullptr;
+	if (!bOpen)
+	{
+		return;
+	}
 	ImGui::SetWindowFocus("Thumbnail View");
 }
 
@@ -64,7 +85,7 @@ void CUIThmProperties::Draw()
 
 	if (ImGui::Begin("Thumbnail View", &bOpen))
 	{
-		ImGui::Text(FileName.c_str());
+		ImGui::TextUnformatted(FileName.c_str());
 		ImGui::Separator();
 
 		ImVec2 WndSize = ImGui::GetWindowSize();
@@ -74,13 +95,13 @@ void CUIThmProperties::Draw()
 			mProps.Draw();
 		}
 		ImGui::EndChild();
-	}
-	ImGui::Separator();
+		ImGui::Separator();
 
-	if (ImGui::Button("Save"))
-	{
-		ThmPtr->Save(0, "");
-		FS.set_file_age(FileName.c_str(), xr_chrono_to_time_t(std::chrono::system_clock::now()));
+		if (ImGui::Button("Save"))
+		{
+			ThmPtr->Save(0, "");
+			FS.set_file_age(FileName.c_str(), xr_chrono_to_time_t(std::chrono::system_clock::now()));
+		}
 	}
 	ImGui::End();
 

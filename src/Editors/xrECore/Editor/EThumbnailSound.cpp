@@ -49,36 +49,33 @@ bool ESoundThumbnail::Load(const char* src_name, const char* path)
         return false;
     }
 
-    IReader* F 		= FS.r_open(fn);
-    u16 version 	= 0;
+	auto F = FS.rg_open(fn);
+	if (!F || F->find_chunk(THM_CHUNK_VERSION) != sizeof(u16) || F->r_u16() != THM_SOUND_VERSION)
+	{
+		Msg("! Cannot read sound thumbnail version: %s", fn);
+		return false;
+	}
+	if (F->find_chunk(THM_CHUNK_TYPE) != sizeof(u32) || F->r_u32() != ETSound
+		|| F->find_chunk(THM_CHUNK_SOUNDPARAM) < 3 * sizeof(float) + sizeof(u32))
+	{
+		Msg("! Invalid sound thumbnail: %s", fn);
+		return false;
+	}
 
-    R_ASSERT(F->r_chunk(THM_CHUNK_VERSION,&version));
-    if( version!=THM_SOUND_VERSION ){
-		Msg			("!Thumbnail: Unsupported version.");
-        return 		false;
-    }
-
-    R_ASSERT		(F->find_chunk(THM_CHUNK_TYPE));
-    m_Type			= THMType(F->r_u32());
-    R_ASSERT		(m_Type==ETSound);
-
-    R_ASSERT		(F->find_chunk(THM_CHUNK_SOUNDPARAM));
     m_fQuality 		= F->r_float();
     m_fMinDist		= F->r_float();
     m_fMaxDist		= F->r_float();
     m_uGameType		= F->r_u32();
 
-    if (F->find_chunk(THM_CHUNK_SOUNDPARAM2))
+    if (F->find_chunk(THM_CHUNK_SOUNDPARAM2) >= sizeof(float))
 		m_fBaseVolume	= F->r_float();
 
-    if (F->find_chunk(THM_CHUNK_SOUND_AI_DIST))
+    if (F->find_chunk(THM_CHUNK_SOUND_AI_DIST) >= sizeof(float))
     	m_fMaxAIDist= F->r_float();
     else
     	m_fMaxAIDist= m_fMaxDist;
 	
     m_Age 			= FS.get_file_age(fn);
-
-    FS.r_close		(F);
 
     return true;
 }
@@ -113,8 +110,14 @@ void ESoundThumbnail::Save(int age, const char* path)
     F.close_chunk	();
     
 	string_path fn;
-    if (path) 		FS.update_path(fn,path,m_Name.c_str());
-    else			FS.update_path(fn,_sounds_,m_Name.c_str());
+	if (path && !*path)
+	{
+		xr_strcpy(fn, m_Name.c_str());
+	}
+	else
+	{
+		FS.update_path(fn, path ? path : _sounds_, m_Name.c_str());
+	}
 
     if (F.save_to(fn))
     {
@@ -183,4 +186,3 @@ void ESoundThumbnail::FillInfo(PropItemVec& items)
     PHelper().CreateCaption		(items, "Game Type",	get_token_name(anomaly_type_token,m_uGameType));
 }
 //------------------------------------------------------------------------------
-

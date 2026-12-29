@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../xrECore/Editor/EThumbnail.h"
+
 class CUIThmProperties:
 	public IEditorWnd
 {
@@ -15,7 +17,7 @@ private:
 	static void OnPropChange(PropValue* prop);
 
 private:
-	class EImageThumbnail* ThmPtr = nullptr;
+	xr_unique_ptr<ECustomThumbnail> ThmPtr;
 	UIPropertiesForm mProps;
 
 	xr_string FileName;
