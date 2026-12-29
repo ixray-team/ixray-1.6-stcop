@@ -334,12 +334,6 @@ void CUICarBodyWnd::Update()
 
 void CUICarBodyWnd::HideDialog()
 {
-	if (IsShown() && m_pOthersObject)
-	{
-		if (CCar* Car = m_pOthersObject->cast_car())
-			Car->CloseTrunkBone();
-	}
-
 	inherited::HideDialog();
 }
 

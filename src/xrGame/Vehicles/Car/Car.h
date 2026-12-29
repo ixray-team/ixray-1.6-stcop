@@ -1277,7 +1277,7 @@ virtual void ApplyDamage(u16 level);
 		bool CanExit(const Fvector& pos, const Fvector& dir, bool& DirectHit);
 		bool RayHitsClosedDoor(const Fvector& Pos, const Fvector& Dir, float* HitDistance = nullptr);
 		bool TestPass(const Fvector& pos,const Fvector& dir);
-		bool IsExitThroughDoor(const Fvector& pos,const Fvector& dir);
+		bool IsExitThroughDoor(const Fvector& pos, const Fvector& dir, float* HitDistance = nullptr);
 		void BuildExitArea();
 		bool GetLocalDoorBounds(Fobb& OutBounds) const;
 		// Closed-door world matrix: follows the cab rather than the swung leaf.
@@ -2697,6 +2697,14 @@ public:
 
 	// Trunk and usable bones, IXRAY contract
 	bool						TryTrunk					();
+	enum class ETrunkAction : u8
+	{
+		None,
+		Open,
+		Close,
+		Inventory,
+	};
+	ETrunkAction GetTrunkAction(const Fvector& LookPos, const Fvector& LookDir);
 	bool						TryUsableBones				();
 
 	// Multiplayer, IXRAY contract

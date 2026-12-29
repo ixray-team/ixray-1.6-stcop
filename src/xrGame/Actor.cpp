@@ -2128,9 +2128,11 @@ void CActor::UpdateCL()
 					}
 					else if (CCar* pCar = m_pVehicleWeLookingAt->cast_car())
 					{
-						if (pCar->TryTrunk())
+						const CCar::ETrunkAction TrunkAction = pCar->GetTrunkAction(Device.vCameraPosition, Device.vCameraDirection);
+						if (TrunkAction != CCar::ETrunkAction::None)
 						{
-							m_sDefaultObjAction = m_sCarTrunk;
+							m_sDefaultObjAction = TrunkAction == CCar::ETrunkAction::Inventory ? m_sCarTrunk
+								: TrunkAction == CCar::ETrunkAction::Close ? m_sCarDoorCloseAction : m_sCarCharacterUseAction;
 						}
 						else if (pCar->TryUsableBones())
 						{
