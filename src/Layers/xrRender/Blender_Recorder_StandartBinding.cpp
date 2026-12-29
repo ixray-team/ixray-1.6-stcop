@@ -706,6 +706,10 @@ static class cl_m_timearrow : public RHIShaderConstant::Setup
 	{
 		if (g_pGameLevel == nullptr)
 		{
+#ifdef _EDITOR
+			// Preview both hands at twelve before PIE provides game time.
+			RCache.set_c(C, 0.0f, 1.0f, 0.0f, 1.0f);
+#endif
 			return;
 		}
 
