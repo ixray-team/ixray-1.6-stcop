@@ -295,11 +295,6 @@ void IM_Manipulator::CommandMove(ObjectList& lst, Fmatrix& ObjectMatrix, Fmatrix
 			for (CCustomObject* ObjPtr : lst)
 			{
 				ObjPtr->Move(DeltaMatrix.c);
-
-				if (CWayObject* WayPtr = smart_cast<CWayObject*>(ObjPtr))
-				{
-					ObjPtr->UpdateTransform();
-				}
 			}
 		}
 	}

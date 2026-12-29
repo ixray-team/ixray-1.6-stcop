@@ -117,5 +117,5 @@ public:
     virtual bool 	OnSelectionRemove();
 
     virtual const Fvector& GetPosition	()	const { return m_WayPoints.front()->m_vPosition; 	}
-    virtual void 	SetPosition		(const Fvector& pos)	{ MoveTo(pos, Fvector().set(0,1,0) );	UpdateTransform();}
+    virtual void 	SetPosition		(const Fvector& pos)	{ MoveTo(pos, Fvector().set(0,1,0) );}
 };

@@ -367,6 +367,10 @@ void CWayObject::RemoveSelectedPoints()
 			m_WayPoints.erase(it);
 			i--;
 		}
+	if (!m_WayPoints.empty())
+	{
+		UpdateTransform();
+	}
 }
 
 int CWayObject::GetSelectedPoints(WPVec& lst)
@@ -508,12 +512,11 @@ void CWayObject::MoveTo(const Fvector& pos, const Fvector& up)
 				(*it)->m_vPosition.add(diff);
 		}
 	}
+	UpdateTransform();
 }
 
 void CWayObject::Move(Fvector& amount)
 {
-	Msg("Move at: %0.1f %0.1f %0.1f", amount.x, amount.y, amount.z);
-
 	if (IsPointMode())
 	{
 		for (WPIt it = m_WayPoints.begin(); it != m_WayPoints.end(); it++)
@@ -526,6 +529,7 @@ void CWayObject::Move(Fvector& amount)
 			(*it)->m_vPosition.add(amount);
 	}
 
+	UpdateTransform();
 }
 
 void CWayObject::Render(int priority, bool strictB2F)
@@ -836,7 +840,8 @@ void CWayObject::FillProp(const char* pref, PropItemVec& items)
 			if ((*it)->m_bSelected)
 			{
 				PHelper().CreateNameCB	(items, PrepareKey(pref,"Way Point\\Name"),&W->m_Name,0,0, RTextValue::TOnAfterEditEvent(this,&CWayObject::OnWayPointNameAfterEdit));
-				PHelper().CreateVector	(items, PrepareKey(pref,"Way Point\\Transform\\Position"),	&W->m_vPosition,	-100000,	100000, 0.01, 2);
+				V = PHelper().CreateVector(items, PrepareKey(pref, "Way Point\\Transform\\Position"), &W->m_vPosition, -100000, 100000, 0.01, 2);
+				V->OnChangeEvent.bind(this, &CCustomObject::OnTransformChange);
 				
 				for (WPLIt l_it=W->m_Links.begin(); l_it!=W->m_Links.end(); l_it++)
 					PHelper().CreateFloat	(items,	PrepareKey(pref,"Way Point\\Links",*(*l_it)->way_point->m_Name),&(*l_it)->probability);
