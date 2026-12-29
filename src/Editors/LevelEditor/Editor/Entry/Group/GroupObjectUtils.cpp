@@ -206,7 +206,7 @@ void CGroupObject::RotateParent(Fvector& axis, float angle )
     {
     	Fmatrix 	O,On;
         O.mul		(Ginv,it->pObject->FTransformRP);
-        On.mul		(FTransform,O);
+        On.mul		(FTransformRP,O);
         Fvector 	xyz;
         On.getXYZ	(xyz);
         it->pObject->NumSetRotation(xyz);
@@ -224,7 +224,7 @@ void CGroupObject::RotateLocal(Fvector& axis, float angle )
     {
     	Fmatrix 	O,On;
         O.mul		(Ginv,it->pObject->FTransformRP);
-        On.mul		(FTransform,O);
+        On.mul		(FTransformRP,O);
         Fvector 	xyz;
         On.getXYZ	(xyz);
         it->pObject->NumSetRotation(xyz);
