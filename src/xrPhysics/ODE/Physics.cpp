@@ -9,6 +9,7 @@
 #include "dRayMotions.h"
 #include "PHContactBodyEffector.h"
 #include "ContactOrigin.h"
+#include "ContactValidity.h"
 #include "../../xrEngine/GameMtlLib.h"
 #include "PHCollideValidator.h"
 #include "PHAICharacter.h"
@@ -302,6 +303,10 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 	for(i = 0; i < n; ++i)
 	{
 		dContact				&c		=contacts[i];
+		if (!ContactValidity::Contact(c.geom))
+		{
+			continue;
+		}
 		CPHContact				contact(c);
 		dContactGeom			&cgeom	=c.geom;
 		dSurfaceParameters		&surface=c.surface;
@@ -467,6 +472,11 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			surface.mu = dInfinity;
 #endif
 		}
+		// Object callbacks and InitContact can edit the original geometry.
+		if (!ContactValidity::Contact(cgeom))
+		{
+			continue;
+		}
 		const bool Accepted = do_collide && collided_contacts < MAX_CONTACTS;
 		if (Accepted)
 		{
@@ -547,7 +557,7 @@ void NearCallback(CPHObject* obj1,CPHObject* obj2, dGeomID o1, dGeomID o2)
 	int MAX_CONTACTS=-1;
 	if(!island1->CanMerge(island2,MAX_CONTACTS)) return;
 	const bool StaticShellPair = FirstType == CPHObject::tpStaticShell || SecondType == CPHObject::tpStaticShell;
-	if(CollideIntoGroup(o1,o2,ph_world->GetContactGroup(),island1,MAX_CONTACTS,false,StaticShellPair)!=0)
+	if(CollideIntoGroup(o1,o2,ContactGroup,island1,MAX_CONTACTS,false,StaticShellPair)!=0)
 	{	
 		obj1->MergeIsland(obj2);
 		if(!obj2->is_active())obj2->EnableObject(obj1);

@@ -64,6 +64,12 @@ In file mode look for `tether_check=sheet-blocked` with `blocker_tri`, or `tethe
 
 Check both switch values with a loose barrel upright and on its side, a crate against a post, and a vehicle wheel. Roll across a ground seam and graze the end of a fence. A continuous panel or a post blocking the return path must retain protection. `physics_flat_contacts` also checks cylinder eligibility, cap orientation, sheet identity, winding, material and both hit orders. The vehicle trace below only covers the car.
 
+### Missing contact history
+
+In both modes of `ph_collision_fixes`, a new shape without a previous position starts with an overlap check. If its centre leaves the saved triangle before a valid return trajectory exists, the collider releases that plane and checks current contacts in the same pass. The diagnostic reason is `release-no-history`. Nonfinite contact positions, normals and depths are rejected before gameplay callbacks and checked again before the solver.
+
+Run `level_selftest physics_contact_history` to check missing history, invalid contact fields and a valid return. Run `level_selftest physics_recovery_energy` to check the linear and angular velocity of a free cylinder returning from a wall edge with both ODE solvers at 50, 100 and 150 Hz.
+
 ### Recovery trace (file mode, observation only)
 
 `rs_car_collision_debug 3` adds `[car-collision-state]` and `[car-collision-recovery]` rows. Match by `step` and, for a tracked trajectory, `hit` in that step. `hit=-1` means no tracked constraint; a query can release a face without emitting a contact. `saved_tri` is the incoming primary face, `recovery_tri_id` the outgoing primary (otherwise back) face; missing IDs are `4294967295`. `retained` and `back` are the outgoing flags. `recovery_reason` describes the incoming check, not a guarantee that the next query will keep the same triangle. `recovery_crosses` and `recovery_blocked` are -1 when skipped, including short circuits. `blocker_tri` identifies the first blocking face. `recovery_stall` is the existing collider timer, sampled before a possible release. For a trajectory, `recovery_raw_depth` measures the distance to `recovery_last_pos`. This can be much larger than the overlap with a triangle. Missing distances are -1.

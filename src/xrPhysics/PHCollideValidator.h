@@ -4,6 +4,7 @@
 
 
 #include "ICollideValidator.h"
+#include "ODE/PHObject.h"
 typedef u32	CLClassBits;
 typedef u32 CLBits;
 class CPHObject;
@@ -113,8 +114,9 @@ static		_flags<CLClassBits>		NonTypeFlags;
 };
 
 #if defined(IXRAY_UNIT_TEST)
-XRPHYSICS_API bool ValidateCollisionGroupsForTest();
 XRPHYSICS_API bool ValidateFlatContactsForTest();
+XRPHYSICS_API bool ValidateContactHistoryForTest();
+XRPHYSICS_API bool ValidateRecoveryEnergyForTest();
 XRPHYSICS_API bool ValidateFrictionDirectionForTest();
 XRPHYSICS_API bool ValidateVehicleIntegrationForTest();
 XRPHYSICS_API bool ValidateSuspensionBumpLimitForTest();
