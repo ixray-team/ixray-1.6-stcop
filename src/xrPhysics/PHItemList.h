@@ -26,6 +26,7 @@ private:
 	{
 		T* Ptr;
 		u32 NextFree;
+		bool Queued = false;
 
 		SItemSlot()
 			: Ptr(nullptr), NextFree(u32(-1)) {}
@@ -34,6 +35,8 @@ private:
 	xr_vector<SItemSlot> Items;
 	u32 FreeHead;
 	u16 Size;
+	u32 NextToVisit = 0;
+	xr_vector<u32> PendingSlots;
 
 	bool IsValidIndex(u32 idx) const
 	{
@@ -192,7 +195,43 @@ public:
 		item->PhListIndex = idx;
 		item->PhListVersion = 1;
 
+		// A wake-up can reuse a slot already passed by ForEachGrowing.
+		if (idx < NextToVisit && !Items[idx].Queued)
+		{
+			Items[idx].Queued = true;
+			PendingSlots.push_back(idx);
+		}
+
 		++Size;
+	}
+
+	// Visit insertions in the same pass, including chains of wake-ups.
+	// Only PushBack and Erase may modify this list during the traversal.
+	template <class Visitor>
+	void ForEachGrowing(Visitor Visit)
+	{
+		VERIFY(NextToVisit == 0);
+		while (NextToVisit < Items.size())
+		{
+			if (T* Item = Items[NextToVisit++].Ptr)
+			{
+				Visit(Item);
+			}
+		}
+
+		// No linear scan remains. Queue even newly appended slots now.
+		NextToVisit = u32(-1);
+		for (size_t I = 0; I < PendingSlots.size(); ++I)
+		{
+			const u32 Index = PendingSlots[I];
+			Items[Index].Queued = false;
+			if (T* Item = Items[Index].Ptr)
+			{
+				Visit(Item);
+			}
+		}
+		PendingSlots.clear();
+		NextToVisit = 0;
 	}
 
 	void Erase(iterator& it)

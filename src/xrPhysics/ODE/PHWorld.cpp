@@ -136,16 +136,6 @@ IPHWorld* physics_world()
 	return ph_world;
 }
 
-IPHWorld* GetCurrentPhysicsWorld()
-{
-	return ph_world;
-}
-
-void SetCurrentPhysicsWorld(IPHWorld* World)
-{
-	ph_world = static_cast<CPHWorld*>(World);
-}
-
 void  create_physics_world(bool mt, CObjectSpace* os, CObjectList* lo)
 {
 	ph_world = new CPHWorld(); //&commander
@@ -372,18 +362,17 @@ void CPHWorld::Step()
 	Device.StatPhysics()->ph_collision.Begin	();
 
 
-	for(i_object=m_objects.begin();m_objects.end() != i_object;)
+	// Contacts can wake sleeping supports. Build their contacts before solving the island.
+	m_objects.ForEachGrowing([](CPHObject* Obj)
 	{
-		CPHObject* obj=(*i_object);
 #ifdef	DEBUG
-		debug_output().DBG_ObjBeforeCollision( obj );
+		debug_output().DBG_ObjBeforeCollision(Obj);
 #endif
-		obj->Collide();
+		Obj->Collide();
 #ifdef	DEBUG
-		debug_output().DBG_ObjAfterCollision( obj );
+		debug_output().DBG_ObjAfterCollision(Obj);
 #endif
-		++i_object;
-	}
+	});
 
 
 
@@ -502,13 +491,10 @@ void CPHWorld::StepTouch()
 {
 	PROF_EVENT("CPHWorld::StepTouch");
 	PH_OBJECT_I i_object;
-	for (i_object = m_objects.begin(); m_objects.end() != i_object;)
+	m_objects.ForEachGrowing([](CPHObject* Obj)
 	{
-		CPHObject* obj = (*i_object);
-		obj->Collide();
-
-		++i_object;
-	}
+		Obj->Collide();
+	});
 
 	for (i_object = m_objects.begin(); m_objects.end() != i_object;)
 	{
@@ -714,4 +700,4 @@ void CPHWorld::GetState(V_PH_WORLD_STATE& state)
 void CPHWorld::StepNumIterations(int num_it)
 {
 	dWorldSetQuickStepNumIterations(nullptr, num_it);
-}
+}
