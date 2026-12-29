@@ -461,13 +461,15 @@ void game_sv_freemp::OnEvent(NET_Packet& P, u16 type, u32 time, ClientID sender)
 	{
 	case GAME_EVENT_PLAYER_KILL:
 	{
-		u16 ID = P.r_u16();
-		xrClientData* l_pC = (xrClientData*)get_client(ID);
-		if (l_pC)
+		const u16 ActorId = P.r_u16();
+		const auto* TargetClient = static_cast<xrClientData*>(get_client(ActorId));
+		const auto* ServerClient = m_server->GetServerClient();
+		if (!TargetClient || (TargetClient->ID != sender && (!ServerClient || ServerClient->ID != sender)))
 		{
-			KillPlayer(l_pC->ID, l_pC->ps->GameID);
+			break;
 		}
 
+		KillPlayer(TargetClient->ID, TargetClient->ps->GameID);
 		break;
 	}
 	case GAME_EVENT_TRANSFER_MONEY:
