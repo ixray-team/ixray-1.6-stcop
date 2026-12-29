@@ -13,6 +13,11 @@ void game_sv_freemp::OnPlayerTrade(NET_Packet& P, ClientID const& clientID)
 	u16 playerID = P.r_u16();
 	s32 totalPrice = P.r_s32();
 
+	if (playerID != ps->GameID)
+	{
+		return;
+	}
+
 	CObject* finded_object = Level().Objects.net_Find(playerID);
 
 	CActor* pActor = finded_object != nullptr ? finded_object->cast_actor() : nullptr;
