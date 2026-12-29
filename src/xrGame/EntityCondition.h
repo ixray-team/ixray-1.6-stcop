@@ -101,6 +101,7 @@ class CEntityCondition: public CEntityConditionSimple, public CHitImmunity
 {
 private:
 	bool					m_use_limping_state;
+	bool SavedAlive = false;
 	CEntityAlive			*m_object;
 
 	static HitImmunity::HitTypeSVec m_GlobalWoundsFactorsForHitTypes;
@@ -119,6 +120,11 @@ public:
 
 	virtual void			save					(NET_Packet &output_packet);
 	virtual void			load					(IReader &input_packet);
+
+	bool WasAliveOnSave() const
+	{
+		return SavedAlive;
+	}
 
 	IC float				GetPower				() const			{return m_fPower;}	
 	IC void					SetPower				(float val)			{ m_fPower = val; clamp(m_fPower, 0.f, m_fPowerMax); }

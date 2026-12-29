@@ -825,9 +825,6 @@ void CVisualMemoryManager::load	(IReader &packet)
 	if (m_client)
 		return;
 
-	if (!m_object->g_Alive())
-		return;
-
 	typedef CClientSpawnManager::CALLBACK_TYPE	CALLBACK_TYPE;
 	CALLBACK_TYPE					callback;
 	callback.bind					(&m_object->memory(),&CMemoryManager::on_requested_spawn);
@@ -857,6 +854,10 @@ void CVisualMemoryManager::load	(IReader &packet)
 		object.m_last_level_time	= Device.dwTimeGlobal - object.m_last_level_time;
 
 		object.m_visible.assign		(packet.r_u64());
+		if (!m_object->g_Alive())
+		{
+			continue;
+		}
 
 		if (object.m_object) {
 			add_visible_object		(object);

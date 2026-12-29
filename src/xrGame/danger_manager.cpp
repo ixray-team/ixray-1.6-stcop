@@ -376,5 +376,9 @@ void CDangerManager::save			(NET_Packet &packet) const
 
 void CDangerManager::load			(IReader &packet)
 {
-	load_data				(m_ignored,packet);
+	load_data(m_ignored, packet);
+	if (!m_object->g_Alive())
+	{
+		m_ignored.clear();
+	}
 }

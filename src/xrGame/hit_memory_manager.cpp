@@ -311,9 +311,6 @@ void CHitMemoryManager::save	(NET_Packet &packet) const
 
 void CHitMemoryManager::load	(IReader &packet)
 {
-	if (!m_object->g_Alive())
-		return;
-
 	typedef CClientSpawnManager::CALLBACK_TYPE	CALLBACK_TYPE;
 	CALLBACK_TYPE					callback;
 	callback.bind					(&m_object->memory(),&CMemoryManager::on_requested_spawn);
@@ -345,6 +342,10 @@ void CHitMemoryManager::load	(IReader &packet)
 		packet.r_fvector3			(object.m_direction);
 		object.m_bone_index			= packet.r_u16();
 		object.m_amount				= packet.r_float();
+		if (!m_object->g_Alive())
+		{
+			continue;
+		}
 
 		if (object.m_object) {
 			add						(object);

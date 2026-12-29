@@ -942,9 +942,12 @@ void CCreature::save (NET_Packet &packet)
 
 void CCreature::load (IReader &packet)		
 {
-	inherited::load			(packet);
-	if (g_Alive())
-		memory().load		(packet);
+	inherited::load(packet);
+	// Client memory can precede GE_DIE even when ALife has already recorded death.
+	if (conditions().WasAliveOnSave())
+	{
+		memory().load(packet);
+	}
 }
 
 

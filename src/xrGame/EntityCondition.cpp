@@ -804,8 +804,8 @@ void CEntityCondition::load	(IReader &input_packet)
 {
 	m_bTimeValid = false;
 
-	u8 is_alive				= input_packet.r_u8	();
-	if(is_alive)
+	SavedAlive = input_packet.r_u8() != 0;
+	if (SavedAlive)
 	{
 		load_data						(m_fPower,input_packet);
 		load_data						(m_fRadiation,input_packet);

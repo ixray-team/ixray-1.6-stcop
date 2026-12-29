@@ -446,9 +446,6 @@ void CSoundMemoryManager::save	(NET_Packet &packet) const
 
 void CSoundMemoryManager::load	(IReader &packet)
 {
-	if (!m_object->g_Alive())
-		return;
-
 	typedef CClientSpawnManager::CALLBACK_TYPE	CALLBACK_TYPE;
 	CALLBACK_TYPE					callback;
 	callback.bind					(&m_object->memory(),&CMemoryManager::on_requested_spawn);
@@ -485,6 +482,10 @@ void CSoundMemoryManager::load	(IReader &packet)
 
 		object.m_sound_type			= (ESoundTypes)packet.r_u32();
 		object.m_power				= packet.r_float();
+		if (!m_object->g_Alive())
+		{
+			continue;
+		}
 
 		if (object.m_object || (delayed_object.m_object_id == ALife::_OBJECT_ID(-1)) ) {
 			add						(object,true);
