@@ -1139,6 +1139,23 @@ namespace EditorAutotest
 		Fog->OnFrame();
 		Verify("RotateParent", !Fog->FTransform.i.similar(Fidentity.i) && fsimilar(Fog->GetRotation().y, 0.5f));
 
+		const Fvector InitialRotation(0.2f, -0.3f, 0.4f);
+		Fog->SetRotation(InitialRotation);
+		Fog->SetScale(Fvector(9.f, 2.f, 1.4f));
+		Fog->OnFrame();
+		Fvector LocalAxis(0.f, 0.f, 1.f);
+		Fog->FITransformRP.transform_dir(LocalAxis);
+		Fog->RotateLocal(LocalAxis, 0.5f);
+		Fog->OnFrame();
+		const Fmatrix LocalRotation = Fog->FTransformR;
+		Fog->SetRotation(InitialRotation);
+		Fog->OnFrame();
+		Fvector WorldAxis(0.f, 0.f, 1.f);
+		Fog->RotateParent(WorldAxis, 0.5f);
+		Fog->OnFrame();
+		Verify("Rotation.ConstraintDirection", Fog->FTransformR.i.similar(LocalRotation.i, EPS_L) &&
+			Fog->FTransformR.j.similar(LocalRotation.j, EPS_L) && Fog->FTransformR.k.similar(LocalRotation.k, EPS_L));
+
 		auto Source = Create(OBJCLASS_SOUND_SRC, "test_source");
 		Source->OnFrame();
 		Source->NumSetPosition(Pos);

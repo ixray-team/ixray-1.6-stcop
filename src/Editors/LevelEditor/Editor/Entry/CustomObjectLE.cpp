@@ -125,20 +125,26 @@ void CCustomObject::RotatePivot(const Fmatrix& prev_inv, const Fmatrix& current)
 
 void CCustomObject::RotateParent(Fvector& axis, float angle)
 {
-    UI->UpdateScene();
-    Fvector r = FRotation;
-    r.mad(axis,angle);
-	SetRotation(r);
+	UI->UpdateScene();
+	// Axis-angle matrices use the opposite sign to editor XYZ angles.
+	Fmatrix Rotation, Delta;
+	Rotation.setXYZ(GetRotation());
+	Delta.rotation(axis, -angle);
+	Rotation.mulA_43(Delta);
+	Fvector Angles;
+	Rotation.getXYZ(Angles);
+	SetRotation(Angles);
 }
 
 void CCustomObject::RotateLocal(Fvector& axis, float angle)
 {
-    Fmatrix m;
-    Fvector r;
-    m.rotation(axis,angle);
-    FTransformRP.mulB_43(m);
-    FTransformRP.getXYZ(r);
-    SetRotation(r);
+	Fmatrix Rotation, Delta;
+	Rotation.setXYZ(GetRotation());
+	Delta.rotation(axis, -angle);
+	Rotation.mulB_43(Delta);
+	Fvector Angles;
+	Rotation.getXYZ(Angles);
+	SetRotation(Angles);
 }
 
 void CCustomObject::ScalePivot( const Fmatrix& prev_inv, const Fmatrix& current, Fvector& amount )

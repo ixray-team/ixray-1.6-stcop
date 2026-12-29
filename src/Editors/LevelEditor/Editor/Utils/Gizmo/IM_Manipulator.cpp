@@ -242,23 +242,37 @@ void IM_Manipulator::CommandRotate(Fmatrix& ObjectMatrix, Fmatrix& DeltaMatrix, 
 		PtrRotateSnap
 	);
 
-	if (!IsManipulated)
-		return;
-
-	Fvector DeltaXYZ;
-	DeltaMatrix.getXYZ(DeltaXYZ);
-
-	Fvector axisX(ObjectMatrix._11, ObjectMatrix._21, ObjectMatrix._31);
-	Fvector axisY(ObjectMatrix._12, ObjectMatrix._22, ObjectMatrix._32);
-	Fvector axisZ(ObjectMatrix._13, ObjectMatrix._23, ObjectMatrix._33);
-
-	for (ObjectIt it = lst.begin(); it != lst.end(); it++)
+	if (!IsManipulated || lst.empty())
 	{
-		void (CCustomObject::* Handler)(Fvector&, float) = IsCSParent ? &CCustomObject::RotateParent : &CCustomObject::RotateLocal;
+		return;
+	}
 
-		(*it->*Handler)(axisX, -DeltaXYZ.x);
-		(*it->*Handler)(axisY, -DeltaXYZ.y);
-		(*it->*Handler)(axisZ, -DeltaXYZ.z);
+	// ImGuizmo returns a world-space delta even when the handles are local.
+	Fquaternion Rotation;
+	Rotation.set(DeltaMatrix);
+	Fvector Axis;
+	float Angle;
+	if (!Rotation.get_axis_angle(Axis, Angle))
+	{
+		return;
+	}
+
+	if (!IsCSParent)
+	{
+		// Use the active object's rotation only, without its non-uniform scale.
+		lst.front()->FITransformRP.transform_dir(Axis);
+	}
+
+	for (CCustomObject* Object : lst)
+	{
+		if (IsCSParent)
+		{
+			Object->RotateParent(Axis, Angle);
+		}
+		else
+		{
+			Object->RotateLocal(Axis, Angle);
+		}
 	}
 
 	UI->UpdateScene();
