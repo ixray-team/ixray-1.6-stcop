@@ -726,6 +726,7 @@ namespace IMGUIZMO_NAMESPACE
       // scale
       vec_t mScale;
       vec_t mScaleValueOrigin;
+      float mScaleStart;
       vec_t mScaleLast;
       float mSaveMousePosx;
 
@@ -1936,30 +1937,25 @@ namespace IMGUIZMO_NAMESPACE
          {
             continue;
          }
-         bool isAxisMasked = (1 << i) & gContext.mAxisMask;
-
          vec_t dirPlaneX, dirPlaneY, dirAxis;
          bool belowAxisLimit, belowPlaneLimit;
          ComputeTripodAxisAndVisibility(i, dirAxis, dirPlaneX, dirPlaneY, belowAxisLimit, belowPlaneLimit, true);
+         if (!belowAxisLimit)
+         {
+            continue;
+         }
          dirAxis.TransformVector(gContext.mModelLocal);
-         dirPlaneX.TransformVector(gContext.mModelLocal);
-         dirPlaneY.TransformVector(gContext.mModelLocal);
-
-         const float len = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, BuildPlan(gContext.mModelLocal.v.position, dirAxis));
-         vec_t posOnPlan = gContext.mRayOrigin + gContext.mRayVector * len;
 
          const float startOffset = Contains(op, static_cast<OPERATION>(TRANSLATE_X << i)) ? 1.0f : 0.1f;
          const float endOffset = Contains(op, static_cast<OPERATION>(TRANSLATE_X << i)) ? 1.4f : 1.0f;
-         const ImVec2 posOnPlanScreen = worldToPos(posOnPlan, gContext.mViewProjection);
          const ImVec2 axisStartOnScreen = worldToPos(gContext.mModelLocal.v.position + dirAxis * gContext.mScreenFactor * startOffset, gContext.mViewProjection);
          const ImVec2 axisEndOnScreen = worldToPos(gContext.mModelLocal.v.position + dirAxis * gContext.mScreenFactor * endOffset, gContext.mViewProjection);
 
-         vec_t closestPointOnAxis = PointOnSegment(makeVect(posOnPlanScreen), makeVect(axisStartOnScreen), makeVect(axisEndOnScreen));
-
-         if ((closestPointOnAxis - makeVect(posOnPlanScreen)).Length() < 12.f) // pixel size
+         const vec_t Mouse = makeVect(io.MousePos);
+         const vec_t Closest = PointOnSegment(Mouse, makeVect(axisStartOnScreen), makeVect(axisEndOnScreen));
+         if ((Closest - Mouse).Length() < 12.f)
          {
-            if (!isAxisMasked)
-               type = MT_SCALE_X + i;
+            type = MT_SCALE_X + i;
          }
       }
 
@@ -2282,18 +2278,30 @@ namespace IMGUIZMO_NAMESPACE
          }
          if (CanActivate() && type != MT_NONE)
          {
+            if (type != MT_SCALE_XYZ)
+            {
+               // Face the picking ray while keeping the scale axis in the drag plane.
+               const vec_t& Axis = gContext.mModelLocal.component[type - MT_SCALE_X];
+               const vec_t& Pivot = gContext.mModelLocal.v.position;
+               const vec_t Normal = Cross(Cross(Axis, gContext.mRayVector), Axis);
+               if (Normal.LengthSq() < FLT_EPSILON)
+               {
+                  return false;
+               }
+
+               gContext.mTranslationPlan = BuildPlan(Pivot, Normal);
+               const float Distance = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
+               gContext.mScaleStart = Dot(Axis, gContext.mRayOrigin + gContext.mRayVector * Distance - Pivot);
+               if (Distance < 0.f || fabsf(gContext.mScaleStart) < FLT_EPSILON)
+               {
+                  return false;
+               }
+            }
+
             gContext.mbUsing = true;
             gContext.mEditingID = gContext.GetCurrentID();
             gContext.mCurrentOperation = type;
-            const vec_t movePlanNormal[] = { gContext.mModelLocal.v.up, gContext.mModelLocal.v.dir, gContext.mModelLocal.v.right, gContext.mModelLocal.v.dir, gContext.mModelLocal.v.up, gContext.mModelLocal.v.right, -gContext.mCameraDir };
-            // pickup plan
-
-            gContext.mTranslationPlan = BuildPlan(gContext.mModelLocal.v.position, movePlanNormal[type - MT_SCALE_X]);
-            const float len = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
-            gContext.mTranslationPlanOrigin = gContext.mRayOrigin + gContext.mRayVector * len;
-            gContext.mMatrixOrigin = gContext.mModelLocal.v.position;
             gContext.mScale.Set(1.f, 1.f, 1.f);
-            gContext.mRelativeOrigin = (gContext.mTranslationPlanOrigin - gContext.mModelLocal.v.position) * (1.f / gContext.mScreenFactor);
             gContext.mScaleValueOrigin = makeVect(gContext.mModelSource.v.right.Length(), gContext.mModelSource.v.up.Length(), gContext.mModelSource.v.dir.Length());
             gContext.mSaveMousePosx = io.MousePos.x;
          }
@@ -2306,23 +2314,16 @@ namespace IMGUIZMO_NAMESPACE
 #else
          ImGui::CaptureMouseFromApp();
 #endif
-         const float len = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
-         vec_t newPos = gContext.mRayOrigin + gContext.mRayVector * len;
-         vec_t newOrigin = newPos - gContext.mRelativeOrigin * gContext.mScreenFactor;
-         vec_t delta = newOrigin - gContext.mModelLocal.v.position;
-
-         // 1 axis constraint
-         if (gContext.mCurrentOperation >= MT_SCALE_X && gContext.mCurrentOperation <= MT_SCALE_Z)
+         if (gContext.mCurrentOperation != MT_SCALE_XYZ)
          {
-            int axisIndex = gContext.mCurrentOperation - MT_SCALE_X;
-            const vec_t& axisValue = *(vec_t*)&gContext.mModelLocal.m[axisIndex];
-            float lengthOnAxis = Dot(axisValue, delta);
-            delta = axisValue * lengthOnAxis;
-
-            vec_t baseVector = gContext.mTranslationPlanOrigin - gContext.mModelLocal.v.position;
-            float ratio = Dot(axisValue, baseVector + delta) / Dot(axisValue, baseVector);
-
-            gContext.mScale[axisIndex] = max(ratio, 0.001f);
+            const int AxisIndex = gContext.mCurrentOperation - MT_SCALE_X;
+            const float Distance = IntersectRayPlane(gContext.mRayOrigin, gContext.mRayVector, gContext.mTranslationPlan);
+            if (Distance >= 0.f)
+            {
+               const vec_t Offset = gContext.mRayOrigin + gContext.mRayVector * Distance - gContext.mModelLocal.v.position;
+               const float Ratio = Dot(gContext.mModelLocal.component[AxisIndex], Offset) / gContext.mScaleStart;
+               gContext.mScale[AxisIndex] = max(Ratio, 0.001f);
+            }
          }
          else
          {
