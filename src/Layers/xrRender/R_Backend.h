@@ -1,5 +1,7 @@
 #pragma once
 
+#include <source_location>
+#include <tuple>
 #include "R_DStreams.h"
 #include "r_constants_cache.h"
 #include "R_Backend_xform.h"
@@ -216,8 +218,11 @@ public:
 	IC	void						set_Element			(ShaderElement* S, u32	pass=0);
 	IC	void						set_Element			(ref_selement& S, u32	pass=0)		{ set_Element(S ? &*S : nullptr,pass);		}
 
-	IC	void						set_Shader			(Shader* S, u32 pass=0);
-	IC	void						set_Shader			(ref_shader& S, u32 pass=0)			{ set_Shader(S ? &*S : nullptr,pass);			}
+	IC void set_Shader(Shader* S, u32 pass = 0, const std::source_location& Caller = std::source_location::current());
+	IC void set_Shader(ref_shader& S, u32 pass = 0, const std::source_location& Caller = std::source_location::current())
+	{
+		set_Shader(S ? &*S : nullptr, pass, Caller);
+	}
 
 	ICF	void						set_States			(ID3DState* _state);
 	ICF	void						set_States			(ref_state& _state)					{ set_States(_state->state);	}
@@ -382,6 +387,10 @@ private:
 
 	bool					m_bChangedRTorZB;
 #endif //USE_DX11
+
+private:
+	void ReportNullShader(const std::source_location& Caller, u32 Pass);
+	xr_vector<std::tuple<xr_string_view, u32, u32>> NullShaderSites;
 };
 #pragma warning(pop)
 

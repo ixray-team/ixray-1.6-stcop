@@ -43,8 +43,22 @@ void CBackend::OnDeviceCreate	()
 	Invalidate			();
 }
 
+void CBackend::ReportNullShader(const std::source_location& Caller, u32 Pass)
+{
+	const auto Site = std::make_tuple(xr_string_view(Caller.file_name()), Caller.line(), Pass);
+	if (std::find(NullShaderSites.begin(), NullShaderSites.end(), Site) != NullShaderSites.end())
+	{
+		return;
+	}
+
+	NullShaderSites.push_back(Site);
+	Msg("! [Render] Cannot bind null shader. Caller=%s (%s:%u), pass=%u. Further repeats suppressed for this call site and pass.",
+		Caller.function_name(), Caller.file_name(), Caller.line(), Pass);
+}
+
 void CBackend::OnDeviceDestroy()
 {
+	NullShaderSites.clear();
 #ifdef USE_DX11
 	InputLayoutCache.fill({});
 #endif
