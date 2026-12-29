@@ -1485,13 +1485,17 @@ void CUIMainIngameWnd::reset_ui()
 
 void CUIMainIngameWnd::ShowZoneMap(bool status)
 {
-	if (IsCompassBarActive())
+	if (status)
 	{
-		UICompassBar->SetHudVisible(status);
+		SyncNavigationVisibility();
+	}
+	else if (IsCompassBarActive())
+	{
+		UICompassBar->SetHudVisible(false);
 	}
 	else if (UIZoneMap)
 	{
-		UIZoneMap->visible = status;
+		UIZoneMap->visible = false;
 	}
 }
 

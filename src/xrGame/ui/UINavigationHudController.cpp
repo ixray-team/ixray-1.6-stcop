@@ -434,11 +434,6 @@ void CUINavigationHudController::UpdateNavigationHud()
 
 void CUINavigationHudController::DrawNavigationHud()
 {
-	if (!psHUD_Flags.test(HUD_MINIMAP))
-	{
-		return;
-	}
-
 	SyncNavigationVisibility();
 
 	if (!IsCompassBarActive() && _host.UIZoneMap && _host.UIZoneMap->visible)
