@@ -127,6 +127,7 @@ private:
 public:
 					EGroupThumbnail	(const char* src_name, bool bLoad=true);
 	virtual			~EGroupThumbnail();
+	static bool IsGroupFile(IReader& Reader);
 
     // Object routines
 	void 			CreateFromData	(u32* p, u32 w, u32 h, const SStringVec& lst);
@@ -177,4 +178,3 @@ public:
 ECORE_API EImageThumbnail* CreateThumbnail	(const char* src_name, ECustomThumbnail::THMType type, bool bLoad=true);
 
 #endif
-

@@ -21,6 +21,10 @@ void CUIThmProperties::Load(const xr_path& File)
 			return;
 		}
 		FileType = static_cast<ECustomThumbnail::THMType>(Reader->r_u32());
+		if (FileType == ECustomThumbnail::ETObject && EGroupThumbnail::IsGroupFile(*Reader))
+		{
+			FileType = ECustomThumbnail::ETGroup;
+		}
 	}
 
 	PropItemVec Vec;

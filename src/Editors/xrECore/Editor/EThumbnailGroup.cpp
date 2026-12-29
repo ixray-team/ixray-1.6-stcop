@@ -29,6 +29,13 @@ void EGroupThumbnail::CreateFromData(u32* p, u32 w, u32 h, const SStringVec& lst
 }
 //------------------------------------------------------------------------------
 
+bool EGroupThumbnail::IsGroupFile(IReader& Reader)
+{
+	// Legacy group thumbnails share the object type tag.
+	return Reader.find_chunk(THM_CHUNK_VERSION) == sizeof(u16) && Reader.r_u16() == THM_GROUP_VERSION
+		&& Reader.find_chunk(THM_CHUNK_GROUPPARAM) >= sizeof(u32);
+}
+
 bool EGroupThumbnail::Load(const char* src_name, const char* path)
 {
 	string_path fn;
@@ -42,34 +49,46 @@ bool EGroupThumbnail::Load(const char* src_name, const char* path)
     if (!FS.TryLoad(fn))
         return false;
 
-    IReader* F 		= FS.r_open(fn);
-    u16 version 	= 0;
+	auto Reader = FS.rg_open(fn);
+	if (!Reader || !IsGroupFile(*Reader) || Reader->find_chunk(THM_CHUNK_TYPE) != sizeof(u32))
+	{
+		return false;
+	}
 
-    R_ASSERT(F->r_chunk(THM_CHUNK_VERSION,&version));
-    if( version!=THM_GROUP_VERSION ){
-		Msg			("!Thumbnail: Unsupported version.");
-        return 		false;
-    }
+	const auto Type = static_cast<THMType>(Reader->r_u32());
+	if (Type != ETObject && Type != ETGroup)
+	{
+		return false;
+	}
 
-    IReader* D 		= F->open_chunk(THM_CHUNK_DATA); R_ASSERT(D);
-    m_Pixels.resize	(THUMB_SIZE);
-    D->r			(m_Pixels.data(),THUMB_SIZE*sizeof(u32));
-    D->close		();
+	CReaderGuarded Pixels(Reader->open_chunk(THM_CHUNK_DATA));
+	CReaderGuarded Group(Reader->open_chunk(THM_CHUNK_GROUPPARAM));
+	if (!Pixels || Pixels->length() != THUMB_SIZE * sizeof(u32) || !Group || Group->length() < sizeof(u32))
+	{
+		return false;
+	}
 
-    R_ASSERT		(F->find_chunk(THM_CHUNK_TYPE));
-    m_Type			= THMType(F->r_u32());
-    R_ASSERT		(m_Type==ETObject);
+	const u32 Count = Group->r_u32();
+	if (Count > Group->elapsed())
+	{
+		return false;
+	}
 
-    R_ASSERT		(F->find_chunk(THM_CHUNK_GROUPPARAM));
-    objects.resize	(F->r_u32());
-    for (SStringVecIt it=objects.begin(); it!=objects.end(); it++)
-    	F->r_stringZ(*it);
-	
-    m_Age 			= FS.get_file_age(fn);
+	m_Type = Type;
+	m_Pixels.resize(THUMB_SIZE);
+	Pixels->r(m_Pixels.data(), THUMB_SIZE * sizeof(u32));
+	objects.resize(Count);
+	for (auto& Object : objects)
+	{
+		if (!memchr(Group->pointer(), 0, Group->elapsed()))
+		{
+			return false;
+		}
+		Group->r_stringZ(Object);
+	}
+	m_Age = FS.get_file_age(fn);
 
-    FS.r_close		(F);
-
-    return true;
+	return true;
 }
 //------------------------------------------------------------------------------
 
@@ -95,9 +114,6 @@ void EGroupThumbnail::Save(int age, const char* path)
     F.close_chunk	();
 
 	string_path fn;
-    if (path) 		FS.update_path(fn,path,m_Name.c_str());
-    else			FS.update_path(fn, _groups_,m_Name.c_str());
-
     if (path && xr_strlen(path))
         FS.update_path(fn, path, m_Name.c_str());
     else if (path == nullptr)
@@ -132,4 +148,3 @@ void EGroupThumbnail::FillInfo(PropItemVec& items)
 	FillProp		(items);
 }
 //------------------------------------------------------------------------------
-
