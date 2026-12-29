@@ -964,6 +964,7 @@ public:
 			u32					GetMainWeaponType();
 			u32					GetWeaponType();
 			u8					GetWeaponSubstate();
+			int					GetFireMode() const;
 			u8					GetAmmoType();
 			bool				HasAmmoType(u8 type);
 

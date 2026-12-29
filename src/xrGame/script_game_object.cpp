@@ -812,6 +812,16 @@ u8 CScriptGameObject::GetWeaponSubstate()
 }
 //-Alundaio
 
+int CScriptGameObject::GetFireMode() const
+{
+	if (CWeapon* Weapon = object().cast_weapon())
+	{
+		return Weapon->GetCurrentFireMode();
+	}
+
+	return 0;
+}
+
 u32 CScriptGameObject::GetSuitableAmmoTotal() const
 {
 	if (const CWeapon* weapon = object().cast_weapon())
