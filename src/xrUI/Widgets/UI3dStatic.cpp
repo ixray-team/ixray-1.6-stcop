@@ -158,9 +158,11 @@ Fbox CUI3dStatic::GetModelBounds(IRenderVisual& Visual, const Fmatrix& Rotation,
 
 void CUI3dStatic::Draw()
 {
-	ApplyIconBones();
-	if (pCurrentVisual)
+	// PIE has no game render device. Use the static icon without changing the scene camera.
+	if (pCurrentVisual && Device.m_pRender)
 	{
+		ApplyIconBones();
+
 		Frect rect{};
 		GetAbsoluteRect(rect);
 
