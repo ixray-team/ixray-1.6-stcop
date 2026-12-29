@@ -49,9 +49,9 @@ dx103DFluidData::dx103DFluidData()
 dx103DFluidData::~dx103DFluidData()
 {
 	//	Allow real-time config reload
-#ifdef	DEBUG
+#ifdef	DEBUG_DRAW
 	FluidManager.DeregisterFluidData(this);
-#endif	//	DEBUG
+#endif	//	DEBUG_DRAW
 
 	for(int rtIndex=0; rtIndex<VP_NUM_TARGETS; rtIndex++)
 	{
@@ -206,9 +206,9 @@ void dx103DFluidData::ParseProfile(const xr_string &Profile)
 	}
 
 	//	Allow real-time config reload
-#ifdef	DEBUG
+#ifdef	DEBUG_DRAW
 	FluidManager.RegisterFluidData(this, Profile);
-#endif	//	DEBUG
+#endif	//	DEBUG_DRAW
 }
 
 //	Allow real-time config reload
@@ -218,4 +218,4 @@ void dx103DFluidData::ReparseProfile(const xr_string &Profile)
 	m_Emitters.resize(0);
 	ParseProfile(Profile);
 }
-#endif	//	DEBUG
+#endif	//	DEBUG_DRAW
