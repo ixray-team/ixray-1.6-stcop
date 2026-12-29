@@ -261,6 +261,12 @@ void CActor::AddGameNews_deffered	 (GAME_NEWS_DATA& news_data, u32 delay)
 
 void CActor::UpdateDefferedMessages()
 {
+	// AddGameNews queues messages again when called from a worker.
+	if (!g_AppInfo.IsPrimaryThread())
+	{
+		return;
+	}
+
 	while (true)
 	{
 		GAME_NEWS_DATA* newsData = nullptr;
