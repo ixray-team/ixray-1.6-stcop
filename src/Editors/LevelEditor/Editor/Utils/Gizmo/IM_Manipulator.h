@@ -13,6 +13,7 @@ public:
 
     void Render(float canvasX, float canvasY, float canvasWidth, float canvasHeight);
 
+	static void ApplyScale(CCustomObject& Object, const Fvector& Factor);
     u32 MatrixMode = 0;
 
 private:

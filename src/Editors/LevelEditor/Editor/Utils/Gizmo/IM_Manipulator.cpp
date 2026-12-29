@@ -87,6 +87,13 @@ void IM_Manipulator::Render(float canvasX, float canvasY, float canvasWidth, flo
 	}
 }
 
+void IM_Manipulator::ApplyScale(CCustomObject& Object, const Fvector& Factor)
+{
+	Fvector Scale;
+	Scale.mul(Object.GetScale(), Factor);
+	Object.NumSetScale(Scale);
+}
+
 void IM_Manipulator::CommandScale(ObjectList& lst, Fmatrix& ObjectMatrix, Fmatrix& DeltaMatrix, bool& retFlag)
 {
 	retFlag = true;
@@ -166,14 +173,7 @@ void IM_Manipulator::CommandScale(ObjectList& lst, Fmatrix& ObjectMatrix, Fmatri
 
 		for (auto& obj : lst)
 		{
-			Fvector baseScale = obj->GetScale();
-			Fvector newScale;
-
-			newScale.x = baseScale.x * scl.x;
-			newScale.y = baseScale.y * scl.y;
-			newScale.z = baseScale.z * scl.z;
-
-			obj->SetScale(newScale);
+			ApplyScale(*obj, scl);
 		}
 
 		UI->UpdateScene();
