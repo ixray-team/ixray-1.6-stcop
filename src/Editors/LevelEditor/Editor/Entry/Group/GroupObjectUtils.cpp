@@ -150,25 +150,31 @@ void CGroupObject::NumSetRotation(const Fvector& rot)
         it->pObject->SetPosition(v);
     }
 }
-void CGroupObject::NumSetScale(const Fvector& scale)
+void CGroupObject::NumSetScale(const Fvector& Scale)
 {
-	Fvector old_s = GetScale();
-	inherited::NumSetScale(scale);
-    Fmatrix prev; 
-    prev.invert(FTransform);
-    UpdateTransform(true);
+	if (m_RT_Flags.is(flRT_UpdateTransform))
+	{
+		UpdateTransform(true);
+	}
 
-    Fvector ds; ds.sub(FScale,old_s);
-	for (ObjectsInGroup::iterator it=m_ObjectsInGroup.begin(); it!=m_ObjectsInGroup.end(); ++it)
-    {
-    	Fvector s=it->pObject->GetScale(); 
-        s.add(ds); 
-        it->pObject->SetScale(s);
-    	Fvector v=it->pObject->GetPosition();
-        prev.transform_tiny(v);
-        FTransform.transform_tiny(v);
-        it->pObject->SetPosition(v);
-    }
+	Fvector Factor;
+	Factor.div(Scale, GetScale());
+	const Fmatrix PreviousInverse = FITransform;
+	inherited::NumSetScale(Scale);
+	UpdateTransform(true);
+
+	for (const auto& Item : m_ObjectsInGroup)
+	{
+		auto* Child = Item.pObject;
+		Fvector ChildScale;
+		ChildScale.mul(Child->GetScale(), Factor);
+		Child->SetScale(ChildScale);
+
+		Fvector Position = Child->GetPosition();
+		PreviousInverse.transform_tiny(Position);
+		FTransform.transform_tiny(Position);
+		Child->SetPosition(Position);
+	}
 }
 
 void CGroupObject::Move(Fvector& amount)
@@ -228,12 +234,11 @@ void CGroupObject::RotateLocal(Fvector& axis, float angle )
 
 void CGroupObject::Scale(Fvector& amount)
 {
-    inherited::Scale(amount);
-    Fmatrix  m_old;
-    m_old.invert(FTransform);
-    UpdateTransform(true);
-    for (ObjectsInGroup::iterator it = m_ObjectsInGroup.begin(); it != m_ObjectsInGroup.end(); ++it)
-        it->pObject->ScalePivot(m_old, FTransform, amount);
+	Fvector Scale;
+	Scale.add(GetScale(), amount);
+	Scale.max(Fvector(EPS, EPS, EPS));
+	NumSetScale(Scale);
+	UI->UpdateScene();
 }
 
 void CGroupObject::Render(int priority, bool strictB2F)
