@@ -116,12 +116,12 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 
 	ImManager.InitPlatform();
 
-	if (API == ERHI_API_LAYER::D3D11 && !Autotest::Active())
+	if (!Autotest::Active())
 	{
-		// Set the original window geometry before DXGI saves it for Alt+Tab.
+		// Set the initial geometry before device creation and the first visible frame.
 		SDL_Window* Window = g_AppInfo.Window;
 		const bool Exclusive = psDeviceFlags.is(rsFullscreen);
-		SDL_SetWindowResizable(Window, Exclusive);
+		SDL_SetWindowResizable(Window, Exclusive && API == ERHI_API_LAYER::D3D11);
 		SDL_SetWindowBordered(Window, !Exclusive && !UseBorderlessWindow(Window, psCurrentVidMode[0], psCurrentVidMode[1]));
 		SDL_SetWindowSize(Window, psCurrentVidMode[0], psCurrentVidMode[1]);
 		if (!Core.ParamsData.test(ECoreParams::no_center_screen))
@@ -368,20 +368,21 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 			return;
 		}
 		SDL_SetWindowResizable(Window, false);
-		if (UseBorderlessWindow(Window, width, height))
-		{
-			int PixelWidth = 0;
-			int PixelHeight = 0;
-			if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
-				SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
-				SDL_GetWindowSizeInPixels(Window, &PixelWidth, &PixelHeight) && PixelWidth > 0 && PixelHeight > 0)
-			{
-				ResizeBuffers(PixelWidth, PixelHeight);
-				return;
-			}
+	}
 
-			Msg("! Could not enter borderless fullscreen: %s", SDL_GetError());
+	if (!psDeviceFlags.is(rsFullscreen) && UseBorderlessWindow(Window, width, height))
+	{
+		int PixelWidth = 0;
+		int PixelHeight = 0;
+		if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
+			SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
+			SDL_GetWindowSizeInPixels(Window, &PixelWidth, &PixelHeight) && PixelWidth > 0 && PixelHeight > 0)
+		{
+			ResizeBuffers(PixelWidth, PixelHeight);
+			return;
 		}
+
+		Msg("! Could not enter borderless fullscreen: %s", SDL_GetError());
 	}
 #endif
 
@@ -402,10 +403,7 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 
 	SDL_SetWindowFullscreen(Window, false);
 #ifdef IXR_WINDOWS
-	if (CurrentAPILevel == ERHI_API_LAYER::D3D11)
-	{
-		SDL_SetWindowBordered(Window, true);
-	}
+	SDL_SetWindowBordered(Window, true);
 #endif
 	SDL_SetWindowSize(Window, width, height);
 	if (!Core.ParamsData.test(ECoreParams::no_center_screen))

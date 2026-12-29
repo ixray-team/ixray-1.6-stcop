@@ -49,7 +49,8 @@ private:
 private:
 	bool CreateD3D9();
 	void DestroyD3D9();
-	void UpdateBuffersD3D9();
+	void ReleaseBuffersD3D9();
+	void UpdateBuffersD3D9(u32 Width, u32 Height);
 
 	D3DPRESENT_PARAMETERS GetPresentParameter(int Width, int Height);
 	u32 selectPresentInterval();

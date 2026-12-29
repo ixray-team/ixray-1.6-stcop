@@ -99,10 +99,10 @@ void InternalDevice9::SetRenderTargets(u32 NumViews, IRHIRenderTargetView* const
 	DX9Device->SetRenderTarget(3, ppRenderTargetViews[3] ? static_cast<IDirect3DSurface9*>(ppRenderTargetViews[3]->GetRawRTV()) : nullptr);
 }
 
-void InternalDevice9::UpdateBuffersD3D9()
+void InternalDevice9::UpdateBuffersD3D9(u32 Width, u32 Height)
 {
 	R_CHK(DX9Device->CreateTexture(
-		psCurrentVidMode[0], psCurrentVidMode[1], 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8,
+		Width, Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8,
 		D3DPOOL_DEFAULT, (IDirect3DTexture9**)&RenderTexture, nullptr
 	));
 	RenderSRV = RenderTexture;
@@ -119,8 +119,8 @@ void InternalDevice9::UpdateBuffersD3D9()
 	SwapChainRTV = new DX9RenderTargetView(SwapchainRaw, new DX9Surface(((IDirect3DTexture9*)RenderTexture)));
 	RenderDSV = new DX9DepthStencilView(DSV, new DX9Surface(((IDirect3DTexture9*)RenderTexture)));
 
-	HalfTarget.x = psCurrentVidMode[0];
-	HalfTarget.y = psCurrentVidMode[1];
+	HalfTarget.x = Width;
+	HalfTarget.y = Height;
 }
 
 D3DPRESENT_PARAMETERS InternalDevice9::GetPresentParameter(int Width = psCurrentVidMode[0], int Height = psCurrentVidMode[1])
@@ -158,11 +158,12 @@ D3DPRESENT_PARAMETERS InternalDevice9::GetPresentParameter(int Width = psCurrent
 	return P;
 }
 
-void InternalDevice9::ResizeBuffers(u32 Width, u32 Height)
+void InternalDevice9::ReleaseBuffersD3D9()
 {
 	if (RenderDSV != nullptr)
 	{
-		R_ASSERT(!RenderDSV->Release());
+		[[maybe_unused]] const u32 DepthReferences = RenderDSV->Release();
+		R_ASSERT(!DepthReferences);
 		RenderDSV = nullptr;
 	}
 
@@ -194,27 +195,40 @@ void InternalDevice9::ResizeBuffers(u32 Width, u32 Height)
 		DebugSB->Release();
 		DebugSB = nullptr;
 	}
+}
 
-	auto P = GetPresentParameter(Width, Height);
+void InternalDevice9::ResizeBuffers(u32 Width, u32 Height)
+{
+	ReleaseBuffersD3D9();
+
+	const auto Parameters = GetPresentParameter(Width, Height);
 	if (DX9Device != nullptr)
 	{
 		while (true)
 		{
-			HRESULT _hr = DX9Device->Reset(&P);
-			if (SUCCEEDED(_hr))
+			// Reset writes back to its parameters, including the back buffer dimensions.
+			auto P = Parameters;
+			const HRESULT Result = DX9Device->Reset(&P);
+			if (SUCCEEDED(Result))
+			{
 				break;
+			}
 
-			Msg("! ERROR: [%dx%d]: Reset failed, hr = 0x%08X", P.BackBufferWidth, P.BackBufferHeight, u32(_hr));
+			Msg("! ERROR: [%ux%u]: Reset failed, hr = 0x%08X", Width, Height, u32(Result));
+			CHECK_OR_EXIT(Result == D3DERR_DEVICELOST || Result == D3DERR_DEVICENOTRESET,
+				make_string<const char*>("Direct3D 9 device reset failed (hr = 0x%08X).", u32(Result)));
 
-			// Only a lost device recovers by waiting. Any other result (D3DERR_INVALIDCALL: a
-			// D3DPOOL_DEFAULT resource is still alive) would repeat forever behind a black screen.
-			CHECK_OR_EXIT(_hr == D3DERR_DEVICELOST || _hr == D3DERR_DEVICENOTRESET,
-				make_string<const char*>("Direct3D 9 device reset failed (hr = 0x%08X).", u32(_hr)));
-			Sleep(100);
+			// Alt+Tab can interrupt a reset after the default pool has been released.
+			do
+			{
+				SDL_Delay(33);
+				SDL_PumpEvents();
+			} while (DX9Device->TestCooperativeLevel() == D3DERR_DEVICELOST);
 		}
 	}
 	else
 	{
+		auto P = Parameters;
 #ifdef IXR_WINDOWS
 		HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_AppInfo.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
 #else
@@ -234,7 +248,7 @@ void InternalDevice9::ResizeBuffers(u32 Width, u32 Height)
 	R_CHK(DX9Device->CreateStateBlock(D3DSBT_ALL, &DebugSB));
 #endif
 
-	UpdateBuffersD3D9();
+	UpdateBuffersD3D9(Width, Height);
 }
 
 void InternalDevice9::Present()
@@ -327,7 +341,7 @@ bool InternalDevice9::CreateD3D9()
 		R_CHK(hr);
 	}
 
-	UpdateBuffersD3D9();
+	UpdateBuffersD3D9(psCurrentVidMode[0], psCurrentVidMode[1]);
 	
 	// Initialize texture factory
 	if (!TextureFactory)
@@ -347,40 +361,7 @@ void InternalDevice9::DestroyD3D9()
 		TextureFactory = nullptr;
 	}
 
-	if (RenderDSV != nullptr)
-	{
-		R_ASSERT(!RenderDSV->Release());
-		RenderDSV = nullptr;
-	}
-
-	if (RenderSRV != nullptr)
-	{
-		RenderSRV = nullptr;
-	}
-
-	if (RenderRTV != nullptr)
-	{
-		RenderRTV->Release();
-		RenderRTV = nullptr;
-	}
-
-	if (SwapChainRTV != nullptr)
-	{
-		SwapChainRTV->Release();
-		SwapChainRTV = nullptr;
-	}
-
-	if (RenderTexture != nullptr)
-	{
-		((IDirect3DTexture9*)RenderTexture)->Release();
-		RenderTexture = nullptr;
-	}
-
-	if (DebugSB != nullptr)
-	{
-		DebugSB->Release();
-		DebugSB = nullptr;
-	}
+	ReleaseBuffersD3D9();
 
 	if (RawDevice != nullptr)
 	{

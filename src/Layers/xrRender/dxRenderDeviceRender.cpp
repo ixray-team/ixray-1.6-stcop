@@ -361,9 +361,18 @@ dxRenderDeviceRender::DeviceState dxRenderDeviceRender::GetDeviceState()
 		if		(D3DERR_DEVICELOST==_hr)
 			return dsLost;
 
-		// Check if the device is ready to be reset
-		if		(D3DERR_DEVICENOTRESET==_hr)
+		if (_hr == D3DERR_DEVICENOTRESET)
+		{
+#ifdef IXR_WINDOWS
+			// Let the main loop process activation before reclaiming the display.
+			const SDL_WindowFlags Flags = SDL_GetWindowFlags(g_AppInfo.Window);
+			if ((Flags & SDL_WINDOW_MINIMIZED) || ((Flags & SDL_WINDOW_FULLSCREEN) && !(Flags & SDL_WINDOW_INPUT_FOCUS)))
+			{
+				return dsLost;
+			}
+#endif
 			return dsNeedReset;
+		}
 	}
 #endif
 
