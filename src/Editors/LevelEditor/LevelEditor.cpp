@@ -87,6 +87,9 @@ namespace
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLine, int nCmdShow)
 {
+	// PIE runs on the editor loop and never enters CRenderDevice::Run.
+	g_AppInfo.MainThread = std::this_thread::get_id();
+
 	const auto Tests = EditorAutotest::ParseMode(pCmdLine);
 	const bool Autotest = Tests != EditorAutotest::Mode::Disabled;
 	bIsLevelEditor = true;
