@@ -16,6 +16,7 @@ ESceneLightTool::~ESceneLightTool()
 
 void ESceneLightTool::Clear(bool bSpecific)
 {
+	CloseControlDialog();
 	inherited::Clear(bSpecific);
 
 	m_SunShadowDir.set	(deg2rad(-25.f),deg2rad(292.f));
@@ -122,29 +123,33 @@ void ESceneLightTool::OnControlAppendClick(ButtonValue* sender, bool& bDataModif
 	bDataModified = true;
 }
 
-void ESceneLightTool::OnControlRenameRemoveClick(ButtonValue* V, bool& bDataModified, bool& bSafe)
+void ESceneLightTool::OnControlRenameRemoveClick(ButtonValue* Sender, bool& DataModified, bool&)
 {
-    R_ASSERT(!"Сорян забыл релизовать(Red panda)");
-  /*  xr_string item_name = V->Owner()->Item()->Text;
-	switch (V->btn_num){
-	case 0:{ 
-		xr_string new_name=item_name;
-		if (TfrmText::RunEditor(new_name,"Control name")){
-			if (FindLightControl(new_name.c_str())){
-				ELog.DlgMsg(mtError,"Duplicate name found.");
-			}else if (new_name.IsEmpty()||new_name.Pos("\\")){
-				ELog.DlgMsg(mtError,"Invalid control name.");
-			}else{
-				RTokenVecIt it	= FindLightControlIt(item_name.c_str());
-				it->rename 		(new_name.c_str());
-			}
-		}
-	}break;
-	case 1: RemoveLightControl(item_name.c_str());	break;
+	DataModified = false;
+	if (!IsEditable() || !IsEnabled() || EditingControl.size())
+	{
+		return;
 	}
-	ExecCommand(COMMAND_UPDATE_PROPERTIES);
-	bDataModified = true;*/
+
+	auto* Control = FindLightControl(static_cast<int>(Sender->tag));
+	if (!Control || Control->equal(LCONTROL_STATIC) || Control->equal(LCONTROL_HEMI) || Control->equal(LCONTROL_SUN))
+	{
+		return;
+	}
+
+	const xr_string Name = Platform::ANSI_TO_UTF8(Control->name.c_str());
+	if (Name.size() >= sizeof(ControlName))
+	{
+		ELog.DlgMsg(mtError, "Light control name is too long.");
+		return;
+	}
+
+	EditingControl = Control->name;
+	RemovingControl = Sender->btn_num == 1;
+	xr_strcpy(ControlName, Name.c_str());
+	EDevice->seqDrawUI.Add(this);
 }
+
 void ESceneLightTool::FillProp(const char* pref, PropItemVec& items)
 {
     ButtonValue *B = 0;
@@ -175,7 +180,8 @@ void ESceneLightTool::FillProp(const char* pref, PropItemVec& items)
 			PHelper().CreateCaption(items,	PrepareKey(pref,"Controls\\System",*_I->name),"");
 		}else{
 			B=PHelper().CreateButton(items,	PrepareKey(pref,"Controls\\User",*_I->name),"Rename,Remove",ButtonValue::flFirstOnly);
-			B->OnBtnClickEvent.bind		(this,&ESceneLightTool::OnControlRenameRemoveClick);
+			B->tag = _I->id;
+			B->OnBtnClickEvent.bind(this, &ESceneLightTool::OnControlRenameRemoveClick);
 		}
 	}                              
 	inherited::FillProp(pref, items);
@@ -268,6 +274,7 @@ void ESceneLightTool::CreateControls()
  
 void ESceneLightTool::RemoveControls()
 {
+	CloseControlDialog();
 	inherited::RemoveControls();
 }
 
@@ -278,31 +285,124 @@ CCustomObject* ESceneLightTool::CreateObject(LPVOID data, const char* name)
 	O->FParentTools		= this;
 	return O;
 }
+
+void ESceneLightTool::CloseControlDialog()
+{
+	if (EditingControl.size())
+	{
+		EDevice->seqDrawUI.Remove(this);
+		EditingControl = nullptr;
+	}
+}
+
 void ESceneLightTool::OnDrawUI()
 {
-	xr_string result;
-	bool ok = false;
-	if (UITextForm::GetResult(ok,result))
+	const char* Title = RemovingControl ? "Remove light control" : "Rename light control";
+	if (!ImGui::IsPopupOpen(Title))
 	{
-		if (ok)
+		ImGui::OpenPopup(Title);
+	}
+	if (!ImGui::BeginPopupModal(Title, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		return;
+	}
+
+	auto* Control = FindLightControl(EditingControl.c_str());
+	const char* Error = nullptr;
+	xr_string NewName;
+	bool Submit = false;
+	if (!Control || !IsEditable() || !IsEnabled())
+	{
+		Error = "Light control is no longer editable.";
+	}
+	else if (RemovingControl)
+	{
+		ImGui::Text("Remove '%s'?", ControlName);
+		const u32 ControlId = static_cast<u32>(Control->id);
+		if (m_HemiControl == ControlId)
 		{
-			if (FindLightControl(result.c_str())) {
-				ELog.DlgMsg(mtError, "Duplicate name found.");
-			}
-			else if (result.empty() || result.find("\\")!=result.npos) {
-				ELog.DlgMsg(mtError, "Invalid control name.");
-			}
-			else {
-				RTokenVecIt it = FindLightControlIt(result.c_str());
-				it->rename(result.c_str());
+			Error = "Assign another hemisphere control first.";
+		}
+		for (auto* Object : m_Objects)
+		{
+			if (static_cast<CLight*>(Object)->m_LControl == ControlId)
+			{
+				Error = "This control is still assigned to a light.";
+				break;
 			}
 		}
 	}
-	UITextForm::Update();
+	else
+	{
+		if (ImGui::IsWindowAppearing())
+		{
+			ImGui::SetKeyboardFocusHere();
+		}
+		Submit = ImGui::InputText("Name", ControlName, sizeof(ControlName), ImGuiInputTextFlags_EnterReturnsTrue);
+		NewName = Platform::UTF8_to_CP1251(ControlName);
+		const bool Representable = Platform::ANSI_TO_UTF8(NewName) == ControlName;
+		_Trim(NewName);
+		if (!Representable)
+		{
+			Error = "Use characters supported by Windows-1251.";
+		}
+		else if (NewName.size() >= sizeof(sb_light_control::name))
+		{
+			Error = "Control name exceeds the level export limit of 63 bytes.";
+		}
+		else if (NewName.empty() || NewName.find_first_of("\\/;=[]#\" \t\r\n") != xr_string::npos)
+		{
+			Error = "Enter a valid control name without spaces or LTX delimiters.";
+		}
+		else
+		{
+			for (const auto& Other : lcontrols)
+			{
+				if (&Other != Control && xr_stricmp(Other.name.c_str(), NewName.c_str()) == 0)
+				{
+					Error = "A control with this name already exists.";
+					break;
+				}
+			}
+		}
+	}
+
+	if (Error)
+	{
+		ImGui::TextUnformatted(Error);
+	}
+	const bool CanApply = !Error && (RemovingControl || NewName != EditingControl.c_str());
+	ImGui::BeginDisabled(!CanApply);
+	Submit |= ImGui::Button(RemovingControl ? "Remove" : "Rename");
+	ImGui::EndDisabled();
+	ImGui::SameLine();
+	const bool Cancel = ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape);
+	const bool Apply = Submit && CanApply && !Cancel;
+	if (Apply)
+	{
+		if (RemovingControl)
+		{
+			// Both inspectors hold pointers into lcontrols until their next refresh.
+			LTools->GetWorldProperties()->ClearProperties();
+			LTools->GetProperties()->ClearProperties();
+			RemoveLightControl(EditingControl.c_str());
+		}
+		else
+		{
+			Control->rename(NewName.c_str());
+		}
+		SetChanged(true);
+		LTools->GetWorldProperties()->setModified(true);
+		LTools->UpdateProperties(false);
+	}
+
+	if (Cancel || Apply)
+	{
+		ImGui::CloseCurrentPopup();
+		CloseControlDialog();
+	}
+	ImGui::EndPopup();
 }
-
-
-
 
 /*
 	m_D3D.direction.setHP(GetRotation().y,GetRotation().x);

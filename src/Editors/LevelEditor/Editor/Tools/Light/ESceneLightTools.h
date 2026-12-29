@@ -11,7 +11,7 @@ public:
     void			CreateShaders();
 };
 
-class ESceneLightTool: public ESceneCustomOTool
+class ESceneLightTool: public ESceneCustomOTool, public pureDrawUI
 {
 	typedef ESceneCustomOTool inherited;
     friend class 		SceneBuilder;
@@ -87,5 +87,10 @@ public:
 
     virtual CCustomObject* CreateObject			(LPVOID data, const char* name);
 private:
-    virtual void OnDrawUI();
+	void OnDrawUI() override;
+	void CloseControlDialog();
+
+	shared_str EditingControl;
+	string_path ControlName = {};
+	bool RemovingControl = false;
 };
