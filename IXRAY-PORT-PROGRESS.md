@@ -13,3 +13,4 @@
 - Lua читает число подключений сервера через `level.get_server_client_count()`.
 - Lua читает режим прицеливания оружия через `obj:is_weapon_zoomed()`.
 - Lua может найти загруженный объект по LTX-секции через `level.object_by_section(section)`.
+- Lua может создать предмет с заданным углом и получить серверную сущность через `level.spawn_server_item()`.

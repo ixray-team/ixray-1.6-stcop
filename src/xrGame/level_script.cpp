@@ -1210,6 +1210,27 @@ void spawn_section(const char* sSection, Fvector3 vPosition, u32 LevelVertexID, 
 	Level().spawn_item(sSection, vPosition, LevelVertexID, ParentID, bReturnItem);
 }
 
+static CSE_Abstract* SpawnServerItem(const char* Section, const Fvector& Position, const Fvector& Angle, u32 Vertex, u16 ParentId)
+{
+	if (!g_pGameLevel || !OnServer() || !pSettings->line_exist(Section, "class"))
+	{
+		return nullptr;
+	}
+
+	xrServer* Server = Level().Server;
+	game_sv_GameState* ServerGame = Server->game;
+	if (!ServerGame || !ServerGame->cast_game_sv_mp())
+	{
+		return nullptr;
+	}
+
+	CSE_Abstract* Item = Level().spawn_item(Section, Position, Vertex, ParentId, true);
+	Item->o_Angle = Angle;
+
+	const IClient* ServerClient = Server->GetServerClient();
+	return ServerGame->spawn_end(Item, ServerClient ? ServerClient->ID : ClientID{});
+}
+
 #include "HUDManager.h"
 //ability to get the target game_object at crosshair
 CScriptGameObject* g_get_target_obj()
@@ -2242,6 +2263,7 @@ void CLevel::script_register(lua_State *L)
 		def("get_view_entity", &get_view_entity_script),
 		def("set_view_entity", &set_view_entity_script),
 		def("spawn_item", &spawn_section),
+		def("spawn_server_item", &SpawnServerItem),
 		def("get_active_cam", &get_active_cam),
 		def("set_active_cam", &set_active_cam),
 		def("get_start_time", &get_start_time), 
