@@ -343,6 +343,16 @@ public:
 			void 		on_idle				();
 			bool 		on_event			(SDL_Event& Event);
 
+	virtual const FactoryPtr<IUIShader>* GetSVGShader(xr_string_view Path, float Width, float Height, SVGTintRGBA Tint)
+	{
+		return m_pRender ? &m_pRender->GetSVGShader(Path, Width, Height, Tint) : nullptr;
+	}
+
+	virtual Frect GetSVGUV(xr_string_view Path, float Width, float Height, SVGTintRGBA Tint)
+	{
+		return m_pRender ? m_pRender->GetSVGUV(Path, Width, Height, Tint) : Frect{};
+	}
+
 private:
 	xr_vector<xr_delegate<void()>> RenderPreparationCallbacks;
 	float HudFovScale = 1.f;

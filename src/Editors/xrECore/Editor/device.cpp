@@ -8,6 +8,7 @@
 #include "render.h"
 #include "../Engine/XrGameMaterialLibraryEditors.h"
 #include "../Layers/xrRender/ResourceManager.h"
+#include "../Layers/xrRender/SVGStorage.h"
 #include "../Layers/xrRender/dxRenderDeviceRender.h"
 #include "UI_ToolsCustom.h"
 #include "SoundProcessor.h"
@@ -445,6 +446,30 @@ void CEditorRenderDevice::ResoreWindow(bool moving)
 	EDevice->isZoomed = false;
 }
 
+CSVGStorage* CEditorRenderDevice::GetSVGStorage()
+{
+	if (!b_is_Ready || !Resources)
+	{
+		return nullptr;
+	}
+
+	// Create the atlas only when an editor UI requests its first SVG.
+	Resources->Initialize_SVGStorage();
+	return Resources->GetSVGStorage();
+}
+
+const FactoryPtr<IUIShader>* CEditorRenderDevice::GetSVGShader(xr_string_view Path, float Width, float Height, SVGTintRGBA Tint)
+{
+	auto* Storage = GetSVGStorage();
+	return Storage ? &Storage->get_shader(Path, Width, Height, Tint) : nullptr;
+}
+
+Frect CEditorRenderDevice::GetSVGUV(xr_string_view Path, float Width, float Height, SVGTintRGBA Tint)
+{
+	auto* Storage = GetSVGStorage();
+	return Storage ? Storage->get_uv(Path, Width, Height, Tint) : Frect{};
+}
+
 bool CEditorRenderDevice::Begin()
 {
 	VERIFY(b_is_Ready);
@@ -475,6 +500,10 @@ bool CEditorRenderDevice::Begin()
 	Clear();
 
 	RCache.OnFrameBegin();
+	if (auto* Storage = Resources->GetSVGStorage())
+	{
+		Storage->BeginRasterFrameCache();
+	}
 	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
 	RCache.set_Z(true);
 	g_bRendering = true;

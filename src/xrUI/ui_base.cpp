@@ -631,13 +631,9 @@ const ui_shader& ui_core::GetVectorShader(const std::string_view& subpath, float
 
 const ui_shader& ui_core::GetVectorShader(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint)
 {
-	R_ASSERT(DevicePtr && "Render must be initialized otherwise early calling!");
-	R_ASSERT(DevicePtr->m_pRender && "Resource manager");
-
-	if (DevicePtr == nullptr || DevicePtr->m_pRender == nullptr)
-		return m_empty_default;
-
-	return DevicePtr->m_pRender->GetSVGShader(subpath, requested_width, requested_height, tint);
+	const auto* Shader = DevicePtr ? DevicePtr->GetSVGShader(subpath, requested_width, requested_height, tint) : nullptr;
+	R_ASSERT3(Shader, "SVG resources unavailable for UI texture", subpath.empty() ? "<empty>" : xr_string(subpath.data(), static_cast<u32>(subpath.size())).c_str());
+	return Shader ? *Shader : m_empty_default;
 }
 
 const ui_shader& ui_core::GetVectorShader(const char* pSubpath, float requested_width, float requested_height)
@@ -661,8 +657,5 @@ Frect ui_core::GetVectorUV(const std::string_view& subpath, float requested_widt
 
 Frect ui_core::GetVectorUV(const std::string_view& subpath, float requested_width, float requested_height, SVGTintRGBA tint)
 {
-	if (DevicePtr == nullptr || DevicePtr->m_pRender == nullptr)
-		return Frect{};
-
-	return DevicePtr->m_pRender->GetSVGUV(subpath, requested_width, requested_height, tint);
+	return DevicePtr ? DevicePtr->GetSVGUV(subpath, requested_width, requested_height, tint) : Frect{};
 }
