@@ -126,6 +126,17 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 	// Use GRHI to create the surface
 	pSurface = GRHI->CreateRenderTarget(desc);
 
+#ifdef _EDITOR
+	// Some D3D9 drivers support D24S8 surfaces but not D24S8 textures.
+	if (!pSurface && fmt == ERHI_FORMAT::D24_UNORM_S8_UINT && SampleCount <= 1)
+	{
+		Msg("! Falling back to D3D9 depth surface for %s (%ux%u)", Name, w, h);
+		desc.BindFlags = ERHI_BIND_FLAG::DEPTH_STENCIL;
+		RHISubResource Data = {};
+		pSurface = GRHI->CreateTexture2D(desc, Data);
+	}
+#endif
+
 	if(UsageDepth)
 	{
 		RHIDepthStencilViewDesc	ViewDesc;
@@ -164,6 +175,9 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 		dsvDesc.ArraySize = 1;
 		
 		pZRT = GRHI->CreateDepthStencilView(pSurface, dsvDesc);
+#ifdef _EDITOR
+		R_ASSERT(pZRT && pZRT->GetRawDSV(), "Failed to create editor depth buffer");
+#endif
 	}
 	else
 	{
