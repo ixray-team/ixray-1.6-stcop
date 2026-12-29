@@ -167,8 +167,27 @@ void CLevel::net_Stop()
 	if(IsDemoSave() && !IsDemoInfoSaved())
 		SaveDemoInfo();
 
-	remove_objects				();
-	
+	const bool IsFreeMP = game && game->Type() == eGameIDFreeMP;
+	if (IsFreeMP)
+	{
+		luabind::functor<void> BeforeRemoveObjects;
+		if (ai().script_engine().functor("mp_disconnect.before_remove_objects", BeforeRemoveObjects))
+		{
+			BeforeRemoveObjects();
+		}
+	}
+
+	remove_objects();
+
+	if (IsFreeMP)
+	{
+		luabind::functor<void> AfterRemoveObjects;
+		if (ai().script_engine().functor("mp_disconnect.after_remove_objects", AfterRemoveObjects))
+		{
+			AfterRemoveObjects();
+		}
+	}
+
 	//WARNING ! remove_objects() uses this flag, so position of this line must e here ..
 	game_configured				= false;
 	
