@@ -852,6 +852,12 @@ void CScriptGameObject::SetQueueSize(u32 queue_size)
 //// Inventory Owner
 ////////////////////////////////////////////////////////////////////////////
 
+bool CScriptGameObject::CanTake() const
+{
+	const CInventoryItem* Item = object().cast_inventory_item();
+	return Item && Item->CanTake();
+}
+
 u32	CScriptGameObject::Cost() const
 {
 	if (const CInventoryItem* inventory_item = object().cast_inventory_item())

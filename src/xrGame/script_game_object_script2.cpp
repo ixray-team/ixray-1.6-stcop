@@ -95,6 +95,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("name",						&CScriptGameObject::Name)
 		.def("parent",						&CScriptGameObject::Parent)
 		.def("mass",						&CScriptGameObject::Mass)
+		.def("can_take",					&CScriptGameObject::CanTake)
 		.def("cost",						&CScriptGameObject::Cost)
 		.def("condition",					&CScriptGameObject::GetCondition)
 		.def("set_condition",				&CScriptGameObject::SetCondition)

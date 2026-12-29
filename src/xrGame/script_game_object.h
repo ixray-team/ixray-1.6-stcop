@@ -155,6 +155,7 @@ public:
 			shared_str			cName				() const;
 			const char*				Section				() const;
 	// CInventoryItem
+			bool				CanTake() const;
 			u32					Cost				() const;
 			float				GetCondition		() const;
 			void				SetCondition		(float val);
