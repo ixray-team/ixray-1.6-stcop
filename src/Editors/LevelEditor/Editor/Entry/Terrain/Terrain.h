@@ -21,6 +21,7 @@ public:
 	void Construct(LPVOID data);
 
 	virtual bool CanAttach() override { return false; }
+	bool LoadHeightMap(IReader& Reader);
 	virtual bool LoadStream(IReader&) override;
 	virtual void SaveStream(IWriter&) override;
 	virtual void OnFrame() override;

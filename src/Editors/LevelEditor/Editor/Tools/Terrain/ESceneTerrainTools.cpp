@@ -51,7 +51,8 @@ void ESceneTerrainTool::FillProp(const char* pref, PropItemVec& items)
 
 bool ESceneTerrainTool::_AppendObject(CCustomObject* object)
 {
-	if (object->GetName())
+	auto* Terrain = static_cast<CTerrain*>(object);
+	if (!Terrain->HMap.Data && object->GetName())
 	{
 		string_path Path = {};
 		FS.update_path(Path, "$server_data_root$", object->GetName());
@@ -59,8 +60,11 @@ bool ESceneTerrainTool::_AppendObject(CCustomObject* object)
 
 		FS.TryLoad(Path);
 		IReader* Stream = FS.r_open(Path);
-		object->LoadStream(*Stream);
-		FS.r_close(Stream);
+		if (Stream)
+		{
+			Terrain->LoadHeightMap(*Stream);
+			FS.r_close(Stream);
+		}
 	}
 
 	return inherited::_AppendObject(object);

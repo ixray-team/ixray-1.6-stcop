@@ -240,7 +240,7 @@ namespace EditorAutotest
 		IReader Reader(Raw.pointer(), Raw.size());
 		auto* Tool = Scene->GetOTool(OBJCLASS_TERRAIN);
 		xr_unique_ptr<CTerrain> Terrain(static_cast<CTerrain*>(Tool->CreateObject(nullptr, "autotest_heightmap")));
-		return Terrain->LoadStream(Reader) && Terrain->GetReference()->MeshCount() == 1 &&
+		return Terrain->LoadHeightMap(Reader) && Terrain->GetReference()->MeshCount() == 1 &&
 			Terrain->GetReference()->Meshes().front()->GetFCount() == Faces;
 	}
 

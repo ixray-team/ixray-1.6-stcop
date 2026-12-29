@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "Terrain.h"
 
+static constexpr u32 TerrainHeightChunk = 0x1000;
+
 CTerrain::CTerrain(LPVOID data, const char* name):
 	inherited(data,name), TerrainObject(new CEditableObject(name ? name : "terrain"))
 {
@@ -31,18 +33,39 @@ void CTerrain::OnUpdateTransform()
 	}
 }
 
+bool CTerrain::LoadHeightMap(IReader& Reader)
+{
+	if (!HMap.LoadSteam(&Reader))
+	{
+		return false;
+	}
+
+	XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(HMap, TerrainObject, ScaleY);
+	HMap.MarkDirty();
+	UpdateTransform();
+	return true;
+}
+
 bool CTerrain::LoadStream(IReader& F)
 {
-	HMap.LoadSteam(&F);
-	XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(HMap, TerrainObject, ScaleY);
+	const auto Size = F.find_chunk(TerrainHeightChunk);
+	if (Size <= sizeof(s32))
+	{
+		return false;
+	}
 
-	return true;
+	ScaleY = F.r_s32();
+	IReader Raw(F.pointer(), Size - sizeof(s32));
+	return inherited::LoadStream(F) && LoadHeightMap(Raw);
 }
 
 void CTerrain::SaveStream(IWriter& F)
 {
-	HMap.SaveSteam(&F);
 	inherited::SaveStream(F);
+	F.open_chunk(TerrainHeightChunk);
+	F.w_s32(ScaleY);
+	HMap.SaveSteam(&F);
+	F.close_chunk();
 }
 
 void CTerrain::OnFrame()
