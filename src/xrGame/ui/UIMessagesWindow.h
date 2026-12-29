@@ -40,6 +40,7 @@ protected:
 	CUIGameLog*			m_pChatLog;
 	CUIChatWnd*			m_pChatWnd;
 	CUIGameLog*			m_pGameLog;
+	xr_map<shared_str, u32> CaptionColors;
 	bool				m_in_pending_mode;
 	
 	Frect				m_pending_chat_log_rect;

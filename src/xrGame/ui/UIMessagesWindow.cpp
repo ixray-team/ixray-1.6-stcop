@@ -70,6 +70,22 @@ void CUIMessagesWindow::Init(float x, float y, float width, float height)
 	if ( IsGameTypeSingle() )
 	{
 		CUIXmlInit::InitScrollView			(xml, "sp_log_list", 0, m_pGameLog);
+		CaptionColors.clear();
+		if (XML_NODE* Colors = xml.NavigateToNode("caption_colors", 0))
+		{
+			XML_NODE* PreviousRoot = xml.GetLocalRoot();
+			xml.SetLocalRoot(Colors);
+			const int Count = xml.GetNodesNum(Colors, "caption");
+			for (int Index = 0; Index < Count; ++Index)
+			{
+				const char* Id = xml.ReadAttrib("caption", Index, "id", "");
+				if (Id[0])
+				{
+					CaptionColors[Id] = CUIXmlInit::GetColor(xml, "caption", Index, 0xFFFFFFFF);
+				}
+			}
+			xml.SetLocalRoot(PreviousRoot);
+		}
 	}
 	else
 	{
@@ -128,6 +144,10 @@ void CUIMessagesWindow::AddIconedPdaMessage(GAME_NEWS_DATA* news)
 		p.x = pItem->UITimeText.GetWndPos().x + pItem->UITimeText.GetWidth() + 3.0f;
 		pItem->UICaptionText->SetWndPos(p);
 		pItem->UICaptionText->SetText(g_pStringTable->ParseStringFromScript(news->news_caption).c_str());
+		if (const auto Color = CaptionColors.find(news->news_caption); Color != CaptionColors.end())
+		{
+			pItem->UICaptionText->SetTextColor(Color->second);
+		}
 	}
 	else
 	{
