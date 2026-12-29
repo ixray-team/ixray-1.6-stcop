@@ -209,6 +209,8 @@ void CUIHudQuickSlotFx::LoadFromXml(CUIXml& Xml, const char* SlotPath, int SlotI
 		Low = Xml.ReadAttribInt(Path, 0, "low", -1);
 		xr_sprintf(Path, "%s:counter:low_color", SlotPath);
 		HasLowColor = HudQuickSlotDetail::ReadColor(Xml, Path, LowColor);
+		xr_sprintf(Path, "%s:counter:empty_color", SlotPath);
+		HasEmptyColor = HudQuickSlotDetail::ReadColor(Xml, Path, EmptyColor);
 	}
 
 	xr_sprintf(Path, "%s:key", SlotPath);
@@ -267,6 +269,10 @@ bool CUIHudQuickSlotFx::IsCounterVisible(u32 Count) const
 
 u32 CUIHudQuickSlotFx::PickCounterColor(u32 Count, u32 BaseColor) const
 {
+	if (HasEmptyColor && Count == 0)
+	{
+		return EmptyColor;
+	}
 	if (HasLowColor && Low >= 0 && Count > 0 && int(Count) <= Low)
 	{
 		return subst_alpha(LowColor, color_get_A(BaseColor));
@@ -331,7 +337,8 @@ void CUIHudQuickSlotFx::Tick(float Alpha)
 
 	if (Key)
 	{
-		Key->SetTextColor(HudQuickSlotDetail::ScaleAlpha(KeyBaseColor, Alpha));
+		const u32 Color = HasEmptyColor && LastCount == 0 ? EmptyColor : KeyBaseColor;
+		Key->SetTextColor(HudQuickSlotDetail::ScaleAlpha(Color, Alpha));
 	}
 
 	if (IsUseFxEnabled)

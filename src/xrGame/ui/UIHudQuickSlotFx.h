@@ -61,6 +61,8 @@ private:
 	int Low = -1;
 	bool HasLowColor = false;
 	u32 LowColor = 0xffffffff;
+	bool HasEmptyColor = false;
+	u32 EmptyColor = 0xffffffff;
 
 	CUIStatic* Key = nullptr;
 	u32 KeyBaseColor = 0xffffffff;
