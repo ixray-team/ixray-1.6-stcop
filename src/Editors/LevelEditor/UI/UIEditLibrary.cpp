@@ -718,14 +718,13 @@ void UIEditLibrary::OnModified()
 
 	for (ListItem* Item : Form->ActualItemList().m_SelectedItems)
 	{
-		CSceneObject* SO = new CSceneObject(nullptr, nullptr);
-		SO->SetReference(Item->Key());
-		CEditableObject* E = SO->GetReference();
+		CSceneObject Object(nullptr, nullptr);
+		Object.SetReference(Item->Key());
+		CEditableObject* E = Object.GetReference();
 		if (E)
 		{
 			modif_map.insert(FS_File(E->GetName()));
 			E->Modified();
-			SO->UpdateTransform();
 		}
 	}
 	UI->RedrawScene();
@@ -749,16 +748,23 @@ void UIEditLibrary::ChangeReference(const RStringVec& items)
 		CEditableObject* NE = SO->GetReference();
 		if (NE)
 		{
-			SO->FPosition = NE->t_vPosition;
-			SO->FScale = NE->t_vScale;
-			SO->FRotation = NE->t_vRotate;
+			SyncPreviewTransform(*SO, *NE);
 		}
-		// update transformation
-		SO->UpdateTransform();
 	}
 
 	ExecCommand(COMMAND_EVICT_OBJECTS);
 	ExecCommand(COMMAND_EVICT_TEXTURES);
+}
+
+void UIEditLibrary::SyncPreviewTransform(CCustomObject& Object, const CEditableObject& Model)
+{
+	if (!Object.FPosition.similar(Model.t_vPosition) || !Object.FRotation.similar(Model.t_vRotate) || !Object.FScale.similar(Model.t_vScale))
+	{
+		Object.FPosition = Model.t_vPosition;
+		Object.FRotation = Model.t_vRotate;
+		Object.FScale = Model.t_vScale;
+		Object.UpdateTransform();
+	}
 }
 
 void UIEditLibrary::OnRender()
@@ -782,22 +788,13 @@ void UIEditLibrary::OnRender()
 	for (auto& it : Form->m_pEditObjects)
 	{
 		CSceneObject* SO = it;
-		CSceneObject* S = SO;
 
 		CEditableObject* O = SO->GetReference();
 		if (O)
 		{
-			S->m_RT_Flags.set(S->flRT_Visible, true);
+			SO->m_RT_Flags.set(SO->flRT_Visible, true);
 
-			if (!S->FPosition.similar(O->t_vPosition))
-				S->FPosition = O->t_vPosition;
-
-			if (!S->FRotation.similar(O->t_vRotate))
-				S->FRotation = O->t_vRotate;
-
-			if (!S->FScale.similar(O->t_vScale))
-				S->FScale = O->t_vScale;
-
+			SyncPreviewTransform(*SO, *O);
 			SO->OnFrame();
 			SO->RenderSingle();
 		}

@@ -11,6 +11,7 @@ public:
 	static void Show();
 	static void Close();
 	static void OnRender();
+	static void SyncPreviewTransform(CCustomObject& Object, const CEditableObject& Model);
 
 	ref_texture m_RealTexture;
 
