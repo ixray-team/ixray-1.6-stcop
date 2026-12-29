@@ -3,6 +3,7 @@
 
 #include "../Layers/xrRenderDX9/dx9ShaderUtils.h"
 #include "render.h"
+#include "ui_main.h"
 
 
 #include "../Layers/xrRender/ResourceManager.h"
@@ -339,7 +340,6 @@ void CRender::Calculate()
 		if (g_hud)
 		{
 			g_hud->Render_First();	// R1 shadows
-			g_hud->Render_Last();
 		}
 		u32 uID_LTRACK = 0xffffffff;
 		/*if (phase == PHASE_NORMAL)*/
@@ -385,6 +385,15 @@ void CRender::Calculate()
 				renderable->renderable_Render();
 				set_Object(nullptr);
 			}
+		}
+		if (g_hud)
+		{
+			// Sample the completed world before drawing the weapon into the viewport.
+			if (UI->IsPlayInEditor() && Device.hudViewportData.isRenderActive && UI->RTCopy && UI->RTCopy->pRT)
+			{
+				GRHI->CopySurface(UI->RTCopy->pRT, UI->RT->pRT);
+			}
+			g_hud->Render_Last();
 		}
 	}
 
