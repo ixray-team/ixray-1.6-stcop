@@ -264,6 +264,16 @@ static CSE_Abstract* ServerObjectById(u16 Id)
 	return Level().Server->ID_to_entity(Id);
 }
 
+static u32 GetServerClientCount()
+{
+	if (!g_pGameLevel || !OnServer())
+	{
+		return 0;
+	}
+
+	return Level().Server->GetClientsCount();
+}
+
 const char* get_past_wdesc()
 {
 	return			(g_pGamePersistent->Environment().Current[0] ? g_pGamePersistent->Environment().Current[0]->m_identifier.c_str() : "null");
@@ -2045,6 +2055,7 @@ void CLevel::script_register(lua_State *L)
 #endif
 		def("set_time_factor_single", set_time_factor_single), // FNAS
 		def("server_object_by_id", &ServerObjectById),
+		def("get_server_client_count", &GetServerClientCount),
 		
 		def("search_online_objects_by_sphere", &GetOnlineGameObjectsBySphereSpatial, return_stl_iterator),
 		def("search_online_objects_by_obb_box", &GetOnlineGameObjectsByObbBoxSpatial, return_stl_iterator),
