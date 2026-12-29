@@ -1,5 +1,8 @@
 #include "Application.h"
 #include "Splash.h"
+#ifdef IXR_WINDOWS
+#	include "Platform/Windows/WindowFocus.h"
+#endif
 #include "UIEditorMain.h"
 
 #include "../xrEngine/x_ray.h"
@@ -45,17 +48,16 @@ int CApplication::Run()
 	InitEngine();
 	CrashDumpHelper::Start();
 	splash::Close();
+	if (SplashThread.joinable())
+	{
+		SplashThread.join();
+	}
 
 	MigrateToGameWindow();
 	EngineLoopAndDestroy();
 	HiddenCrashLog::Stop();
 
 	EndPlay();
-
-	if (SplashThread.joinable())
-	{
-		SplashThread.join();
-	}
 
 	return Autotest::Verdict();
 }
@@ -215,6 +217,13 @@ void CApplication::MigrateToGameWindow()
 	SDL_SetWindowTitle(g_AppInfo.Window, "IX-Ray Engine");
 
 	Console->Execute("vid_restart");
+#ifdef IXR_WINDOWS
+	if (!Autotest::Active())
+	{
+		SDL_PumpEvents();
+		Platform::SyncWindowFocus(g_AppInfo.Window);
+	}
+#endif
 	SDL_GetWindowSizeInPixels(g_AppInfo.Window, &Device.Width, &Device.Height);
 	SDL_GetWindowPosition(g_AppInfo.Window, &Device.PosX, &Device.PosY);
 

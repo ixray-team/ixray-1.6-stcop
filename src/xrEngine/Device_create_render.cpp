@@ -4,11 +4,23 @@
 #include "imgui_impl_sdl3.h"
 #include "IGame_Level.h"
 #include "IGame_Persistent.h"
+#include "Autotest.h"
 
 static ERHI_API_LAYER CurrentAPILevel = ERHI_API_LAYER::D3D11;
 
 #ifdef IXR_WINDOWS
 extern bool g_BorderlessWindow;
+
+namespace
+{
+	bool UseBorderlessWindow(SDL_Window* Window, u32 Width, u32 Height)
+	{
+		// A desktop-sized decorated window can leave the taskbar on top during loading.
+		const SDL_DisplayMode* Desktop = SDL_GetDesktopDisplayMode(SDL_GetDisplayForWindow(Window));
+		return g_BorderlessWindow || (Desktop && Desktop->w == int(Width) && Desktop->h == int(Height) &&
+			!Core.ParamsData.test(ECoreParams::no_center_screen) && !Autotest::Active());
+	}
+}
 #endif
 
 extern ENGINE_API bool g_appLoaded;
@@ -103,6 +115,20 @@ bool CRenderDevice::InitRenderDevice(ERHI_API_LAYER API)
 	ImManager.PlatformInitCallback = []() { ImGui_ImplSDL3_InitForD3D(g_AppInfo.Window); };
 
 	ImManager.InitPlatform();
+
+	if (API == ERHI_API_LAYER::D3D11 && !Autotest::Active())
+	{
+		// Set the original window geometry before DXGI saves it for Alt+Tab.
+		SDL_Window* Window = g_AppInfo.Window;
+		const bool Exclusive = psDeviceFlags.is(rsFullscreen);
+		SDL_SetWindowResizable(Window, Exclusive);
+		SDL_SetWindowBordered(Window, !Exclusive && !UseBorderlessWindow(Window, psCurrentVidMode[0], psCurrentVidMode[1]));
+		SDL_SetWindowSize(Window, psCurrentVidMode[0], psCurrentVidMode[1]);
+		if (!Core.ParamsData.test(ECoreParams::no_center_screen))
+		{
+			SDL_SetWindowPosition(Window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
+		}
+	}
 
 	ImManager.ApplyMainViewport(DrawMainViewport);
 	ImManager.Subscribe("Dockspace", CImGuiManager::ERenderPriority::eHight, []()
@@ -332,6 +358,7 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 		if (Exclusive)
 		{
 			SDL_SetWindowResizable(Window, true);
+			SDL_SetWindowBordered(Window, false);
 		}
 		Exclusive = SetD3D11Fullscreen(Exclusive);
 		psDeviceFlags.set(rsFullscreen, Exclusive);
@@ -341,21 +368,20 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 			return;
 		}
 		SDL_SetWindowResizable(Window, false);
-	}
-
-	if (CurrentAPILevel == ERHI_API_LAYER::D3D11 && g_BorderlessWindow)
-	{
-		int PixelWidth = 0;
-		int PixelHeight = 0;
-		if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
-			SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
-			SDL_GetWindowSizeInPixels(Window, &PixelWidth, &PixelHeight) && PixelWidth > 0 && PixelHeight > 0)
+		if (UseBorderlessWindow(Window, width, height))
 		{
-			ResizeBuffers(PixelWidth, PixelHeight);
-			return;
-		}
+			int PixelWidth = 0;
+			int PixelHeight = 0;
+			if (SDL_SetWindowFullscreenMode(Window, nullptr) && SDL_SetWindowFullscreen(Window, true) &&
+				SDL_SyncWindow(Window) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
+				SDL_GetWindowSizeInPixels(Window, &PixelWidth, &PixelHeight) && PixelWidth > 0 && PixelHeight > 0)
+			{
+				ResizeBuffers(PixelWidth, PixelHeight);
+				return;
+			}
 
-		Msg("! Could not enter borderless fullscreen: %s", SDL_GetError());
+			Msg("! Could not enter borderless fullscreen: %s", SDL_GetError());
+		}
 	}
 #endif
 
@@ -375,6 +401,12 @@ void CRenderDevice::ResizeWindow(u32 width, u32 height)
 	}
 
 	SDL_SetWindowFullscreen(Window, false);
+#ifdef IXR_WINDOWS
+	if (CurrentAPILevel == ERHI_API_LAYER::D3D11)
+	{
+		SDL_SetWindowBordered(Window, true);
+	}
+#endif
 	SDL_SetWindowSize(Window, width, height);
 	if (!Core.ParamsData.test(ECoreParams::no_center_screen))
 	{

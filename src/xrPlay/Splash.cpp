@@ -228,7 +228,7 @@ namespace splash
     }
 #endif
 
-    bool running = true;
+	xr_atomic_bool running{true};
 	SPLASH_API void Show()
 	{
 		srand((unsigned)time(nullptr));
@@ -438,18 +438,6 @@ namespace splash
 			splash::nova_goda::init_snow(WINDOW_WIDTH, WINDOW_HEIGHT);
 		}
 #endif
-
-		SDL_PropertiesID props = SDL_GetWindowProperties(window);
-		HWND hwnd = (HWND)SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-
-		if (!hwnd)
-		{
-			SDL_Log("Failed to get HWND: %s", SDL_GetError());
-		}
-		else
-		{
-			SetForegroundWindow(hwnd);
-		}
 
 		while (running)
 		{

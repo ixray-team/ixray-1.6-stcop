@@ -2,6 +2,9 @@
 #include <d3d11_4.h>
 
 #include "../RHI.h"
+#ifdef IXR_WINDOWS
+#	include <wrl/client.h>
+#endif
 #include "DX11Texture.h"
 #include "DX11Buffer.h"
 
@@ -57,16 +60,34 @@ private:
 	IRHIDepthStencilView* DepthStencilView = nullptr;
 
 public:
+#ifdef IXR_WINDOWS
+	bool SetFullscreen(bool Enabled, IDXGIOutput* Output = nullptr);
+	void UpdateFullscreen();
+#endif
 	IDXGISwapChain* HWSwapchain = nullptr;
 	ID3D11DeviceContext* HWRenderContext = nullptr;
 
 private:
 	bool CreateD3D11();
 	void DestroyD3D11();
+	xr_unique_ptr<DX11Surface> SwapChainSurface;
+	bool CreateSwapChainTarget();
+	void ReleaseSwapChainTarget();
+	HRESULT ResizeSwapChain(u32 Width, u32 Height);
 	bool UpdateBuffersD3D11();
 	u32 ReleaseBuffersD3D11();
 
 #ifdef IXR_WINDOWS
+	enum class DisplayState
+	{
+		Windowed,
+		Exclusive,
+		Suspended,
+		ResizePending
+	};
+	DisplayState State = DisplayState::Windowed;
+	Microsoft::WRL::ComPtr<IDXGIOutput> FullscreenOutput;
+	u64 NextFullscreenAttempt = 0;
 	void UpdateFrameLatency();
 	u32 LastFrameLatencyRequest = 0;
 	xr_optional<UINT> DefaultFrameLatency;

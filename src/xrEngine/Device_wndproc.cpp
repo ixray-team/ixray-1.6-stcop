@@ -217,23 +217,15 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 
 	switch (Event.type)
 	{
-		case SDL_EVENT_WINDOW_MOUSE_ENTER:
-		{	OnWM_Activate(true, false);
-			break;
-		}
-		case SDL_EVENT_WINDOW_MOUSE_LEAVE:
-		{
-			OnWM_Activate(false, false);
-			break;
-		}
+		case SDL_EVENT_WINDOW_FOCUS_GAINED:
+		case SDL_EVENT_WINDOW_FOCUS_LOST:
+		case SDL_EVENT_WINDOW_MINIMIZED:
+		case SDL_EVENT_WINDOW_RESTORED:
 		case SDL_EVENT_WINDOW_SHOWN:
-		{
-			OnWM_Activate(true, false);
-			break;
-		}
 		case SDL_EVENT_WINDOW_HIDDEN:
 		{
-			OnWM_Activate(false, true);
+			const SDL_WindowFlags Flags = SDL_GetWindowFlags(g_AppInfo.Window);
+			OnWM_Activate(Flags & SDL_WINDOW_INPUT_FOCUS, Flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
 			break;
 		}
 		case SDL_EVENT_QUIT:

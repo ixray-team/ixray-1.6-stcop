@@ -112,6 +112,12 @@ IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
 
 void CRHI::BeginFrame()
 {
+#ifdef IXR_WINDOWS
+	if (APILevel == ERHI_API_LAYER::D3D11)
+	{
+		static_cast<InternalDevice11*>(DevicePtr)->UpdateFullscreen();
+	}
+#endif
 	if (DriverAntiLag != nullptr)
 	{
 		DriverAntiLag->Update();

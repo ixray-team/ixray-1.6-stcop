@@ -4,7 +4,6 @@
 #ifdef IXR_WINDOWS
 #	include "../Drivers/AMDGPUTransferee.h"
 #	include <atomic>
-#	include <wrl/client.h>
 #	include <dxgidebug.h>
 #endif
 
@@ -27,12 +26,16 @@ void SetD3D11FrameLatency(u32 Limit)
 
 bool SetD3D11Fullscreen(bool Enabled)
 {
-	auto* SwapChain = static_cast<IDXGISwapChain*>(GRHI->GetSwapchain());
+	return static_cast<InternalDevice11*>(GRHI->DevicePtr)->SetFullscreen(Enabled);
+}
+
+bool InternalDevice11::SetFullscreen(bool Enabled, IDXGIOutput* Output)
+{
 	BOOL Fullscreen = FALSE;
-	HRESULT Result = SwapChain->GetFullscreenState(&Fullscreen, nullptr);
+	HRESULT Result = HWSwapchain->GetFullscreenState(&Fullscreen, nullptr);
 	if (SUCCEEDED(Result) && bool(Fullscreen) != Enabled)
 	{
-		Result = SwapChain->SetFullscreenState(Enabled, nullptr);
+		Result = HWSwapchain->SetFullscreenState(Enabled, Output);
 		if (Result == S_OK)
 		{
 			return Enabled;
@@ -249,23 +252,52 @@ void InternalDevice11::SetTextureFactory(IRHITextureFactory* factory)
 	TextureFactory = static_cast<DX11TextureFactory*>(factory);
 }
 
-bool InternalDevice11::UpdateBuffersD3D11()
+bool InternalDevice11::CreateSwapChainTarget()
 {
-	HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_AppInfo.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-	// Create a render target view
-	ID3D11Texture2D* pBuffer = nullptr;
-	HRESULT R = HWSwapchain->GetBuffer(0, IID_PPV_ARGS(&pBuffer));
-	R_CHK(R);
-
-	if (pBuffer == nullptr)
+	ID3D11Texture2D* Buffer = nullptr;
+	const HRESULT BufferResult = HWSwapchain->GetBuffer(0, IID_PPV_ARGS(&Buffer));
+	if (FAILED(BufferResult))
 	{
+		Msg("! Could not get DXGI back buffer (0x%08X)", u32(BufferResult));
 		return false;
 	}
 
-	ID3D11RenderTargetView* SwapChainRaw = nullptr;
-	R = (DX11Device)->CreateRenderTargetView(pBuffer, nullptr, &SwapChainRaw);
-	pBuffer->Release();
-	R_CHK(R);
+	auto Surface = xr_make_unique<DX11Surface>(Buffer);
+	ID3D11RenderTargetView* View = nullptr;
+	const HRESULT ViewResult = DX11Device->CreateRenderTargetView(Buffer, nullptr, &View);
+	if (FAILED(ViewResult))
+	{
+		Msg("! Could not create DXGI back buffer view (0x%08X)", u32(ViewResult));
+		return false;
+	}
+
+	SwapChainSurface = std::move(Surface);
+	SwapChainRTV = new DX11RenderTargetView(View, SwapChainSurface.get());
+	return true;
+}
+
+void InternalDevice11::ReleaseSwapChainTarget()
+{
+	if (SwapChainRTV)
+	{
+		if (GRHI->GetRenderTargetView(0) == SwapChainRTV)
+		{
+			GRHI->SetRenderTargetView(nullptr, 0);
+		}
+		HWRenderContext->OMSetRenderTargets(0, nullptr, nullptr);
+		SwapChainRTV->Release();
+		SwapChainRTV = nullptr;
+		SwapChainSurface.reset();
+	}
+}
+
+bool InternalDevice11::UpdateBuffersD3D11()
+{
+	HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(g_AppInfo.Window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+	if (!CreateSwapChainTarget())
+	{
+		return false;
+	}
 
 	DXGI_SWAP_CHAIN_DESC sd = {};
 	sd.BufferDesc.Width = psCurrentVidMode[0];
@@ -299,7 +331,7 @@ bool InternalDevice11::UpdateBuffersD3D11()
 
 	descDepth.Format = DXGI_FORMAT_B8G8R8X8_UNORM;
 	descDepth.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
-	R = (DX11Device)->CreateTexture2D(&descDepth, nullptr, (ID3D11Texture2D**)&RenderTexture);
+	HRESULT R = (DX11Device)->CreateTexture2D(&descDepth, nullptr, (ID3D11Texture2D**)&RenderTexture);
 	R_CHK(R);
 
 	if (RenderTexture == nullptr)
@@ -343,7 +375,6 @@ bool InternalDevice11::UpdateBuffersD3D11()
 	R_CHK(R);
 
 	RenderDSV = new DX11DepthStencilView(Dsv, new DX11Surface(pDepthStencil));
-	SwapChainRTV = new DX11RenderTargetView(SwapChainRaw, new DX11Surface(((ID3D11Texture2D*)pBuffer)));
 	RenderRTV = new DX11RenderTargetView(RawSRV, new DX11Surface(((ID3D11Texture2D*)RenderTexture)));
 
 	pDepthStencil->Release();
@@ -590,11 +621,7 @@ u32 InternalDevice11::ReleaseBuffersD3D11()
 		RenderRTV = nullptr;
 	}
 
-	if (SwapChainRTV != nullptr)
-	{
-		SwapChainRTV->Release();
-		SwapChainRTV = nullptr;
-	}
+	ReleaseSwapChainTarget();
 
 	if (RenderTexture != nullptr)
 	{
@@ -612,6 +639,23 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 
 	ReleaseBuffersD3D11();
 
+#ifdef IXR_WINDOWS
+	State = psDeviceFlags.is(rsFullscreen) ? DisplayState::Exclusive : DisplayState::Windowed;
+	FullscreenOutput.Reset();
+	if (State == DisplayState::Exclusive)
+	{
+		// The restored window may temporarily overlap another monitor.
+		HWSwapchain->GetContainingOutput(FullscreenOutput.GetAddressOf());
+	}
+	NextFullscreenAttempt = 0;
+#endif
+	const HRESULT Result = ResizeSwapChain(Width, Height);
+	R_CHK(Result);
+	CHECK_OR_EXIT(UpdateBuffersD3D11(), "Failed to create DXGI buffers after resize.");
+}
+
+HRESULT InternalDevice11::ResizeSwapChain(u32 Width, u32 Height)
+{
 	SDL_Window* Window = g_AppInfo.Window;
 	const bool BorderlessFullscreen = !psDeviceFlags.is(rsFullscreen) && (SDL_GetWindowFlags(Window) & SDL_WINDOW_FULLSCREEN) &&
 		!SDL_GetWindowFullscreenMode(Window);
@@ -622,14 +666,74 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 		Desc.Height = Height;
 		Desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
 		const HRESULT Result = HWSwapchain->ResizeTarget(&Desc);
-		R_CHK(Result);
+		if (Result != S_OK)
+		{
+			return Result;
+		}
 	}
 
-	const HRESULT Result = HWSwapchain->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
-	R_CHK(Result);
-
-	UpdateBuffersD3D11();
+	return HWSwapchain->ResizeBuffers(0, Width, Height, DXGI_FORMAT_UNKNOWN, SwapChainFlags);
 }
+
+#ifdef IXR_WINDOWS
+void InternalDevice11::UpdateFullscreen()
+{
+	if (State == DisplayState::Windowed)
+	{
+		return;
+	}
+
+	SDL_Window* Window = g_AppInfo.Window;
+	const SDL_WindowFlags Flags = SDL_GetWindowFlags(Window);
+	const bool Focused = (Flags & SDL_WINDOW_INPUT_FOCUS) && !(Flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN));
+	const DisplayState Desired = Focused ? DisplayState::Exclusive : DisplayState::Suspended;
+	if (State == Desired || SDL_GetTicks() < NextFullscreenAttempt)
+	{
+		return;
+	}
+
+	// Losing focus must not change the user's fullscreen preference.
+	if (SetFullscreen(Focused, Focused ? FullscreenOutput.Get() : nullptr) != Focused)
+	{
+		if (Focused && FullscreenOutput)
+		{
+			DXGI_OUTPUT_DESC Desc = {};
+			if (FAILED(FullscreenOutput->GetDesc(&Desc)) || !Desc.AttachedToDesktop)
+			{
+				FullscreenOutput.Reset();
+			}
+		}
+		NextFullscreenAttempt = SDL_GetTicks() + 500;
+		return;
+	}
+	NextFullscreenAttempt = 0;
+	if (!Focused)
+	{
+		State = DisplayState::Suspended;
+		if (!(Flags & SDL_WINDOW_MINIMIZED))
+		{
+			SDL_MinimizeWindow(Window);
+		}
+		return;
+	}
+
+	// Flip-model DXGI needs fresh back buffers after restoring exclusive mode.
+	// Keep the render targets and depth buffer for the current level intact.
+	const u32 Width = SwapChainSurface->GetWidth();
+	const u32 Height = SwapChainSurface->GetHeight();
+	ReleaseSwapChainTarget();
+	const HRESULT Result = ResizeSwapChain(Width, Height);
+	CHECK_OR_EXIT(CreateSwapChainTarget(), "Failed to restore DXGI back buffer after focus change.");
+	if (Result != S_OK)
+	{
+		Msg("! Could not restore DXGI back buffer size (0x%08X)", u32(Result));
+		State = DisplayState::ResizePending;
+		NextFullscreenAttempt = SDL_GetTicks() + 500;
+		return;
+	}
+	State = DisplayState::Exclusive;
+}
+#endif
 
 void InternalDevice11::ClearTarget(void* Target, ERTColor InputColor)
 {
@@ -688,6 +792,7 @@ void InternalDevice11::DestroyD3D11()
 	if (HWSwapchain)
 	{
 #ifdef IXR_WINDOWS
+		FullscreenOutput.Reset();
 		// DXGI requires windowed mode before the last swap chain reference is released.
 		const HRESULT Result = HWSwapchain->SetFullscreenState(FALSE, nullptr);
 		if (FAILED(Result))
@@ -744,6 +849,11 @@ void InternalDevice11::DestroyD3D11()
 void InternalDevice11::Present()
 {
 #ifdef IXR_WINDOWS
+	// If DXGI is busy, keep presenting in the focused window until the retry.
+	if (State == DisplayState::Suspended && !(SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_INPUT_FOCUS))
+	{
+		return;
+	}
 	UpdateFrameLatency();
 #endif
 
@@ -759,7 +869,14 @@ void InternalDevice11::Present()
 		}
 	}
 
-	HWSwapchain->Present(VSync ? 1 : 0, PresentFlags);
+	[[maybe_unused]] const HRESULT Result = HWSwapchain->Present(VSync ? 1 : 0, PresentFlags);
+#ifdef IXR_WINDOWS
+	// DXGI can switch modes between event pumps, even on a quick Alt+Tab.
+	if (State == DisplayState::Exclusive && (Result == DXGI_STATUS_MODE_CHANGED || Result == DXGI_ERROR_INVALID_CALL))
+	{
+		State = DisplayState::ResizePending;
+	}
+#endif
 }
 
 void InternalDevice11::CopySurface(IRHISurface* Dest, IRHISurface* Source)
