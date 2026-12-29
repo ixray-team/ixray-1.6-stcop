@@ -1481,11 +1481,11 @@ bool CInventory::Eat(PIItem pIItem)
 			return false;
 		}
 
-		if (Actor()->m_inventory == this)
+		if (CActor* LocalActor = Actor(); LocalActor && LocalActor->m_inventory == this)
 		{
-			if (IsGameTypeSingle())
+			if (IsGameTypeSingleCompatible())
 			{
-				Actor()->callback(GameObject::eUseObject)(pIItem->cast_game_object()->lua_game_object());
+				LocalActor->callback(GameObject::eUseObject)(pIItem->cast_game_object()->lua_game_object());
 			}
 
 			if (CurrentGameUI()->GetActiveInventoryWindow())
@@ -1499,10 +1499,12 @@ bool CInventory::Eat(PIItem pIItem)
 			}
 		}
 	}
-	else if (IsGameTypeSingle() && Actor()->m_inventory == this)
+	else if (IsGameTypeSingleCompatible())
 	{
-		CGameObject* item_game_object = pIItem->cast_game_object();
-		Actor()->callback(GameObject::eUseObject)(item_game_object->lua_game_object());
+		if (CActor* LocalActor = Actor(); LocalActor && LocalActor->m_inventory == this)
+		{
+			LocalActor->callback(GameObject::eUseObject)(pIItem->cast_game_object()->lua_game_object());
+		}
 	}
 
 	if (pItemToEat->Empty())

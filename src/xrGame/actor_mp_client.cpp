@@ -11,6 +11,9 @@
 #include "eatable_item.h"
 #include "Inventory.h"
 #include "CharacterPhysicsSupport.h"
+#include "GamePersistent.h"
+#include "../xrScripts/script_callback_ex.h"
+#include "script_game_object.h"
 
 //if we are not current control entity we use this value
 const float	CActorMP::cam_inert_value = 0.7f;
@@ -60,6 +63,12 @@ void CActorMP::use_booster(NET_Packet &packet)
 		Msg("! ERROR: trying to use not eatable object, ID = %d", tmp_booster_id);
 		return;
 	}
+
+	if (g_pGamePersistent->GameType() == eGameIDFreeMP)
+	{
+		callback(GameObject::eUseObject)(tmp_booster->cast_game_object()->lua_game_object());
+	}
+
 	tmp_eatable->UseBy(this);
 }
 

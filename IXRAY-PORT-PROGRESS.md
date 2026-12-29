@@ -14,3 +14,4 @@
 - Lua читает режим прицеливания оружия через `obj:is_weapon_zoomed()`.
 - Lua может найти загруженный объект по LTX-секции через `level.object_by_section(section)`.
 - Lua может создать предмет с заданным углом и получить серверную сущность через `level.spawn_server_item()`.
+- В FreeMP Lua получает `callback.use_object` при использовании расходников.
