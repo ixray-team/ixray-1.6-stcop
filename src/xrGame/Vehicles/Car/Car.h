@@ -9,6 +9,7 @@
 #include "Vehicles/Car/CarDriverHands.h"
 #include "Vehicles/Car/CarDriverLegs.h"
 #include "Vehicles/Car/CarDashboard.h"
+#include "Vehicles/Car/CarVisualInterpolation.h"
 #include "Vehicles/Car/CarUI3D.h"
 #include "../xrPhysics/ODE/PHObject.h"
 #include "holder_custom.h"
@@ -275,6 +276,8 @@ static	const u16				cAsCallsnum						= 3;
 	void						UpdateEngineShake		();
 	void						UpdateReturnBones		(float step);
 	void						UpdateSteeringWheels		();
+	void ResetVisualSteering();
+	void UpdateVisualSteering();
 	void AdvanceTrackSteering(float Step);
 	void UpdateTrackSteering();
 	float TrackBrakeInput() const;
@@ -1568,6 +1571,8 @@ private:
 	// after the driver is already attached.
 	bool					m_pending_camera_view = false;
 	float					m_steer_angle = 0.f;
+	CarSteeringHistory SteeringHistory;
+	float VisualSteerAngle = 0.f;
 	float					m_wheel_angle = 0.f;
 	s8						m_steer_anim_state = 0;
 	float					m_steer_factor;
@@ -2147,6 +2152,8 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 		bool steer;
 		bool move;
 		float steer_factor;
+		CarSteeringHistory SteeringHistory;
+		float VisualSteerAngle = 0.f;
 	};
 
 	CCarDashboard Dashboard;

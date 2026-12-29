@@ -474,7 +474,7 @@ void CCar::cb_Steer(CBoneInstance* B)
 	CCar* C = static_cast<CCar*>(B->callback_param());
 	Fmatrix m;
 
-	m.rotateZ(C->m_steer_angle);
+	m.rotateZ(C->VisualSteerAngle);
 	B->mTransform.mulB_43(m);
 }
 
@@ -486,7 +486,7 @@ void CCar::cb_Steer_factor(CBoneInstance* B)
 	CCar*	C			= static_cast<CCar*>(B->callback_param());
 	Fmatrix m;
 
-	m.rotateZ(C->m_steer_angle * C->m_steer_factor * rs_car_steer_factor);
+	m.rotateZ(C->VisualSteerAngle * C->m_steer_factor * rs_car_steer_factor);
 
 	B->mTransform.mulB_43	(m);
 #ifdef DEBUG
@@ -563,10 +563,7 @@ void CCar::cb_Suspension(CBoneInstance* B)
 		if (C->steer)
 		{
 			Fmatrix m;
-			BONE_P_PAIR_CIT wheel_joint = C->pcar->bone_map.find(wheel_bone_id);
-			if (wheel_joint == C->pcar->bone_map.end()) return;
-			float angle = wheel_joint->second.joint->GetAxisAngle(0);
-			m.rotateZ(angle * C->steer_factor);
+			m.rotateZ(C->VisualSteerAngle * C->steer_factor);
 
 			B->mTransform.mulB_43(m);
 		}
@@ -1538,6 +1535,7 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 		LatchClosedDoors();
 	}
 
+	ResetVisualSteering();
 	UpdateDashboardTelemetry();
 	smart_cast<IKinematics*>(Visual())->CalculateBones_Invalidate();
 	smart_cast<IKinematics*>(Visual())->CalculateBones(TRUE);
@@ -1813,6 +1811,7 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.HasDriver = Owner() != nullptr && IsDriverSeat();
 	LastTelemetry = Telemetry;
 	Dashboard.SetTelemetry(Telemetry);
+	Dashboard.Update(Device.dwFrame, Device.Paused() ? 0.f : Device.fTimeDelta);
 }
 
 void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInifile* ini)
@@ -2120,7 +2119,7 @@ void CCar::UpdateDriverHands()
 	Params.CarXform = XFORM();
 	Params.SeatXform.mul_43(XFORM(), m_sits_transforms);
 	Params.VisualRotation = m_driver_first_person_escape_rotation;
-	Params.SteerAngle = m_steer_angle;
+	Params.SteerAngle = VisualSteerAngle;
 
 	const float EffectiveSwitchDelay = m_transmission_switch_delay * (m_nitro_engage ? m_nitro_switch_boost : 1.f);
 	Params.TransmissionSwitching = IsTransmissionSwitching();
@@ -2579,6 +2578,7 @@ void CCar::UpdateCL()
 		UpdateBodyDents();
 	}
 	FlushDoorPhysics();
+	UpdateVisualSteering();
 	UpdateDashboardTelemetry();
 	UpdateDriverBoneHidePositions();
 
@@ -2706,6 +2706,8 @@ void CCar::VisualUpdate(float fov)
 {
 	PROF_EVENT("Car.VisualUpdate");
 	m_pPhysicsShell->InterpolateGlobalTransform(&XFORM());
+	UpdateVisualSteering();
+	UpdateDashboardTelemetry();
 	UpdateInteriorSoundFactor(active_camera != nullptr && active_camera->tag == EctFirstCam);
 
 	if (rs_car_info)
@@ -3484,6 +3486,7 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 	m_pPhysicsShell->SetGlTransformDynamic(CarForm);
 	m_pPhysicsShell->set_LinearVel(zero_vel);
 	m_pPhysicsShell->set_AngularVel(zero_vel);
+	ResetVisualSteering();
 
 	Fmatrix CarWorld;
 	m_pPhysicsShell->GetGlobalTransformDynamic(&CarWorld);
@@ -6247,6 +6250,7 @@ void CCar::UpdateSteeringWheels()
 	{
 		const float SteerAngle = m_steering_wheels.begin()->GetSteerAngle();
 		m_steer_angle = m_steer_angle + (SteerAngle - m_steer_angle) * 15.f * fixed_step;
+		SteeringHistory.Push(m_steer_angle, physics_world()->StepsNum(), fixed_step);
 		m_wheel_angle = SteerAngle;
 		VERIFY(_valid(m_steer_angle));
 		VERIFY(_valid(m_wheel_angle));
@@ -6265,6 +6269,46 @@ void CCar::UpdateSteeringWheels()
 			g_TraceRecorder.ScopeText(Text);
 		}
 #endif
+	}
+	for (const auto& Suspension : m_suspension_params)
+	{
+		if (!Suspension->steer || Suspension->second_wheel != BI_NONE)
+		{
+			continue;
+		}
+		const auto Wheel = bone_map.find(Suspension->first_wheel);
+		if (Wheel != bone_map.end() && Wheel->second.joint != nullptr)
+		{
+			Suspension->SteeringHistory.Push(Wheel->second.joint->GetAxisAngle(0), physics_world()->StepsNum(), fixed_step);
+		}
+	}
+}
+
+void CCar::ResetVisualSteering()
+{
+	const u64 Step = physics_world()->StepsNum();
+	m_steer_angle = m_steering_wheels.empty() ? 0.f : m_steering_wheels.front().GetSteerAngle();
+	SteeringHistory.Reset(m_steer_angle, Step, fixed_step);
+	VisualSteerAngle = m_steer_angle;
+	for (const auto& Suspension : m_suspension_params)
+	{
+		const auto Wheel = bone_map.find(Suspension->first_wheel);
+		const float Angle = Suspension->steer && Suspension->second_wheel == BI_NONE &&
+			Wheel != bone_map.end() && Wheel->second.joint != nullptr ? Wheel->second.joint->GetAxisAngle(0) : 0.f;
+		Suspension->SteeringHistory.Reset(Angle, Step, fixed_step);
+		Suspension->VisualSteerAngle = Angle;
+	}
+}
+
+void CCar::UpdateVisualSteering()
+{
+	// Match the shell's previous/current pose, including slow motion and frames
+	// with zero or multiple physics steps. Do not advance either history here.
+	const float Factor = fixed_step > 0.f ? physics_world()->FrameTime() / fixed_step : 1.f;
+	VisualSteerAngle = SteeringHistory.Evaluate(Factor);
+	for (const auto& Suspension : m_suspension_params)
+	{
+		Suspension->VisualSteerAngle = Suspension->SteeringHistory.Evaluate(Factor);
 	}
 }
 
