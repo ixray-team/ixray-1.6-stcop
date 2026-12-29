@@ -475,6 +475,8 @@ bool CEditorRenderDevice::Begin()
 	Clear();
 
 	RCache.OnFrameBegin();
+	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
+	RCache.set_Z(true);
 	g_bRendering = true;
 	return		true;
 }
