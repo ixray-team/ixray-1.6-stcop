@@ -805,10 +805,10 @@ IC int dcTriListCollider::dSortTriPrimitiveCollide(
 			if (no_last_pos && !pos_tries.empty())
 			{
 				Fvector Verts[3];
-				VERIFY(neg_tri.T.Valid());
-				neg_tri.T.GetVerts(Verts);
 				for (i = pos_tries.begin(); pos_tries.end() != i; ++i)
 				{
+					VERIFY(i->T.Valid());
+					i->T.GetVerts(Verts);
 					if (TriContainPoint(
 						(dReal*)&Verts[0],
 						(dReal*)&Verts[1],
