@@ -822,6 +822,12 @@ int CScriptGameObject::GetFireMode() const
 	return 0;
 }
 
+bool CScriptGameObject::IsWeaponPending() const
+{
+	const CWeapon* Weapon = object().cast_weapon();
+	return Weapon && Weapon->IsPending();
+}
+
 u32 CScriptGameObject::GetSuitableAmmoTotal() const
 {
 	if (const CWeapon* weapon = object().cast_weapon())
