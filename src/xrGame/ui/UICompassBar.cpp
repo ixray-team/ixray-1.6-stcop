@@ -194,6 +194,7 @@ void CUICompassBar::Reset()
 	for (SpotSlot& slot : Slots)
 	{
 		slot.Owner = nullptr;
+		slot.Window->Show(false);
 	}
 }
 
@@ -643,36 +644,33 @@ void CUICompassBar::PlaceSpot(SpotSlot& slot, const Spot& spot, float projectedX
 
 	slot.Used = true;
 	slot.Color = spot.Color;
-	slot.Alpha = StepFade(slot.Alpha, true);
-
-	const float alpha = slot.Alpha * EdgeFade(relativeX);
-	window.SetTextureColor(FadeCompassColor(slot.Color, alpha));
-	window.Show(alpha > Config.MinVisibleAlpha);
 }
 
-void CUICompassBar::FadeUnusedSlots()
+void CUICompassBar::UpdateSpotFades()
 {
-	const Frect stripRect = StripContainer->GetWndRect();
+	const Frect StripRect = StripContainer->GetWndRect();
+	const float StripCenter = (StripRect.left + StripRect.right) * 0.5f;
 
-	for (SpotSlot& slot : Slots)
+	for (SpotSlot& Slot : Slots)
 	{
-		if (slot.Used)
+		if (!Slot.Owner)
 		{
 			continue;
 		}
 
-		slot.Alpha = StepFade(slot.Alpha, false);
-		const float x = slot.Window->GetWndPos().x;
-		const bool isVisible = slot.Alpha > Config.MinVisibleAlpha && x >= stripRect.left && x <= stripRect.right;
-		slot.Window->Show(isVisible);
-
-		if (isVisible)
+		CUIStatic& Window = *Slot.Window;
+		const float SpotCenter = Window.GetWndPos().x + Window.GetWidth() * 0.5f;
+		Slot.Alpha = StepFade(Slot.Alpha, Slot.Used);
+		const float Alpha = Slot.Alpha * EdgeFade(SpotCenter - StripCenter);
+		const bool IsVisible = Alpha > Config.MinVisibleAlpha;
+		Window.Show(IsVisible);
+		if (IsVisible)
 		{
-			slot.Window->SetTextureColor(FadeCompassColor(slot.Color, slot.Alpha));
+			Window.SetTextureColor(FadeCompassColor(Slot.Color, Alpha));
 		}
-		else
+		else if (!Slot.Used)
 		{
-			slot.Owner = nullptr;
+			Slot.Owner = nullptr;
 		}
 	}
 }
@@ -698,7 +696,7 @@ void CUICompassBar::UpdateSpots(float heading, const Fvector& origin)
 		}
 	}
 
-	FadeUnusedSlots();
+	UpdateSpotFades();
 }
 
 void CUICompassBar::UpdateActiveTarget(float heading, const Fvector& origin, const shared_str& levelName)
