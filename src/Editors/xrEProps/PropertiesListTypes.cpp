@@ -1,5 +1,5 @@
 #include "stdafx.h"
-
+#include "GameTypeModes.h"
 
 #include "../Public/PropertiesListTypes.h"
 //------------------------------------------------------------------------------
@@ -32,12 +32,17 @@ xr_string	ShortcutValue::GetDrawText		(TOnDrawTextEvent )
 
 xr_string GameTypeValue::GetDrawText(TOnDrawTextEvent)
 {
-	string512 str;
-    xr_sprintf(str,sizeof(str),"%s%s%s%s%s",
-	GetValue().MatchType(eGameIDSingle)?"Single ":"",
-	GetValue().MatchType(eGameIDDeathmatch)?"DM ":"",
-	GetValue().MatchType(eGameIDTeamDeathmatch)?"TDM ":"",
-	GetValue().MatchType(eGameIDArtefactHunt)?"AH ":"",
-	GetValue().MatchType(eGameIDCaptureTheArtefact)?"CTA":""    );
-	return xr_string(str);
+	xr_string Result;
+	for (const auto& Mode : GameTypeEditor::Modes)
+	{
+		if (GetValue().MatchType(Mode.Id))
+		{
+			if (!Result.empty())
+			{
+				Result += " ";
+			}
+			Result += Mode.Name;
+		}
+	}
+	return Result;
 }

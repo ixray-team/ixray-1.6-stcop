@@ -63,7 +63,6 @@ private:
 	UIPropertiesItem SearchRoot;
 
 	PropItem* m_EditTextValue = nullptr;
-	PropItem* m_EditGameTypeValue;
 	char* m_EditTextValueData;
 	int m_EditTextValueDataSize;
 	GameTypeChooser m_EditGameTypeChooser;
@@ -75,7 +74,7 @@ private:
 
 	void UpdateCallbacks();
 	void DrawEditText();
-	void DrawEditGameType();
+	void DrawEditGameType(PropItem* Item);
 	void DrawFilteredProperties();
 	bool DoesItemMatchSearch(shared_str ItemName);
 	int GetVisibleItemsCount();

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "UIPropertiesForm.h"
+#include "GameTypeModes.h"
 #include "../xrEUI/IconsFontAwesome7.h"
 
 namespace
@@ -528,83 +529,42 @@ void UIPropertiesForm::DrawEditText()
 	}
 }
 
-void UIPropertiesForm::DrawEditGameType()
+void UIPropertiesForm::DrawEditGameType(PropItem* Item)
 {
-	if (ImGui::BeginPopupContextItem("EditGameType", 0))
+	const xr_string Label = Item->GetDrawText();
+	if (ImGui::Button(Label.empty() ? "None" : Label.c_str(), ImVec2(-1, 0)))
 	{
-		R_ASSERT(m_EditGameTypeValue);
+		auto* Value = static_cast<GameTypeValue*>(Item->GetFrontValue());
+		m_EditGameTypeChooser = Value->GetValue();
+		Item->BeforeEdit<GameTypeValue, GameTypeChooser>(m_EditGameTypeChooser);
+		ImGui::OpenPopup("EditGameType");
+	}
 
-		bool test = false;
-		ImGui::BeginGroup();
+	if (ImGui::BeginPopup("EditGameType"))
+	{
+		for (const auto& Mode : GameTypeEditor::Modes)
 		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDSingle);
-			if (ImGui::Checkbox("Single", &cheked))
+			bool Enabled = m_EditGameTypeChooser.MatchType(Mode.Id);
+			if (ImGui::Checkbox(Mode.Name, &Enabled))
 			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDSingle, cheked);
+				m_EditGameTypeChooser.m_GameType.set(Mode.Id, Enabled);
 			}
 		}
-		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDDeathmatch);
-			if (ImGui::Checkbox("DM", &cheked))
-			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDDeathmatch, cheked);
-			}
-		}
-		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDTeamDeathmatch);
-			if (ImGui::Checkbox("TDM", &cheked))
-			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDTeamDeathmatch, cheked);
-			}
-		}
-		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDArtefactHunt);
-			if (ImGui::Checkbox("ArtefactHunt", &cheked))
-			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDArtefactHunt, cheked);
-			}
-		}
-		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDCaptureTheArtefact);
-			if (ImGui::Checkbox("CTA", &cheked))
-			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDCaptureTheArtefact, cheked);
-			}
-		}
-		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDFreeMP);
-			if (ImGui::Checkbox("FMP", &cheked))
-			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDFreeMP, cheked);
-			}
 
-		}
+		if (ImGui::Button("OK", ImVec2(ImGui::GetFrameHeight() * 6, 0)))
 		{
-			bool cheked = m_EditGameTypeChooser.MatchType(eGameIDCapturePoints);
-			if (ImGui::Checkbox("CP", &cheked))
+			if (Item->AfterEdit<GameTypeValue, GameTypeChooser>(m_EditGameTypeChooser)
+				&& Item->ApplyValue<GameTypeValue, GameTypeChooser>(m_EditGameTypeChooser))
 			{
-				m_EditGameTypeChooser.m_GameType.set(eGameIDCapturePoints, cheked);
+				Modified();
 			}
-
-		}
-		ImGui::EndGroup(); ImGui::SameLine();
-
-		ImGui::BeginGroup();
-		if (ImGui::Button("Ok", ImVec2(ImGui::GetFrameHeight() * 6, 0)))
-		{
-			if (m_EditGameTypeValue->AfterEdit<GameTypeValue, GameTypeChooser>(m_EditGameTypeChooser))
-				if (m_EditGameTypeValue->ApplyValue<GameTypeValue, GameTypeChooser>(m_EditGameTypeChooser))
-				{
-					Modified();
-				}
 			ImGui::CloseCurrentPopup();
 		}
+		ImGui::SameLine();
 		if (ImGui::Button("Cancel", ImVec2(ImGui::GetFrameHeight() * 6, 0)))
 		{
-			m_EditGameTypeValue = nullptr;
 			ImGui::CloseCurrentPopup();
 		}
-		ImGui::EndGroup();
 		ImGui::EndPopup();
 	}
 }
