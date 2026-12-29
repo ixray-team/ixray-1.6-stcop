@@ -12,3 +12,4 @@
 - Lua читает флаг занятости оружия через `obj:is_weapon_pending()`.
 - Lua читает число подключений сервера через `level.get_server_client_count()`.
 - Lua читает режим прицеливания оружия через `obj:is_weapon_zoomed()`.
+- Lua может найти загруженный объект по LTX-секции через `level.object_by_section(section)`.

@@ -254,6 +254,36 @@ CScriptGameObject *get_object_by_id(u16 id)
 	return pGameObject->lua_game_object();
 }
 
+static CScriptGameObject* ObjectBySection(const char* SectionName)
+{
+	if (!g_pGameLevel || !SectionName || !*SectionName)
+	{
+		return nullptr;
+	}
+
+	const shared_str Section(SectionName);
+	auto& Objects = Level().Objects;
+	const u32 Count = Objects.o_count();
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		CObject* Object = Objects.o_get_by_iterator(Index);
+		if (!Object || Object->getDestroy() || !Object->cNameSect().equal(Section))
+		{
+			continue;
+		}
+
+		if (CGameObject* GameObject = Object->cast_game_object())
+		{
+			if (CScriptGameObject* ScriptObject = GameObject->lua_game_object())
+			{
+				return ScriptObject;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 static CSE_Abstract* ServerObjectById(u16 Id)
 {
 	if (!g_pGameLevel || !OnServer())
@@ -2045,6 +2075,8 @@ void CLevel::script_register(lua_State *L)
 				value("SMART_COVER", u64(ESPATIAL_TYPE::SMART_COVER)),
 				value("ANOMAL_ZONE_LOGIC", u64(ESPATIAL_TYPE::ANOMAL_ZONE_LOGIC))
 			],
+
+		def("object_by_section", &ObjectBySection),
 
 		// obsolete\deprecated
 		def("object_by_id",						get_object_by_id),
