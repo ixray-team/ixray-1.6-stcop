@@ -58,8 +58,11 @@ bool CLevel::Load_GameSpecific_Before()
 	{
 		R_ASSERT(m_upgrade_manager == nullptr);
 		m_upgrade_manager = new inventory::upgrade::Manager();
+	}
 
-		R_ASSERT(m_electronics_problems_manager == nullptr);
+	// Multiplayer hosts can load maps without ALife.
+	if (!IsGameTypeSingle() && !m_electronics_problems_manager)
+	{
 		m_electronics_problems_manager = new CElectronicsProblemsManager();
 	}
 
