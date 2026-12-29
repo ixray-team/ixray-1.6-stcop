@@ -13,6 +13,12 @@
 
 namespace ai_space_detail
 {
+#if defined(IXRAY_UNIT_TEST)
+	// A test may run in a loaded level. Never publish its temporary AI
+	// space to the level or to workers that still use the real session.
+	inline thread_local CAI_Space* SelfTestSpace = nullptr;
+#endif
+
 	class CEmptyGameGraph final : public IGameGraph
 	{
 	public:
@@ -122,6 +128,12 @@ IC	moving_objects &CAI_Space::moving_objects						() const
 
 IC	CAI_Space &ai													()
 {
+#if defined(IXRAY_UNIT_TEST)
+	if (ai_space_detail::SelfTestSpace != nullptr)
+	{
+		return *ai_space_detail::SelfTestSpace;
+	}
+#endif
 	if (g_pGameLevel != nullptr && g_pGameLevel->Services.AI != nullptr)
 		return *g_pGameLevel->Services.AI;
 	if (!g_ai_space) {

@@ -814,27 +814,46 @@ SELFTEST(session_ownership, false)
 	return true;
 }
 
+namespace
+{
+	class ScopedSmartCoverSpace
+	{
+		CAI_Space Space;
+		CAI_Space* Previous = ai_space_detail::SelfTestSpace;
+
+	public:
+		ScopedSmartCoverSpace()
+		{
+			// Share the script VM for cover descriptions, but keep the empty
+			// graph even when the console command runs inside a campaign.
+			Space.init(false);
+			ai_space_detail::SelfTestSpace = &Space;
+		}
+
+		~ScopedSmartCoverSpace()
+		{
+			ai_space_detail::SelfTestSpace = Previous;
+		}
+
+		ScopedSmartCoverSpace(const ScopedSmartCoverSpace&) = delete;
+		ScopedSmartCoverSpace& operator=(const ScopedSmartCoverSpace&) = delete;
+
+		bool Ready() const
+		{
+			return &ai() == &Space && Space.get_script_engine() != nullptr && !Space.level_graph().has_nodes();
+		}
+	};
+}
+
 SELFTEST(smart_cover_missing_data, true)
 {
-	CAI_Space Space;
-	Space.init(false);
-	struct SContextRestore
-	{
-		CAI_Space* Ai;
-		CScriptEngine* Script;
-		~SContextRestore()
-		{
-			g_ai_space = Ai;
-			g_pScriptEngine = Script;
-		}
-	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = Space.get_script_engine();
-	SELFTEST_CHECK(g_pScriptEngine != nullptr, "missing smart-cover data requires the owning script VM");
+	ScopedSmartCoverSpace Context;
+	SELFTEST_CHECK(Context.Ready(), "missing cover data must be tested with a script VM and an empty AI-map");
 
 	smart_cover::object Object;
 	CCoverManager Manager;
 	Manager.compute_static_cover();
+	SELFTEST_CHECK(Manager.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	luabind::object NoLoopholes;
 	const smart_cover::cover* Cover = Manager.add_smart_cover("definitely_missing_smart_cover", Object, true, true, NoLoopholes);
 	SELFTEST_CHECK(Cover == nullptr && !Object.HasCover() && Manager.SmartCoverCount() == 0, "missing Lua cover data must return no cover without registration or a null-table crash");
@@ -844,24 +863,12 @@ SELFTEST(smart_cover_missing_data, true)
 
 SELFTEST_COP(smart_cover_lifetime, true)
 {
-	CAI_Space Space;
-	Space.init(false);
-	struct SContextRestore
-	{
-		CAI_Space* Ai;
-		CScriptEngine* Script;
-		~SContextRestore()
-		{
-			g_ai_space = Ai;
-			g_pScriptEngine = Script;
-		}
-	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = Space.get_script_engine();
-	SELFTEST_CHECK(g_pScriptEngine != nullptr, "the stock script engine must provide smart-cover descriptions");
+	ScopedSmartCoverSpace Context;
+	SELFTEST_CHECK(Context.Ready(), "cover lifetime must be tested with a script VM and an empty AI-map");
 
 	CCoverManager ObjectFirstRegistry;
 	ObjectFirstRegistry.compute_static_cover();
+	SELFTEST_CHECK(ObjectFirstRegistry.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	{
 		smart_cover::object Object;
 		luabind::object NoLoopholes;
@@ -879,6 +886,7 @@ SELFTEST_COP(smart_cover_lifetime, true)
 	smart_cover::object RegistryFirstObject;
 	CCoverManager RegistryFirst;
 	RegistryFirst.compute_static_cover();
+	SELFTEST_CHECK(RegistryFirst.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	{
 		luabind::object NoLoopholes;
 		const smart_cover::cover* Cover = RegistryFirst.add_smart_cover("cover_barricade_0", RegistryFirstObject, true, true, NoLoopholes);
