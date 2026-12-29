@@ -8,6 +8,7 @@
 #include "xrMessages.h"
 #include "xrServer_Objects_ALife_All.h"
 #include "Level.h"
+#include "entity_alive.h"
 #include "game_cl_base.h"
 #include "game_sv_mp.h"
 #include "game_cl_base_weapon_usage_statistic.h"
@@ -3564,6 +3565,33 @@ void xrServer::Process_update(NET_Packet& P, ClientID sender)
 	}
 }
 
+namespace
+{
+	void DiscardPendingDeathPhysics(CSE_Abstract* ServerObject)
+	{
+		auto* Creature = smart_cast<CSE_ALifeCreatureAbstract*>(ServerObject);
+		if (!Creature || Creature->get_health() > 0.f)
+		{
+			return;
+		}
+
+		auto* Skeleton = smart_cast<CSE_PHSkeleton*>(ServerObject);
+		if (!Skeleton || Skeleton->saved_bones.bones.size() != 1)
+		{
+			return;
+		}
+
+		// Until GE_DIE reaches local client, its single movement state cannot describe a ragdoll.
+		CObject* Object = Level().Objects.net_Find(ServerObject->ID);
+		CEntityAlive* Entity = Object ? Object->cast_entity_alive() : nullptr;
+		if (Entity && Entity->g_Alive())
+		{
+			Skeleton->_flags.set(CSE_PHSkeleton::flSavedData, false);
+			Skeleton->saved_bones.bones.clear();
+		}
+	}
+}
+
 void xrServer::Process_save(NET_Packet& P, ClientID sender)
 {
 	xrClientData* CL = ID_to_client(sender);
@@ -3587,6 +3615,10 @@ void xrServer::Process_save(NET_Packet& P, ClientID sender)
 		{
 			E->net_Ready = true;
 			E->load(P);
+			if (IsGameTypeSingle())
+			{
+				DiscardPendingDeathPhysics(E);
+			}
 		}
 		else
 		{

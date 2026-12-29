@@ -6,6 +6,7 @@
 #include "PHDestroyable.h"
 #include "PHMovementControl.h"
 #include "Creature.h"
+#include "EntityCondition.h"
 
 #include "../Include/xrRender/KinematicsAnimated.h"
 
@@ -144,6 +145,17 @@ void CCharacterPhysicsSupport::in_NetSpawn(CSE_Abstract* e)
 
 	if (!m_EntityAlife.g_Alive())
 	{
+		// Older saves can contain a living movement state recorded before GE_DIE.
+		if (IsGameTypeSingle() && m_EntityAlife.conditions().WasAliveOnSave())
+		{
+			auto* Skeleton = smart_cast<CSE_PHSkeleton*>(e);
+			if (Skeleton && Skeleton->_flags.test(CSE_PHSkeleton::flSavedData) && Skeleton->saved_bones.bones.size() == 1)
+			{
+				Skeleton->_flags.set(CSE_PHSkeleton::flSavedData, false);
+				Skeleton->saved_bones.bones.clear();
+			}
+		}
+
 		ka->PlayCycle(m_eType == etStalker ? "waunded_1_idle_0" : "death_init");
 	}
 	else if (!m_EntityAlife.animation_movement_controlled())
