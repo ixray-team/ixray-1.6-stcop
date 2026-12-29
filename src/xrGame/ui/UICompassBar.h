@@ -313,7 +313,7 @@ private:
 	void UpdateSpots(float heading, const Fvector& origin);
 	SpotSlot* AcquireSlot(const CMapLocation* owner);
 	void PlaceSpot(SpotSlot& slot, const Spot& spot, float projectedX);
-	void FadeUnusedSlots();
+	void UpdateSpotFades();
 	void UpdateActiveTarget(float heading, const Fvector& origin, const shared_str& levelName);
 	void UpdateTargetMarker(const CMapLocation& location);
 	void UpdateTargetDistance(const CMapLocation& location, float distance);
