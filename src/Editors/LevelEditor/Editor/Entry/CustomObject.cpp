@@ -125,6 +125,9 @@ bool  CCustomObject::LoadLTX(CInifile& ini, const char* sect_name)
     FScale				= ini.r_fvector3 	(sect_name, "scale");
     VERIFY2				(_valid(FScale), sect_name);
 
+	// Saved runtime flags may have cleared the update bit, but LTX stores no matrices.
+	UpdateTransform();
+
     // object motion
     if (m_CO_Flags.is(flMotion))
     {
