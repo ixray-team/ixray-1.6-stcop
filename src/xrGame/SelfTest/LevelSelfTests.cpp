@@ -3404,6 +3404,7 @@ SELFTEST(physics_list_membership, false)
 	struct SItem
 	{
 		DECLARE_PHLIST_ITEM(SItem);
+		u32 Visits = 0;
 	};
 	SItem First;
 	SItem Second;
@@ -3423,6 +3424,54 @@ SELFTEST(physics_list_membership, false)
 	SELFTEST_CHECK(Active.Count() == 1 && Active[0] == &First && Active[1] == nullptr, "a missing object must be a no-op and must not remove its neighbour");
 	Active.Erase(&First);
 	SELFTEST_CHECK(Active.IsEmpty(), "the remaining active object must unregister normally");
+
+	// Only the top object is awake. Each contact wakes the support below it.
+	SItem Top;
+	SItem Extra;
+	Active.PushBack(&First);
+	Active.PushBack(&Second);
+	Active.PushBack(&Top);
+	Active.Erase(&First);
+	Active.Erase(&Second);
+	Active.ForEachGrowing([&](SItem* Item)
+	{
+		++Item->Visits;
+		if (Item == &Top)
+		{
+			Active.PushBack(&Second);
+		}
+		else if (Item == &Second)
+		{
+			Active.PushBack(&First);
+		}
+		else if (Item == &First)
+		{
+			Active.PushBack(&Extra);
+		}
+	});
+	SELFTEST_CHECK(Top.Visits == 1 && Second.Visits == 1 && First.Visits == 1 && Extra.Visits == 1,
+		"a collision pass must visit every woken support, including appends while draining earlier slots");
+
+	Active.Erase(&First);
+	Active.Erase(&Top);
+	Active.Erase(&Extra);
+	Active.ForEachGrowing([&](SItem* Item)
+	{
+		++Item->Visits;
+		if (Item == &Second)
+		{
+			Active.PushBack(&Extra);
+			Active.PushBack(&Top);
+			Active.PushBack(&First);
+			Active.Erase(&First);
+		}
+		else if (Item == &Top)
+		{
+			Active.PushBack(&First);
+		}
+	});
+	SELFTEST_CHECK(First.Visits == 2 && Second.Visits == 2 && Top.Visits == 2 && Extra.Visits == 2,
+		"both later slots and a reoccupied pending slot must be visited exactly once");
 	return true;
 }
 
