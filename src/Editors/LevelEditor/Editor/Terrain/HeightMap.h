@@ -6,34 +6,20 @@ namespace XRay::Editor::HeightmapUtils
 {
 	struct SHeightMapChunk
 	{
-		xr_vector<Fvector> Vertices;    // Вершины чанка (уже оптимизированные)
-		xr_vector<u32> Colors;          // Цвета (если нужны)
-		Fbox BBox;                      // Bounding-box чанка
-		bool IsFlat;					// Можно ли упростить (все Y почти одинаковы)
-		bool IsValid = false;
-		int LodLevel;					// Уровень детализации (0 = максимальный)
+		struct Face
+		{
+			u32 Index;
+			u32 Color;
+		};
+
+		xr_vector<Face> Faces;
+		Fbox BBox;
 	};
 
 	struct SHeightMapRenderData
 	{
-		static constexpr int CHUNK_SIZE = 32;
-		static constexpr float FLAT_THRESHOLD = 0.1f;
-
+		static constexpr u32 ChunkSize = 32;
 		xr_vector<SHeightMapChunk> Chunks;
-
-		bool IsDirty = true;
-
-		xr_vector<u32> Colors;
-		Fbox BoundingBox;
-
-
-		void BuildFromHeightmap(const float* heightmap, int width, int height);
-		void Clear()
-		{
-			Chunks.clear();
-			Colors.clear();
-			BoundingBox.invalidate();
-		}
 	};
 
 	struct SHeightMap
@@ -42,9 +28,6 @@ namespace XRay::Editor::HeightmapUtils
 		u32 Height;			// Размеры карты (в точках)
 		float* Data;        // Массив высот [width * height]
 		float MinH, MaxH;   // Минимальная и максимальная высота
-
-		Fvector Pos;
-		Fvector Size = { 1, 1, 1 };
 
 		SHeightMapRenderData RenderData;
 
@@ -60,9 +43,7 @@ namespace XRay::Editor::HeightmapUtils
 		bool LoadRAW(const char* filename);
 		bool SaveSteam(IWriter* Writer);
 		bool LoadSteam(IReader* Reader);
-		void PrecacheRenderData(float scaleY, float cellSize, u32 baseColor, bool geometryOnly);
-		void Draw(float scaleY = 100.f, float cellSize = 1.f);
-		void MarkDirty();
-		bool RayPick(float& distance, const Fvector& start, const Fvector& direction, const Fmatrix& inv_parent, SRayPickInfo* pinf) const;
+		void PrecacheRenderData(CEditableObject& Object);
+		void Draw(CEditableObject& Object, const Fmatrix& Transform) const;
 	};
-};
+}

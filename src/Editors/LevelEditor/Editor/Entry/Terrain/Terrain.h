@@ -24,12 +24,9 @@ public:
 	bool LoadHeightMap(IReader& Reader);
 	virtual bool LoadStream(IReader&) override;
 	virtual void SaveStream(IWriter&) override;
-	virtual void OnFrame() override;
 	virtual bool RayPick(float& dist, const Fvector& S, const Fvector& D, SRayPickInfo* pinf) override;
 	virtual void Render(int priority, bool strictB2F) override;
 
-	virtual void Move(Fvector& amount);
-	virtual void Scale(Fvector& amount);
 	virtual void OnUpdateTransform() override;
 
 	virtual void FillProp(const char* pref, PropItemVec& items) override;
