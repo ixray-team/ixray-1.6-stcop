@@ -15,6 +15,9 @@ CFormBuilder::~CFormBuilder()
 
 bool CFormBuilder::build()
 {
+	// Streamed out objects have no geometry
+	GWorldPartition.StreamInAll();
+
 	clear();
 	auto GetBox = [](Fbox& box, const Fvector* verts, u32 cnt)
 	{
