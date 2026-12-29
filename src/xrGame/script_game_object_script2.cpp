@@ -195,6 +195,7 @@ class_<CScriptGameObject> script_register_game_object1(class_<CScriptGameObject>
 		.def("get_weapon_substate",			&CScriptGameObject::GetWeaponSubstate)
 		.def("get_fire_mode",				&CScriptGameObject::GetFireMode)
 		.def("is_weapon_pending",			&CScriptGameObject::IsWeaponPending)
+		.def("is_weapon_zoomed",			&CScriptGameObject::IsWeaponZoomed)
 		.def("set_weight",					&CScriptGameObject::SetWeight)
 		.def("set_cost",					&CScriptGameObject::SetCost)
 		//-Alundaio			

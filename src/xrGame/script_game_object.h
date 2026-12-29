@@ -967,6 +967,7 @@ public:
 			u8					GetWeaponSubstate();
 			int					GetFireMode() const;
 			bool				IsWeaponPending() const;
+			bool				IsWeaponZoomed() const;
 			u8					GetAmmoType();
 			bool				HasAmmoType(u8 type);
 

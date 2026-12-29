@@ -828,6 +828,12 @@ bool CScriptGameObject::IsWeaponPending() const
 	return Weapon && Weapon->IsPending();
 }
 
+bool CScriptGameObject::IsWeaponZoomed() const
+{
+	const CWeapon* Weapon = object().cast_weapon();
+	return Weapon && Weapon->IsZoomed();
+}
+
 u32 CScriptGameObject::GetSuitableAmmoTotal() const
 {
 	if (const CWeapon* weapon = object().cast_weapon())

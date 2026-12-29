@@ -11,3 +11,4 @@
 - Lua может проверить признак подбора предмета через `obj:can_take()`.
 - Lua читает флаг занятости оружия через `obj:is_weapon_pending()`.
 - Lua читает число подключений сервера через `level.get_server_client_count()`.
+- Lua читает режим прицеливания оружия через `obj:is_weapon_zoomed()`.
