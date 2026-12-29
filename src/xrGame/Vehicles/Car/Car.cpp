@@ -5532,37 +5532,29 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 			}
 		}
 
-		if (TryTrunk())
+		const ETrunkAction TrunkAction = GetTrunkAction(pos, dir);
+		if (TrunkAction != ETrunkAction::None)
 		{
-			auto DoorIt = m_doors.find(m_bone_trunk);
-			if (DoorIt != m_doors.end())
+			if (TrunkAction == ETrunkAction::Inventory)
 			{
-				SDoor& Trunk = DoorIt->second;
-				if (Trunk.joint == nullptr)
+				ShowTrunk();
+			}
+			else if (auto DoorIt = m_doors.find(m_bone_trunk); DoorIt != m_doors.end())
+			{
+				if (DoorIt->second.recursive_door)
 				{
-					ShowTrunk();
+					// Preserve sequence/lock handling; do not toggle one leaf alone.
+					GetNearestDoor(pos, dir);
 				}
 				else
 				{
-					switch (Trunk.state)
+					if (TrunkAction == ETrunkAction::Open)
 					{
-						case SDoor::closed:
-						case SDoor::closing:
-							Trunk.Open();
-							break;
-						case SDoor::opened:
-						case SDoor::broken:
-						case SDoor::opening:
-							// An upside-down car opens the trunk lid into the ground,
-							// so the leaf never reaches opened_angle and the state
-							// stays opening. The lid is already out of the way, so
-							// the inventory must be usable from that state as well;
-							// otherwise the trunk can be opened but never looted.
-							if (CurrentGameUI())
-								CurrentGameUI()->StartCarBody(Actor(), this);
-							break;
-						default:
-							break;
+						DoorIt->second.Open();
+					}
+					else
+					{
+						DoorIt->second.Close();
 					}
 				}
 			}

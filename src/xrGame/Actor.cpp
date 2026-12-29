@@ -2121,9 +2121,11 @@ void CActor::UpdateCL()
 					}
 					else if (CCar* pCar = m_pVehicleWeLookingAt->cast_car())
 					{
-						if (pCar->TryTrunk())
+						const CCar::ETrunkAction TrunkAction = pCar->GetTrunkAction(Device.vCameraPosition, Device.vCameraDirection);
+						if (TrunkAction != CCar::ETrunkAction::None)
 						{
-							m_sDefaultObjAction = m_sCarTrunk;
+							m_sDefaultObjAction = TrunkAction == CCar::ETrunkAction::Inventory ? m_sCarTrunk
+								: TrunkAction == CCar::ETrunkAction::Close ? m_sCarDoorCloseAction : m_sCarCharacterUseAction;
 						}
 						else if (pCar->TryUsableBones())
 						{
@@ -2454,7 +2456,7 @@ void CActor::UpdateCL()
 	{
 		g_player_hud->update(trans);
 
-		if (!Level().IsParallel() && Level().CurrentEntity() == this && Device.ScopeView.IsViewRequested(Device.dwFrame))
+		if (Level().CurrentEntity() == this && Device.ScopeView.IsViewRequested(Device.dwFrame))
 		{
 			if (attachable_hud_item* ScopeHudItem = item ? item->HudItemData() : nullptr)
 			{

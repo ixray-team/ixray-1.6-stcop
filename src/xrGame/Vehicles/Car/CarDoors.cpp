@@ -1951,7 +1951,7 @@ void CCar::SDoor::BuildExitArea()
 	ExitAreaValid = VertexCount > 0;
 }
 
-bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir)
+bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir, float* HitDistance)
 {
 	if (pcar->bones_bind_forms.empty() || bone_id == BI_NONE || bone_id >= pcar->bones_bind_forms.size())
 		return false;
@@ -1986,7 +1986,13 @@ bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir)
 
 		float Distance = dist_to_door_avlbl;
 		if (WorldOBB.intersect(pos, RayDir, Distance))
+		{
+			if (HitDistance)
+			{
+				*HitDistance = Distance;
+			}
 			return true;
+		}
 	}
 
 	// Fallback for models/renderers without bone vertices: test the closed bind
@@ -2007,7 +2013,13 @@ bool CCar::SDoor::IsExitThroughDoor(const Fvector& pos, const Fvector& dir)
 
 		float Distance = dist_to_door_avlbl;
 		if (BoneOBB.intersect(pos, RayDir, Distance))
+		{
+			if (HitDistance)
+			{
+				*HitDistance = Distance;
+			}
 			return true;
+		}
 	}
 
 	return false;
@@ -2096,10 +2108,10 @@ namespace CarDoorExit
 #ifdef IXRAY_TRACE
 			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 			{
-				static_cast<CLevel&>(Car.OwningLevel()).CarTrace.OtherBoxes.fetch_add(1, std::memory_order_relaxed);
+				Level().CarTrace.OtherBoxes.fetch_add(1, std::memory_order_relaxed);
 			}
 #endif
-			Collider.box_query(Car.OwningLevel().ObjectSpace, WorldBounds);
+			Collider.box_query(Level().ObjectSpace, WorldBounds);
 			for (const CDB::RESULT& Hit : Collider.r_vec())
 			{
 				const auto& Tri = Hit.model->get_tris()[Hit.tris_id];
@@ -3298,20 +3310,51 @@ CCar::SDoor* CCar::GetNearestDoor(Fvector look_pos, Fvector look_dir, bool speci
 
 bool CCar::TryTrunk()
 {
-	if (m_bone_trunk == BI_NONE)
-		return false;
+	return GetTrunkAction(Device.vCameraPosition, Device.vCameraDirection) != ETrunkAction::None;
+}
+
+CCar::ETrunkAction CCar::GetTrunkAction(const Fvector& LookPos, const Fvector& LookDir)
+{
+	if (m_bone_trunk == BI_NONE || Owner() || !IsGameTypeSingle())
+	{
+		return ETrunkAction::None;
+	}
 
 	// The trunk uses the same per-bone parameters as doors from the model ltx,
 	// including use_distance from its [bone] section.
 	float UseDistance = 2.f;
 	auto DoorIt = m_doors.find(m_bone_trunk);
+	float Distance = 0.f;
+	const u16 Bone = GetNearestBone(LookPos, LookDir, Distance, true);
+	const bool OnLid = GetDoorBone(Bone) == m_bone_trunk;
 	if (DoorIt != m_doors.end())
 	{
 		SDoor& Trunk = DoorIt->second;
 		UseDistance = Trunk.dist_to_door_avlbl;
-		if (Trunk.joint && (Trunk.state == SDoor::closed || Trunk.state == SDoor::closing) && !CanOperateDoor(Trunk, false))
+		if (Trunk.joint)
 		{
-			return false;
+			// The actual moving leaf always wins over the virtual closed opening.
+			// Inventory use must never swallow a close/reverse-opening action.
+			if (OnLid && Distance <= UseDistance && Trunk.state != SDoor::broken)
+			{
+				if (!CanOperateDoor(Trunk, false))
+				{
+					return ETrunkAction::None;
+				}
+				if (Trunk.recursive_door)
+				{
+					return b_all_recurs_opened || AreRecursiveDoorsOpened() ? ETrunkAction::Close : ETrunkAction::Open;
+				}
+				if (Trunk.state == SDoor::closed || Trunk.state == SDoor::closing)
+				{
+					return Trunk.CanStartOpening() ? ETrunkAction::Open : ETrunkAction::None;
+				}
+				return ETrunkAction::Close;
+			}
+			if (Trunk.state != SDoor::opened && Trunk.state != SDoor::opening && Trunk.state != SDoor::broken)
+			{
+				return ETrunkAction::None;
+			}
 		}
 
 		// A recursive trunk must not bypass the configured door sequence.
@@ -3323,21 +3366,31 @@ bool CCar::TryTrunk()
 				? AreRecursiveDoorsOpened()
 				: (Trunk.state == SDoor::opened || Trunk.state == SDoor::broken);
 			if (!ChainOpened)
-				return false;
+				return ETrunkAction::None;
+		}
+		if (Trunk.joint)
+		{
+			float OpeningDistance = UseDistance;
+			// Reuse the finite closed-leaf mesh test used by passenger doors.
+			// No skeleton transform or physical door state is changed by picking.
+			const bool OpeningHit = Trunk.ExitAreaValid
+				? Trunk.RayHitsClosedDoor(LookPos, LookDir, &OpeningDistance) && OpeningDistance <= UseDistance
+				: Trunk.IsExitThroughDoor(LookPos, LookDir, &OpeningDistance);
+			if (!OpeningHit)
+			{
+				return ETrunkAction::None;
+			}
+			// Do not offer inventory through nearer bodywork or another door.
+			if (Bone != BI_NONE && !OnLid && Distance + EPS_L < OpeningDistance)
+			{
+				return ETrunkAction::None;
+			}
+			return ETrunkAction::Inventory;
 		}
 	}
 
-	// The trunk is usable only when the aim ray actually hits its bone.
-	// GetNearestBone scans the car bones and also adds trunk-specific ray hits,
-	// so it works from any side but does not trigger while aiming at a door.
-	float distance = 0.f;
-	const u16 bone = GetNearestBone(Device.vCameraPosition, Device.vCameraDirection, distance, true);
-	if (GetDoorBone(bone) != m_bone_trunk || distance > UseDistance)
-	{
-		return false;
-	}
-
-	return IsGameTypeSingle();
+	// Rigid trunks have no movable lid: keep their direct-bone inventory use.
+	return OnLid && Distance <= UseDistance ? ETrunkAction::Inventory : ETrunkAction::None;
 }
 
 bool CCar::TryUsableBones()
