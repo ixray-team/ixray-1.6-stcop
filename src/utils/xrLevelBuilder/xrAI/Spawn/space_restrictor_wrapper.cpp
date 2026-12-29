@@ -210,7 +210,7 @@ void CSpaceRestrictorWrapper::build_border			()
 		std::sort					(m_border.begin(),m_border.end(),sort_by_xz_predicate(m_level_graph));
 	}
 
-	if (!m_border.empty())
+	if (m_border.empty())
 	{
 		Msg("! space restrictor [%s] has no border", object().name_replace());
 	}
