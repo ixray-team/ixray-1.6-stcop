@@ -254,6 +254,16 @@ CScriptGameObject *get_object_by_id(u16 id)
 	return pGameObject->lua_game_object();
 }
 
+static CSE_Abstract* ServerObjectById(u16 Id)
+{
+	if (!g_pGameLevel || !OnServer())
+	{
+		return nullptr;
+	}
+
+	return Level().Server->ID_to_entity(Id);
+}
+
 const char* get_past_wdesc()
 {
 	return			(g_pGamePersistent->Environment().Current[0] ? g_pGamePersistent->Environment().Current[0]->m_identifier.c_str() : "null");
@@ -2034,6 +2044,7 @@ void CLevel::script_register(lua_State *L)
 		def("check_object",						check_object),
 #endif
 		def("set_time_factor_single", set_time_factor_single), // FNAS
+		def("server_object_by_id", &ServerObjectById),
 		
 		def("search_online_objects_by_sphere", &GetOnlineGameObjectsBySphereSpatial, return_stl_iterator),
 		def("search_online_objects_by_obb_box", &GetOnlineGameObjectsByObbBoxSpatial, return_stl_iterator),
