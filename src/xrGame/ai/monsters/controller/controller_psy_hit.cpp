@@ -427,6 +427,12 @@ bool CControllerPsyHit::check_conditions_final()
 		return false;
 	}
 	
+	// Another monster can take control during wind-up, before camera effects are applied.
+	if (IsGameTypeSingle() && (pActor->input_external_handler_installed() || pActor->Cameras().GetCamEffector(eCEControllerPsyHit)))
+	{
+		return false;
+	}
+
 	if (m_object->Position().distance_to_xz(pActor->Position()) < m_min_tube_dist - 2)
 	{
 		if (!SuicideAttack || !IsNeedPsiHitOverride())
@@ -834,15 +840,14 @@ void CControllerPsyHit::stop()
 	CActor* pActor = Actor();
 	if (IsGameTypeSingle())
 	{
-		HUD().SetRenderable(true);
-
-		if (CController* controller = smart_cast<CController*>(m_object))
+		CController* Controller = smart_cast<CController*>(m_object);
+		if (!Controller || !Controller->CControlledActor::is_controlling())
 		{
-			if (controller->CControlledActor::is_controlling())
-			{
-				controller->CControlledActor::release();
-			}
+			return;
 		}
+
+		Controller->CControlledActor::release();
+		HUD().SetRenderable(true);
 
 		// Stop camera effector
 		CEffectorCam* ce = pActor->Cameras().GetCamEffector(eCEControllerPsyHit);
