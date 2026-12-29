@@ -208,6 +208,7 @@ bool CTerrain::OnChangeHMData(PropValue* sender, int& NewValue)
 
 	TerrainObject = new CEditableObject(GetName());
 	XRay::Editor::HeightmapUtils::GenerateMeshByHeightmap(HMap, TerrainObject, NewValue);
+	UpdateTransform();
 
 	LTools->UpdateProperties(false);
 
