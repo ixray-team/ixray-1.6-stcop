@@ -1126,7 +1126,14 @@ void CSE_ALifeCreatureAbstract::UPDATE_Read	(NET_Packet &tNetPacket)
 	inherited::UPDATE_Read		(tNetPacket);
 	
 	tNetPacket.r_float			(fHealth);
-	
+#ifdef XRGAME_EXPORTS
+	// Scripted death can reach server before client processes GE_DIE.
+	if (fHealth > 0.f && get_killer_id() != u16(-1) && IsGameTypeSingle())
+	{
+		fHealth = 0.f;
+	}
+#endif
+
 	tNetPacket.r_u32			(timestamp		);
 	tNetPacket.r_u8				(flags			);
 	tNetPacket.r_vec3			(o_Position		);
