@@ -74,6 +74,9 @@ public:
 private:
 	// data
 	map_Blender											m_blenders;
+#ifdef _EDITOR
+	xr_set<std::pair<xr_string, xr_string>> MissingShaderRequests;
+#endif
 	map_Texture											m_textures;
 	map_Matrix											m_matrices;
 	map_Constant										m_constants;

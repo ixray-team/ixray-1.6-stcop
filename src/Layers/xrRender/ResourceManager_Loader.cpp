@@ -39,6 +39,9 @@ void CResourceManager::OnDeviceDestroy(bool )
 		xr_delete(b->second);
 	}
 	m_blenders.clear	();
+#ifdef _EDITOR
+	MissingShaderRequests.clear();
+#endif
 
 	// destroy TD
 	for (map_TDIt _t=m_td.begin(); _t!=m_td.end(); _t++)

@@ -208,7 +208,16 @@ Shader*	CResourceManager::_cpp_Create	(IBlender* B, const char* s_shader, const 
 	C.bHudElement		= false;
 
 #ifdef _EDITOR
-	if (!C.BT)			{ /*ELog.Msg(mtError, "Can't find shader '%s'", s_shader); */return nullptr; }
+	if (!C.BT)
+	{
+		const char* ShaderName = s_shader ? s_shader : "null";
+		const char* Textures = s_textures ? s_textures : "<none>";
+		if (MissingShaderRequests.emplace(ShaderName, Textures).second)
+		{
+			Msg("! [Render] Shader '%s' missing from editor library (shaders.xr). Requested textures='%s'", ShaderName, Textures);
+		}
+		return nullptr;
+	}
 	C.bEditor			= true;
 #endif
 
