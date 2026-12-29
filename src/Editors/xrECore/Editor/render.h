@@ -9,6 +9,7 @@
 #include "../../../Layers/xrRender/blenders/Blender_CLSID.h"
 #include "../../../Layers/xrRender/xrRender_console.h"
 #include "../../../Layers/xrRender/PSLibrary.h"
+#include "../../../Layers/xrRender/CHudInitializer.h"
 #include "../../../Layers/xrRender/IRenderDetailModel.h"
 #include "../../../Layers/xrRender/DetailModel.h"
 #include "../../../Layers/xrRender/ModelPool.h"
@@ -138,6 +139,7 @@ class	ECORE_API CRender : public IRender_interface
 	Fmatrix					current_matrix;
 	bool val_bInvisible;
 	bool val_bUI;
+	xr_optional<CHudInitializer> HudMode;
 	u32 dwFrameCalc = 0;
 public:
 	// options
