@@ -44,6 +44,7 @@
 #include "trade_parameters.h"
 #include "game_cl_base_weapon_usage_statistic.h"
 #include "MainMenu.h"
+#include "../xrEngine/string_table.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "Actor.h"
 #include "player_hud.h"
@@ -1350,7 +1351,7 @@ void CLevel::OnAlifeSimulatorLoaded()
 
 void CLevel::OnSessionTerminate		(const char* reason)
 {
-	MainMenu()->OnSessionTerminate(reason);
+	MainMenu()->OnSessionTerminate(g_pStringTable->translate(reason).c_str());
 }
 
 u32	GameID()
