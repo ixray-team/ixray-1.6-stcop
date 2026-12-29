@@ -68,6 +68,7 @@ private:
 	int m_EditTextValueDataSize;
 	GameTypeChooser m_EditGameTypeChooser;
 	bool m_bModified;
+	u32 EditRevision = 0;
 	bool IsFitMode = false;
 	bool IsSearchDisabled = false;
 	xr_string m_SearchText;
@@ -78,5 +79,13 @@ private:
 	void DrawFilteredProperties();
 	bool DoesItemMatchSearch(shared_str ItemName);
 	int GetVisibleItemsCount();
-	void Modified() { m_bModified = true; if (!OnModifiedEvent.empty()) OnModifiedEvent(); /* m_bModified = false; */ }
+	void Modified()
+	{
+		++EditRevision;
+		m_bModified = true;
+		if (!OnModifiedEvent.empty())
+		{
+			OnModifiedEvent();
+		}
+	}
 };

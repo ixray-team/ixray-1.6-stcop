@@ -42,24 +42,38 @@ void UIPropertiesItem::Draw()
 	// ---------------------- //
 	if (!Items.empty())
 	{
-		ImVec2 node_cursor = ImGui::GetCursorScreenPos();
-
+		const bool HasValue = PItem && (PItem->Type() != PROP_CAPTION || !PItem->GetDrawText().empty());
 		ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, RowColor1);
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, CellPadding);
 		ImGui::PushStyleColor(ImGuiCol_Header, RowColor1.Value);
 
+		// Full-width headers would intercept clicks in the value column.
 		ImGui::SetNextItemOpen(IsOpen, ImGuiCond_Always);
-		bool open = XRay::ImGui::CollapsingHeader(*Name, ImGuiTreeNodeFlags_None);
-		IsOpen = open;
+		IsOpen = HasValue
+			? ImGui::TreeNodeEx(*Name, ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding)
+			: XRay::ImGui::CollapsingHeader(*Name, ImGuiTreeNodeFlags_None);
 
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar();
 
-		if (open)
+		const u32 Revision = PropertiesFrom->EditRevision;
+		if (HasValue)
 		{
-			for (UITreeItem* Item : Items)
+			ImGui::TableNextColumn();
+			ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(RowColor2.Value));
+			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1.0f);
+			DrawItem();
+		}
+
+		if (IsOpen)
+		{
+			// A parent callback can free child values before the tree is rebuilt.
+			if (Revision == PropertiesFrom->EditRevision)
 			{
-				static_cast<UIPropertiesItem*>(Item)->Draw();
+				for (UITreeItem* Item : Items)
+				{
+					static_cast<UIPropertiesItem*>(Item)->Draw();
+				}
 			}
 			ImGui::TreePop();
 		}
@@ -343,14 +357,14 @@ void UIPropertiesItem::DrawItem()
 			ImGui::PushID(Name.c_str());
 			if (PropertiesFrom->IsReadOnly())
 			{
-				if (type == PROP_BOOLEAN)
+				if (type == PROP_FLAG)
 				{
 					FlagValueCustom* V = dynamic_cast<FlagValueCustom*>(PItem->GetFrontValue()); VERIFY(V);
 					ImGui::TextDisabled(V->GetValueEx() ? "true" : "false");
 				}
 				else
 				{
-					ImGui::TextDisabled(PItem->GetDrawText().c_str());
+					ImGui::TextDisabled("%s", PItem->GetDrawText().c_str());
 				}
 			}
 			else if (PItem->m_Flags.test(PropItem::flMixed) && !PItem->m_Flags.test(PropItem::flIgnoreMixed))
@@ -381,6 +395,7 @@ void UIPropertiesItem::DrawItem()
 				{
 					ImGui::PushItemWidth(-1);
 					DrawProp();
+					ImGui::PopItemWidth();
 				}
 				ImGui::PopStyleVar();
 			}
