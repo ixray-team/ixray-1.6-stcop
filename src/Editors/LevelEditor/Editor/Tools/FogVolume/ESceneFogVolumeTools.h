@@ -60,7 +60,7 @@ public:
 	virtual void 		SaveStream		(IWriter&);
   	virtual void 		SaveLTX			(CInifile& ini, const char* sect_name);
 
-	virtual void		FillPropObjects		(const char* pref, PropItemVec& values);
+	void FillProp(const char* pref, PropItemVec& values) override;
 	virtual bool 		GetSummaryInfo	(SSceneSummary* inf);
 	virtual void 		OnSceneUpdate	();
 protected:
