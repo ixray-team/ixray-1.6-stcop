@@ -108,6 +108,9 @@ void EScene::AppendObject( CCustomObject* object, bool bUndo )
 	switch (object->FClassID)
 	{
 	case OBJCLASS_SCENEOBJECT:
+	case OBJCLASS_TERRAIN:
+	case OBJCLASS_ROAD:
+	case OBJCLASS_GROUP:
 		m_RTFlags.set(flIsBuildedCForm, false);
 		EContext.UI->RedrawScene();
 		break;
@@ -145,6 +148,9 @@ bool EScene::RemoveObject(CCustomObject* object, bool bUndo, bool bDeleting)
 	switch (object->FClassID)
 	{
 	case OBJCLASS_SCENEOBJECT:
+	case OBJCLASS_TERRAIN:
+	case OBJCLASS_ROAD:
+	case OBJCLASS_GROUP:
 		m_RTFlags.set(flIsBuildedCForm, false);
 		EContext.UI->RedrawScene();
 		break;
@@ -341,7 +347,7 @@ void EScene::Clear(bool bEditableToolsOnly)
 	m_cform_builder.clear();
 	m_level_graph.clear();
 	m_game_graph.clear();
-	m_RTFlags.set(flIsBuildedAIMap | flIsBuildedGameGraph | flIsBuildedCForm, false);
+	m_RTFlags.set(flIsBuildedAIMap | flIsBuildedGameGraph | flIsBuildedCForm | flIsBuildedSndEnv, false);
 
 	if (!bEditableToolsOnly)
 	{
@@ -420,10 +426,17 @@ void EScene::Modified()
 		m_RTFlags.set(flIsBuildedAIMap, false);
 		break;
 	case OBJCLASS_SCENEOBJECT:
+	case OBJCLASS_TERRAIN:
+	case OBJCLASS_ROAD:
+	case OBJCLASS_GROUP:
 		m_RTFlags.set(flIsBuildedCForm, false);
+		break;
+	case OBJCLASS_SOUND_ENV:
+		m_RTFlags.set(flIsBuildedSndEnv, false);
 		break;
 	case OBJCLASS_DUMMY:
 		m_RTFlags.set(flIsBuildedCForm, false);
+		m_RTFlags.set(flIsBuildedSndEnv, false);
 		m_RTFlags.set(flIsBuildedAIMap, false);
 		m_RTFlags.set(flIsBuildedGameGraph, false);
 		break;

@@ -114,6 +114,9 @@ bool CScenePhysics::CreateObjectSpace(bool b_selected_only)
 	}
 	else
 	{
+		// Streamed out objects have no geometry
+		GWorldPartition.StreamInAll();
+
 		for (SceneToolsMapPairIt t_it = Scene->FirstTool(); t_it != Scene->LastTool(); ++t_it)
 		{
 			ESceneToolBase* mt = t_it->second;
