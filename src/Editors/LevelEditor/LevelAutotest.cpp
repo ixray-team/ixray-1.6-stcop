@@ -3,6 +3,7 @@
 #include "../xrECore/Editor/EditorStress.h"
 #include "Editor/Entry/Terrain/Terrain.h"
 #include <array>
+#include "Editor/Utils/Gizmo/IM_Manipulator.h"
 
 #include "UI/UIEditLibrary.h"
 #include "../xrECore/Editor/UIEditLightAnim.h"
@@ -228,6 +229,21 @@ namespace EditorAutotest
 			CEditableObject Mesh("autotest_terrain");
 			GenerateMeshByHeightmap(Map, &Mesh, 5);
 			if (Mesh.MeshCount() != 1 || Mesh.Meshes().front()->GetFCount() != Faces)
+			{
+				return false;
+			}
+
+			Map.PrecacheRenderData(Mesh);
+			u32 PreviewFaces = 0;
+			for (const auto& Chunk : Map.RenderData.Chunks)
+			{
+				PreviewFaces += u32(Chunk.Faces.size());
+				if (!Chunk.Faces.empty() && !Chunk.BBox.is_valid())
+				{
+					return false;
+				}
+			}
+			if (PreviewFaces != Faces)
 			{
 				return false;
 			}
@@ -1102,14 +1118,182 @@ namespace EditorAutotest
 		return LEVEL_COMMAND(COMMAND_SCENE_HIGHLIGHT_TEXTURE) && UIChooseForm::IsActive();
 	}
 
+	static bool TransformChecks()
+	{
+		bool Passed = true;
+		auto Verify = [&](const char* Name, bool Ok)
+		{
+			Msg("[Transform] %s %s", Ok ? "PASS" : "FAIL", Name);
+			xrLogger::FlushLog();
+			Passed &= Ok;
+		};
+		auto Create = [](ObjClassID Id, const char* Name)
+		{
+			return xr_unique_ptr<CCustomObject>(Scene->GetOTool(Id)->CreateObject(nullptr, Name));
+		};
+		const Fvector Pos(4.f, 6.f, 8.f);
+		Fvector Axis(0.f, 1.f, 0.f);
+		auto Fog = Create(OBJCLASS_FOG_VOL, "test_fog");
+		Fog->OnFrame();
+		Fog->RotateParent(Axis, 0.5f);
+		Fog->OnFrame();
+		Verify("RotateParent", !Fog->FTransform.i.similar(Fidentity.i) && fsimilar(Fog->GetRotation().y, 0.5f));
+
+		auto Source = Create(OBJCLASS_SOUND_SRC, "test_source");
+		Source->OnFrame();
+		Source->NumSetPosition(Pos);
+		Source->OnFrame();
+		Verify("Sound.Position", Source->FTransform.c.similar(Pos));
+
+		auto Way = Create(OBJCLASS_WAY, "test_way");
+		Way->OnFrame();
+		Way->MoveTo(Pos, Axis);
+		Way->OnFrame();
+		Verify("Way.MoveTo", Way->GetPosition().similar(Pos) && Way->FTransform.c.similar(Pos));
+		Way->Move(Axis);
+		Way->OnFrame();
+		Verify("Way.Move", Way->FTransform.c.similar(Fvector(4.f, 7.f, 8.f)));
+
+		LTools->SetTarget(OBJCLASS_WAY, estWayModePoint);
+		LTools->OnFrame();
+		PropItemVec PointProperties;
+		Way->FillProp("", PointProperties);
+		bool Moved = false;
+		for (auto* Item : PointProperties)
+		{
+			if (xr_strcmp(Item->Key(), "Way Point\\Transform\\Position") == 0)
+			{
+				Moved = Item->ApplyValue<VectorValue>(Pos);
+			}
+			xr_delete(Item);
+		}
+		Way->OnFrame();
+		Verify("Way.PositionProperty", Moved && Way->FTransform.c.similar(Pos));
+		LTools->SetTarget(OBJCLASS_SCENEOBJECT, estDefault);
+		LTools->OnFrame();
+
+		auto Box = Create(OBJCLASS_SHAPE, "test_child");
+		static_cast<CEditShape*>(Box.get())->add_box(Fidentity);
+		Box->SetScale(Fvector(0.5f, 0.5f, 0.5f));
+		auto Group = Create(OBJCLASS_GROUP, "test_group");
+		auto* Parent = static_cast<CGroupObject*>(Group.get());
+		ObjectList Children;
+		Children.push_back(Box.get());
+		Parent->GroupObjects(Children);
+		Parent->NumSetScale(Fvector(0.5f, 0.5f, 0.5f));
+		Verify("Group.NumericScale", Box->GetScale().similar(Fvector(0.25f, 0.25f, 0.25f)));
+		Box->SetScale(Fvector(1.f, 1.f, 1.f));
+		Box->SetPosition(Pos);
+		Parent->OnFrame();
+		IM_Manipulator::ApplyScale(*Parent, Fvector(2.f, 2.f, 2.f));
+		Parent->OnFrame();
+		Verify("Group.GizmoScale", Box->GetScale().similar(Fvector(2.f, 2.f, 2.f)) && Box->GetPosition().similar(Fvector(8.f, 12.f, 16.f)));
+		Parent->NumSetScale(Fvector(2.f, 2.f, 2.f));
+		Parent->OnFrame();
+		const float Radius = Box->GetPosition().distance_to(Parent->GetPosition());
+		Parent->RotateParent(Axis, 0.5f);
+		Parent->OnFrame();
+		Verify("Group.RotationRadius", fsimilar(Radius, Box->GetPosition().distance_to(Parent->GetPosition()), EPS_L));
+		Parent->RotateLocal(Axis, 0.3f);
+		Parent->OnFrame();
+		Verify("Group.LocalRotationRadius", fsimilar(Radius, Box->GetPosition().distance_to(Parent->GetPosition()), EPS_L));
+		Parent->UngroupObjects();
+
+		CEditableObject Model("preview_transform");
+		auto Preview = Create(OBJCLASS_SCENEOBJECT, "test_preview");
+		Preview->OnFrame();
+		Model.t_vPosition = Pos;
+		Model.t_vRotate = Fvector(0.f, 0.5f, 0.f);
+		Model.t_vScale = Fvector(2.f, 2.f, 2.f);
+		UIEditLibrary::SyncPreviewTransform(*Preview, Model);
+		Preview->OnFrame();
+		Verify("Library.Preview", Preview->FTransform.c.similar(Pos) && fsimilar(Preview->FTransform.i.magnitude(), 2.f));
+
+		auto Land = Create(OBJCLASS_TERRAIN, "test_terrain");
+		auto* Terrain = static_cast<CTerrain*>(Land.get());
+		xr_vector<u16> Data(65 * 65, 65535);
+		Data[0] = 32768;
+		IReader Raw(Data.data(), Data.size() * sizeof(u16));
+		if (!Terrain->LoadHeightMap(Raw))
+		{
+			return false;
+		}
+		Land->SetPosition(Pos);
+		Land->OnFrame();
+		Verify("Terrain.History", RoundTrip(Land.get()));
+		Fbox Original;
+		Land->GetBox(Original);
+		int Height = 90;
+		PropItemVec Properties;
+		Terrain->FillProp("", Properties);
+		bool Edited = false;
+		for (auto* Item : Properties)
+		{
+			if (xr_strcmp(Item->Key(), "Height Map\\Multiply Y") == 0)
+			{
+				Edited = Item->AfterEdit<S32Value>(Height) && Item->ApplyValue<S32Value>(Height);
+			}
+			xr_delete(Item);
+		}
+		Land->OnFrame();
+		Fbox Bounds;
+		Fbox Expected = Terrain->GetReference()->GetBox();
+		Expected.xform(Land->_Transform());
+		Verify("Terrain.Bounds", Edited && Land->GetBox(Bounds) && !fsimilar(Original.max.y, Expected.max.y) &&
+			Bounds.min.similar(Expected.min) && Bounds.max.similar(Expected.max));
+
+		LTools->SetTarget(OBJCLASS_TERRAIN, estDefault);
+		LTools->OnFrame();
+		Land->SetLoadedState();
+		Land->SetPosition(Fvector(400.f, 6.f, 8.f));
+		Land->SetScale(Fvector(2.f, 1.f, 2.f));
+		Land->OnFrame();
+		float Distance = 500.f;
+		SRayPickInfo Hit;
+		Verify("Terrain.RayPick", Land->RayPick(Distance, Fvector(403.f, 150.f, 11.f), Fvector(0.f, -1.f, 0.f), &Hit) &&
+			Hit.s_obj == Terrain && fsimilar(Hit.pt.y, Expected.max.y, EPS_L));
+		Land->SetScale(Fvector(1.f, 1.f, 1.f));
+		Land->SetPosition(Pos);
+		Land->OnFrame();
+
+		Scene->AppendObject(Land.release(), false);
+		Scene->UndoSave();
+		Terrain->SetPosition(Axis);
+		Terrain->OnFrame();
+		Scene->UndoSave();
+		auto Restored = [&](const Fvector& Position)
+		{
+			auto* Item = Scene->GetOTool(OBJCLASS_TERRAIN)->FindObjectByName("test_terrain");
+			if (!Item)
+			{
+				return false;
+			}
+			Item->OnFrame();
+			Fbox BoxAfterLoad;
+			return Item->FTransform.c.similar(Position) && Item->GetBox(BoxAfterLoad) &&
+				fsimilar(BoxAfterLoad.max.y - Position.y, Expected.max.y - Pos.y, EPS_L);
+		};
+		Verify("Terrain.Undo", Scene->Undo() && Restored(Pos));
+		Verify("Terrain.Redo", Scene->Redo() && Restored(Axis));
+		Scene->Reset();
+		Scene->UndoClear();
+		return Passed;
+	}
+
 	bool Run(Mode Tests)
 	{
+		if (strstr(Core.Params, "-level_transforms"))
+		{
+			return Check("Level.EditHistory", EditHistory) && Check("Level.TerrainHoles", TerrainHoles) &&
+				Check("Level.Transforms", TransformChecks);
+		}
 		const bool Cop = FS.exist(_maps_, "zaton.level");
 		if (Tests == Mode::Smoke)
 		{
 			return Check("Level.Load", LoadScene) && Check("Level.SelectAll", SelectAll);
 		}
-		if (!Check("Level.EditHistory", EditHistory) || !Check("Level.Monkey", Monkey) || !Check("Level.Memory", MemoryGrowth))
+		if (!Check("Level.EditHistory", EditHistory) || !Check("Level.Transforms", TransformChecks) ||
+			!Check("Level.Monkey", Monkey) || !Check("Level.Memory", MemoryGrowth))
 		{
 			return false;
 		}
