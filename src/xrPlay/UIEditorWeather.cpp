@@ -330,7 +330,6 @@ void RenderUIWeather() {
 	}
 
 	CEnvironment& env = g_pGamePersistent->Environment();
-	CEnvDescriptor* cur = env.Current[0];
 	const static bool isReadSunConfig = EngineExternal()[EEngineExternalEnvironment::ReadSunConfig];
 	static bool update_itudes = true;
 
@@ -362,6 +361,14 @@ void RenderUIWeather() {
 		update_itudes = true;
 	}
 
+	CEnvDescriptor* cur = env.Current[0];
+	if (!cur || !env.CurrentWeather || env.CurrentWeather->empty())
+	{
+		ImGui::TextDisabled("No active weather section");
+		ImGui::End();
+		return;
+	}
+
 	int sel = -1;
 	for (int i = 0; i != env.CurrentWeather->size(); i++)
 	{
@@ -375,8 +382,13 @@ void RenderUIWeather() {
 		time = time / (24 * 60 * 60) * 24 * 60 * 60 * 1000;
 		time += u64(env.CurrentWeather->at(sel)->exec_time * 1000 + 0.5f);
 		g_pGameLevel->SetEnvironmentGameTimeFactor(time, tf);
-		env.SetWeather(cycles[iCycle], true);
+		if (iCycle >= 0)
+		{
+			env.SetWeather(cycles[iCycle], true);
+		}
 		update_itudes = true;
+		ImGui::End();
+		return;
 	}
 
 #if 0 //v 1
@@ -680,7 +692,7 @@ void RenderUIWeather() {
 		}
 		modifiedWeathers.clear();
 	}
-	ImGui::BeginDisabled(modifiedWeathers.empty());
+	ImGui::BeginDisabled(modifiedWeathers.empty() || iCycle < 0);
 	ImGui::SameLine();
 	if (ImGui::Button("Reset", ImVec2(100, 50)))
 	{
