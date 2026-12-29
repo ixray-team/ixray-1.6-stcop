@@ -1577,13 +1577,16 @@ bool ValidateTrackSteeringForTest()
 		{
 			const float Inner = DriveTorque(100.f, Side, Side * Amount);
 			const float Outer = DriveTorque(100.f, -Side, Side * Amount);
-			if (ServiceTorque(100.f, Side, Side * Amount) != Outer ||
-				ServiceTorque(100.f, -Side, Side * Amount) != Inner ||
+			// Equivalent expressions may round differently after reassociation.
+			constexpr float TorqueTolerance = 2.f * 200.f * std::numeric_limits<float>::epsilon();
+			if (std::abs(ServiceTorque(100.f, Side, Side * Amount) - Outer) > TorqueTolerance ||
+				std::abs(ServiceTorque(100.f, -Side, Side * Amount) - Inner) > TorqueTolerance ||
 				ServiceTorque(100.f, 0.f, Side * Amount) != 100.f ||
-				std::abs(Inner - (100.f - 100.f * Amount)) > EPS ||
-				std::abs(Outer - (100.f + 100.f * Amount)) > EPS ||
+				std::abs(Inner - (100.f - 100.f * Amount)) > TorqueTolerance ||
+				std::abs(Outer - (100.f + 100.f * Amount)) > TorqueTolerance ||
 				DriveTorque(100.f, 0.f, Side * Amount) != 100.f)
 			{
+				Msg("! [selftest] track torque side=%g amount=%g inner=%.9g outer=%.9g", Side, Amount, Inner, Outer);
 				return false;
 			}
 		}
@@ -1598,11 +1601,13 @@ bool ValidateTrackSteeringForTest()
 		}
 		if (std::abs(Input - 0.1f) > EPS)
 		{
+			Msg("! [selftest] track advance hz=%d input=%.9g", Frequency, Input);
 			return false;
 		}
 		// Reversing the command first unwinds the current side at the release rate.
 		if (Advance(Input, -1.f, Step, 0.5f) != Advance(Input, 0.f, Step, 0.5f))
 		{
+			Msg("! [selftest] track reversal hz=%d input=%.9g", Frequency, Input);
 			return false;
 		}
 		for (int I = 0; I < Frequency / 5 + 1; ++I)
@@ -1611,6 +1616,7 @@ bool ValidateTrackSteeringForTest()
 		}
 		if (Input != 0.f)
 		{
+			Msg("! [selftest] track release hz=%d input=%.9g", Frequency, Input);
 			return false;
 		}
 		// The brake reaches its hold state on the first step at or after 0.53 s.
@@ -1620,6 +1626,7 @@ bool ValidateTrackSteeringForTest()
 			Input = Advance(Input, -1.f, Step, 1.f / 0.53f);
 			if ((Input == -1.f) != (I == LockStep))
 			{
+				Msg("! [selftest] track lock hz=%d step=%d input=%.9g", Frequency, I, Input);
 				return false;
 			}
 		}
@@ -1648,6 +1655,7 @@ bool ValidateTrackSteeringForTest()
 				MotorTarget(Normal, Radius, 1.f, 4.f, 1.f) != 0.f ||
 				MotorTarget(Normal, Radius, 1.f, 0.f, 0.7f) != 0.f)
 			{
+				Msg("! [selftest] track target normal=%g inner=%.9g outer=%.9g", Normal, Inner, Outer);
 				return false;
 			}
 			// The first step from rest must not transfer the entire motor target.
@@ -1657,6 +1665,7 @@ bool ValidateTrackSteeringForTest()
 				const float Target = MotorTarget(Normal, Radius, Input, 0.f, 1.f);
 				if (std::abs(Target / Normal - (1.f - Input)) > EPS || Advance(Input, 0.f, 0.01f, 0.5f) != 0.f)
 				{
+					Msg("! [selftest] track start normal=%g input=%.9g target=%.9g", Normal, Input, Target);
 					return false;
 				}
 			}

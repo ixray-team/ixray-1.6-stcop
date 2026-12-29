@@ -39,7 +39,8 @@ void BodyDentField::Imprint::InitWaves(u32 Seed)
 	}
 }
 
-bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const
+template <bool Derivatives>
+bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const
 {
 	// Evaluate every imprint at the original position, including duplicate vertices
 	// at material boundaries. The falloff and its derivative vanish at the edge.
@@ -79,15 +80,21 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float End = Along < 0.f ? Span.BackWeight : Span.FrontWeight;
 				const float T = std::min(std::abs(Along) / Reach, 1.f);
 				Strength += (End - 1.f) * T * T * (3.f - 2.f * T);
-				Slope = (End - 1.f) * 6.f * T * (1.f - T) / (Along < 0.f ? -Reach : Reach);
+				if constexpr (Derivatives)
+				{
+					Slope = (End - 1.f) * 6.f * T * (1.f - T) / (Along < 0.f ? -Reach : Reach);
+				}
 			}
 		}
 		const float Weight = 1.f - Distance2 / Radius2;
 		const float Base = Weight * Weight;
-		Fvector BaseGradient;
-		BaseGradient.mul(Delta, -4.f * Weight / Radius2);
 		float Profile = Base;
-		Fvector Gradient = BaseGradient;
+		Fvector BaseGradient{}, Gradient{};
+		if constexpr (Derivatives)
+		{
+			BaseGradient.mul(Delta, -4.f * Weight / Radius2);
+			Gradient = BaseGradient;
+		}
 		if (Settings.Randomness > 0.f)
 		{
 			// A smooth bind-space pattern keeps UV seams closed. Its envelope
@@ -100,7 +107,10 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float Phase = Position.dotproduct(Dent.Waves[Index]) + Dent.Phases[Index];
 				const float Scale = Settings.Randomness * Amplitudes[Index];
 				Noise += Scale * std::sin(Phase);
-				NoiseGradient.mad(Dent.Waves[Index], Scale * std::cos(Phase));
+				if constexpr (Derivatives)
+				{
+					NoiseGradient.mad(Dent.Waves[Index], Scale * std::cos(Phase));
+				}
 			}
 			// Leave ordinary folds linear. Above the knee, approach +/-1
 			// smoothly so the noise alone cannot push metal out of the dent.
@@ -109,11 +119,17 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 			{
 				const float Attenuation = 1.f / (1.f + 4.f * Excess);
 				Noise = std::copysign(1.f - 0.25f * Attenuation, Noise);
-				NoiseGradient.mul(Attenuation * Attenuation);
+				if constexpr (Derivatives)
+				{
+					NoiseGradient.mul(Attenuation * Attenuation);
+				}
 			}
 			const float Envelope = Profile * (1.f - Profile);
-			Gradient.mul(1.f + Noise * (1.f - 2.f * Profile));
-			Gradient.mad(NoiseGradient, Envelope);
+			if constexpr (Derivatives)
+			{
+				Gradient.mul(1.f + Noise * (1.f - 2.f * Profile));
+				Gradient.mad(NoiseGradient, Envelope);
+			}
 			Profile += Noise * Envelope;
 		}
 		if (Settings.Bulge > 0.f || Dent.SpreadScale > 0.f)
@@ -131,19 +147,22 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 				const float Q7 = Q2 * Q2 * Q2 * Q;
 				const float Rim = Settings.Bulge * Normalize * Normalize * Q7;
 				Profile -= Rim * Q * Base;
-				Gradient.mad(BaseGradient, -Rim * Q);
-				Fvector RimGradient = Radial;
-				if (Interior)
+				if constexpr (Derivatives)
 				{
-					RimGradient.mad(Span.Axis, -Radial.dotproduct(Span.Axis));
+					Gradient.mad(BaseGradient, -Rim * Q);
+					Fvector RimGradient = Radial;
+					if (Interior)
+					{
+						RimGradient.mad(Span.Axis, -Radial.dotproduct(Span.Axis));
+					}
+					Gradient.mad(RimGradient, -16.f * Rim * Base / Radius2);
 				}
-				Gradient.mad(RimGradient, -16.f * Rim * Base / Radius2);
 			}
 			if (Dent.SpreadScale > 0.f)
 			{
 				const float Scale = Dent.SpreadScale * Base * Strength;
 				Shift.mad(Radial, Scale);
-				if (Tangent && Binormal)
+				if constexpr (Derivatives)
 				{
 					const auto SpreadDerivative = [&](Fvector& Result, const Fvector& Direction)
 					{
@@ -167,12 +186,15 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 		}
 		if (Capsule)
 		{
-			Gradient.mul(Strength);
-			Gradient.mad(Span.Axis, Profile * Slope);
+			if constexpr (Derivatives)
+			{
+				Gradient.mul(Strength);
+				Gradient.mad(Span.Axis, Profile * Slope);
+			}
 			Profile *= Strength;
 		}
 		Shift.mad(Dent.Offset, Profile);
-		if (Tangent && Binormal)
+		if constexpr (Derivatives)
 		{
 			DeltaT.mad(Dent.Offset, Gradient.dotproduct(*Tangent));
 			DeltaB.mad(Dent.Offset, Gradient.dotproduct(*Binormal));
@@ -188,18 +210,21 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 	if (Length > Settings.MaxOffset)
 	{
 		const float Scale = Settings.MaxOffset / Length;
-		Fvector Axis;
-		Axis.mul(Shift, 1.f / Length);
-		const auto Project = [&](Fvector& Delta)
+		if constexpr (Derivatives)
 		{
-			Delta.mad(Axis, -Delta.dotproduct(Axis));
-			Delta.mul(Scale);
-		};
-		Project(DeltaT);
-		Project(DeltaB);
+			Fvector Axis;
+			Axis.mul(Shift, 1.f / Length);
+			const auto Project = [&](Fvector& Delta)
+			{
+				Delta.mad(Axis, -Delta.dotproduct(Axis));
+				Delta.mul(Scale);
+			};
+			Project(DeltaT);
+			Project(DeltaB);
+		}
 		Shift.mul(Scale);
 	}
-	if (Tangent && Binormal)
+	if constexpr (Derivatives)
 	{
 		Tangent->add(DeltaT);
 		Binormal->add(DeltaB);
@@ -207,12 +232,17 @@ bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift, Fvector* Tan
 	return true;
 }
 
+bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift) const
+{
+	return Evaluate<false>(Position, Shift, nullptr, nullptr);
+}
+
 bool BodyDentField::Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const
 {
 	Fvector Shift;
 	Fvector T = Tangent;
 	Fvector B = Binormal;
-	if (!Sample(Position, Shift, &T, &B))
+	if (!Evaluate<true>(Position, Shift, &T, &B))
 	{
 		return false;
 	}
@@ -291,51 +321,138 @@ void CKinematics::BindBodyDents(const BodyDentSettings& Settings, const xr_vecto
 	}
 }
 
-IKinematics::BodyDentGlassBreak CKinematics::BodyDentState::UpdateGlass(const WindowLighting::GlassLayout& Layout)
+u32 CKinematics::BindBulletGlass(u32& LayoutId)
 {
-	IKinematics::BodyDentGlassBreak Event;
-	Pending.BrokenGlass.clear();
-	const float Limit = Pending.Settings.GlassLimit;
-	if (Pending.Dents.empty() || !(Limit > 0.f))
+	if (!GlassPanes || GlassPanes->empty())
 	{
-		PaneDamage.clear();
-		return Event;
+		return 0;
 	}
-
-	// Evaluate only on a dent change. No draw call or visibility test is
-	// required, so a parked or off-screen vehicle also repairs correctly.
-	PaneDamage.resize(Layout.size(), 0);
-	for (size_t Index = 0; Index < Layout.size(); ++Index)
+	if (!BodyDamage)
 	{
-		const auto& Pane = Layout[Index];
-		const bool WasBroken = PaneDamage[Index] != 0;
-		bool Broken = false;
-		for (const auto& Point : Pane.Points)
+		// Cars without collision dents still need an instance-local index mask.
+		BindBodyDents({}, {}, {});
+	}
+	// A replacement OGF can have the same number of panes in a different
+	// order. Use the original mount and bounds, never animated positions.
+	xr_vector<float> Layout;
+	Layout.reserve(GlassPanes->size() * 7);
+	for (const auto& Pane : *GlassPanes)
+	{
+		const auto& Box = Pane.Box;
+		Layout.insert(Layout.end(), { float(Pane.Points.front().Bone), Box.min.x, Box.min.y, Box.min.z, Box.max.x, Box.max.y, Box.max.z });
+	}
+	LayoutId = crc32(Layout.data(), Layout.size() * sizeof(float));
+	return u32(GlassPanes->size());
+}
+
+bool CKinematics::GetGlassPaneSize(u32 Pane, Fvector& Size) const
+{
+	if (!GlassPanes || Pane >= GlassPanes->size())
+	{
+		return false;
+	}
+	(*GlassPanes)[Pane].Box.getsize(Size);
+	return true;
+}
+
+void CKinematics::SetBulletGlassDamage(const xr_vector<float>& Damage)
+{
+	if (!BodyDamage || !GlassPanes || (!Damage.empty() && Damage.size() != GlassPanes->size()))
+	{
+		return;
+	}
+	xrCriticalSectionGuard Guard(BodyDamage->Mutex);
+	auto& Flags = BodyDamage->PaneDamage;
+	Flags.resize(GlassPanes->size(), 0);
+	bool Changed = false;
+	for (size_t I = 0; I < Flags.size(); ++I)
+	{
+		const bool WasHidden = Flags[I] != 0;
+		const bool Broken = !Damage.empty() && Damage[I] >= 1.f;
+		Flags[I] = u8((Flags[I] & BodyDentState::Crushed) | (Broken ? BodyDentState::Shot : 0));
+		Changed |= WasHidden != (Flags[I] != 0);
+	}
+	if (Changed)
+	{
+		BodyDamage->PublishGlass(*GlassPanes);
+	}
+}
+
+void CKinematics::BodyDentState::PublishGlass(const WindowLighting::GlassLayout& Layout)
+{
+	Pending.BrokenGlass.clear();
+	for (size_t I = 0; I < Layout.size(); ++I)
+	{
+		if (PaneDamage[I])
 		{
-			Fvector Shift;
-			if (Pending.Sample(Point.Position, Shift) &&
-				Event.CheckPoint(Point.Position, Point.Bone, Shift, Limit * Limit, WasBroken))
-			{
-				Broken = true;
-				if (WasBroken)
-				{
-					break;
-				}
-			}
-		}
-		PaneDamage[Index] = u8(Broken);
-		if (Broken)
-		{
-			for (const auto& Piece : Pane.Pieces)
+			for (const auto& Piece : Layout[I].Pieces)
 			{
 				Pending.BrokenGlass.push_back(&Piece);
 			}
 		}
 	}
-	return Event;
+	++GlassRevision;
+	GlassChanged = true;
 }
 
-IKinematics::BodyDentGlassBreak CKinematics::SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges)
+xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::BodyDentState::UpdateGlass(const WindowLighting::GlassLayout& Layout, xr_vector<u8>* CrushedPanes)
+{
+	xr_vector<IKinematics::BodyDentGlassBreak> Breaks;
+	const float Limit = Pending.Settings.GlassLimit;
+	bool Changed = false;
+	PaneDamage.resize(Layout.size(), 0);
+	if (CrushedPanes && !CrushedPanes->empty() && CrushedPanes->size() != Layout.size())
+	{
+		CrushedPanes->clear();
+	}
+	for (size_t Index = 0; Index < Layout.size(); ++Index)
+	{
+		const auto& Pane = Layout[Index];
+		const bool WasBroken = PaneDamage[Index] != 0;
+		// Expiring or merging an imprint is not a repair. Keep collision
+		// damage independent of the bullet mask and of the eight dent slots.
+		bool Broken = CrushedPanes && !CrushedPanes->empty() && (*CrushedPanes)[Index];
+		if (!Broken && !Pending.Dents.empty() && Limit > 0.f)
+		{
+			IKinematics::BodyDentGlassBreak Event;
+			for (const auto& Point : Pane.Points)
+			{
+				Fvector Shift;
+				if (Pending.Sample(Point.Position, Shift) &&
+					Event.CheckPoint(Point.Position, Point.Bone, Shift, Limit * Limit, WasBroken))
+				{
+					Broken = true;
+					if (WasBroken)
+					{
+						break;
+					}
+				}
+			}
+			if (Event.DisplacementSquared > 0.f)
+			{
+				Event.Pane = u32(Index);
+				Breaks.push_back(Event);
+			}
+		}
+		if (Broken && CrushedPanes)
+		{
+			if (CrushedPanes->empty())
+			{
+				CrushedPanes->resize(Layout.size(), 0);
+			}
+			(*CrushedPanes)[Index] = 1;
+		}
+		PaneDamage[Index] = u8((PaneDamage[Index] & Shot) | (Broken ? Crushed : 0));
+		Changed |= WasBroken != (PaneDamage[Index] != 0);
+	}
+	if (Changed)
+	{
+		PublishGlass(Layout);
+	}
+	return Breaks;
+}
+
+xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes)
 {
 	if (!BodyDamage)
 	{
@@ -392,13 +509,14 @@ IKinematics::BodyDentGlassBreak CKinematics::SetBodyDents(const xr_vector<BodyDe
 	{
 		Pending.Lights.clear();
 	}
-	BodyDentGlassBreak Event;
+	xr_vector<BodyDentGlassBreak> Breaks;
 	if (GlassPanes && Settings.GlassLimit > 0.f)
 	{
-		Event = BodyDamage->UpdateGlass(*GlassPanes);
+		Breaks = BodyDamage->UpdateGlass(*GlassPanes, CrushedPanes);
 	}
+	++BodyDamage->Revision;
 	BodyDamage->Dirty = true;
-	return Event;
+	return Breaks;
 }
 
 void CKinematics::BodyDentState::PreparePose()
@@ -424,7 +542,6 @@ void CKinematics::BodyDentState::PreparePose()
 	Posed.swap(Pending.Dents);
 	PosedLights.swap(Pending.Lights);
 	PosedHinges.swap(Pending.Hinges);
-	PosedGlass.swap(Pending.BrokenGlass);
 	Dirty = false;
 	PoseChanged = true;
 }
@@ -437,17 +554,58 @@ void CKinematics::BodyDentState::PrepareDraw()
 		return;
 	}
 	Frame = RDEVICE.dwFrame;
-	if (!PoseChanged)
+	if (!PoseChanged && !GlassChanged)
 	{
 		return;
 	}
+	bool UpdatePose = false;
+	bool UpdateGlassMask = false;
 	{
 		xrCriticalSectionGuard Guard(Mutex);
-		Current.Dents.swap(Posed);
-		Current.Lights.swap(PosedLights);
-		Current.Hinges.swap(PosedHinges);
-		Current.BrokenGlass.swap(PosedGlass);
-		PoseChanged = false;
+		if (GlassChanged)
+		{
+			Current.BrokenGlass = Pending.BrokenGlass;
+			GlassChanged = false;
+			UpdateGlassMask = true;
+		}
+		if (PoseChanged)
+		{
+			Current.Dents.swap(Posed);
+			++DrawRevision;
+			Current.Lights.swap(PosedLights);
+			Current.Hinges.swap(PosedHinges);
+			PoseChanged = false;
+			UpdatePose = true;
+		}
+	}
+	// Release graphics resources outside the gameplay lock. On glass-only
+	// updates retain all unrelated meshes, including their dented vertices.
+	if (UpdateGlassMask)
+	{
+		for (size_t I = 0; I < MaskedGlassChildren.size() && I < Surfaces.size(); ++I)
+		{
+			if (MaskedGlassChildren[I])
+			{
+				Surfaces[I].reset();
+			}
+		}
+		MaskedGlassChildren.clear();
+		for (const auto* Piece : Current.BrokenGlass)
+		{
+			if (Piece->Child >= MaskedGlassChildren.size())
+			{
+				MaskedGlassChildren.resize(size_t(Piece->Child) + 1, 0);
+			}
+			MaskedGlassChildren[Piece->Child] = 1;
+			if (Piece->Child < Surfaces.size())
+			{
+				Surfaces[Piece->Child].reset();
+			}
+		}
+	}
+	if (!UpdatePose)
+	{
+		return;
 	}
 	Surfaces.clear();
 	WheelOffsets.clear();
@@ -463,7 +621,8 @@ void CKinematics::BodyDentState::PrepareDraw()
 
 BodyDentSurface* CKinematics::BodyDentState::GetSurface(CSkeletonX& Mesh)
 {
-	if (Current.Dents.empty() || Mesh.ChildIDX == u16(-1))
+	const bool MaskGlass = Mesh.ChildIDX < MaskedGlassChildren.size() && MaskedGlassChildren[Mesh.ChildIDX];
+	if (Mesh.ChildIDX == u16(-1) || (Current.Dents.empty() && !MaskGlass))
 	{
 		return nullptr;
 	}

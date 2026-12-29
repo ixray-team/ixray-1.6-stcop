@@ -83,6 +83,25 @@ bool CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 		return false;
 	}
 
+	// The spatial database has selected this car, but its physics boxes
+	// are not a prerequisite for hitting its surface (e.g. an open door).
+	if (CCar* Car = object->cast_car(); Car && Car->UsesBulletMesh())
+	{
+		IKinematics* Model = PKinematics(Car->Visual());
+		if (Model)
+		{
+			const bool Continuing = bullet->LastCar == Car->ID() && bullet->LastCarPoint.distance_to_sqr(rd.start) < _sqr(0.05f);
+			const float Range = pData->CarHit.Valid() ? pData->CarHit.Distance : rd.range;
+			SkeletonBulletHit Hit;
+			if (Model->TraceBullet(Car->XFORM(), rd.start, rd.dir, Range, bullet->LastPane, Continuing, Hit))
+			{
+				pData->CarHit = Hit;
+				pData->CarResult.set(Fidentity, *Car, Hit.Distance, Hit.Bone);
+			}
+			return false;
+		}
+	}
+
 	bool bRes = true;
 	if (object != nullptr)
 	{
@@ -186,7 +205,7 @@ bool CBulletManager::test_callback(const collide::ray_defs& rd, CObject* object,
 //	Device.Statistic.TEST0.End();
 //return true-продолжить трассировку / false-закончить трассировку
 
-void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const Fvector &vEnd, collide::rq_result& R, u16 target_material, const Fvector& vNormal, bool ShowMark)
+void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const Fvector &vEnd, collide::rq_result& R, u16 target_material, const Fvector& vNormal, bool ShowMark, const SkeletonBulletHit* VisualHit, bool BrokeGlass)
 {
 	PROF_EVENT(__FUNCTION__);
 	
@@ -196,18 +215,30 @@ void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const F
 	if (!R.IsStatic())
 	{
 		auto DO = R.GetDynamic();
-		particle_dir		 = vDir;
-		particle_dir.invert	();
+		if (!VisualHit)
+		{
+			particle_dir.invert(vDir);
+		}
 
 		//на текущем актере отметок не ставим
-		if(Level().CurrentEntity() && Level().CurrentEntity()->ID() == DO->ID()) return;
+		if (!VisualHit && Level().CurrentEntity() && Level().CurrentEntity()->ID() == DO->ID())
+		{
+			return;
+		}
 
-		if (mtl_pair && !mtl_pair->m_pCollideMarks->empty() && ShowMark)
+		if (!BrokeGlass && mtl_pair && !mtl_pair->m_pCollideMarks->empty() && ShowMark)
 		{
 			//добавить отметку на материале
 			Fvector p;
 			p.mad(bullet->bullet_pos,bullet->dir,R.range-0.01f);
-			if(!g_dedicated_server)
+			if (!g_dedicated_server && VisualHit)
+			{
+				if (IKinematics* Model = PKinematics(DO->Visual()))
+				{
+					Model->AddBulletMark(&DO->renderable.xform, &*mtl_pair->m_pCollideMarks, *VisualHit, bullet->wallmark_size);
+				}
+			}
+			else if (!g_dedicated_server)
 				::Render->add_SkeletonWallmark	(	&DO->renderable.xform, 
 													PKinematics(DO->Visual()), 
 													&*mtl_pair->m_pCollideMarks,
@@ -232,8 +263,13 @@ void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const F
 		::Render->add_StaticWallmark	(&*mtl_pair->m_pCollideMarks, vEnd, bullet->wallmark_size, pTri, Verts);
 	}
 	
-	ref_sound* pSound = (!mtl_pair || mtl_pair->CollideSounds.empty()) ?
-		nullptr : &mtl_pair->CollideSounds[::Random.randI(0, (u32)mtl_pair->CollideSounds.size())];
+	// A broken pane replaces the impact sound and particles independently.
+	// Keep the material pair as a fallback for incomplete effect libraries.
+	ref_sound* pSound = BrokeGlass ? CCar::PickGlassBreakSound() : nullptr;
+	if (!pSound && mtl_pair && !mtl_pair->CollideSounds.empty())
+	{
+		pSound = &mtl_pair->CollideSounds[::Random.randI(0, (u32)mtl_pair->CollideSounds.size())];
+	}
 
 	//проиграть звук
 	if (pSound && ShowMark)
@@ -243,7 +279,16 @@ void CBulletManager::FireShotmark (SBullet* bullet, const Fvector& vDir, const F
 		bullet->m_mtl_snd.play_at_pos(O, vEnd);
 	}
 
-	const char* ps_name = ( !mtl_pair || mtl_pair->CollideParticles.empty() ) ? nullptr : 
+	bool PlayedGlassParticles = false;
+	if (BrokeGlass && ShowMark && VisualHit && !R.IsStatic())
+	{
+		if (CCar* Car = const_cast<CObject*>(R.GetDynamic())->cast_car())
+		{
+			PlayedGlassParticles = Car->PlayGlassBreakParticles(VisualHit->Pane, VisualHit->Bone, vEnd);
+		}
+	}
+
+	const char* ps_name = (PlayedGlassParticles || !mtl_pair || mtl_pair->CollideParticles.empty()) ? nullptr :
 		*mtl_pair->CollideParticles[ ::Random.randI(0, (int)mtl_pair->CollideParticles.size()) ];
 
 	SGameMtl*	tgt_mtl = GMLib.GetMaterialByIdx(target_material);
@@ -309,6 +354,19 @@ void CBulletManager::DynamicObjectHit(CBulletManager::_event& E)
 		E.Repeated = false;
 	}
 
+	if (E.VisualHit.Valid())
+	{
+		IKinematics* Model = PKinematics(ERO->Visual());
+		if (!Model || E.VisualHit.Bone >= Model->LL_BoneCount() || !Model->LL_GetBoneVisible(E.VisualHit.Bone))
+		{
+			return;
+		}
+	}
+
+	// Keep penetration, marks and pane damage per surface. Only the
+	// first impact with each car sends a gameplay hit for this bullet.
+	E.Repeated |= E.RepeatedCar;
+
 	bool NeedShootmark = true;
 
 	if (ERO->cast_actor() != nullptr)
@@ -325,7 +383,7 @@ void CBulletManager::DynamicObjectHit(CBulletManager::_event& E)
 	}
 
 	//визуальное обозначение попадание на объекте
-	FireShotmark(&E.bullet, E.bullet.dir, E.point, E.R, E.tgt_material, E.normal, NeedShootmark);
+	FireShotmark(&E.bullet, E.bullet.dir, E.point, E.R, E.tgt_material, E.normal, NeedShootmark, E.VisualHit.Valid() ? &E.VisualHit : nullptr, E.BrokeGlass);
 
 	Fvector original_dir = E.bullet.dir;
 
@@ -384,10 +442,14 @@ void CBulletManager::DynamicObjectHit(CBulletManager::_event& E)
 extern void random_dir	(Fvector& tgt_dir, const Fvector& src_dir, float dispersion);
 
 bool CBulletManager::ObjectHit( SBullet_Hit* hit_res, SBullet* bullet, const Fvector& end_point, 
-							    const collide::rq_result& R, u16 target_material, Fvector& hit_normal )
+							    const collide::rq_result& R, u16 target_material, Fvector& hit_normal, const SkeletonBulletHit* VisualHit)
 {
 	//----------- normal - start
-	if ( !R.IsStatic() )
+	if (VisualHit)
+	{
+		hit_normal = VisualHit->Normal;
+	}
+	else if ( !R.IsStatic() )
 	{
 		//вернуть нормаль по которой играть партиклы
 		CCF_Skeleton* skeleton = smart_cast<CCF_Skeleton*>(R.GetDynamic()->CFORM());
@@ -521,7 +583,7 @@ bool CBulletManager::ObjectHit( SBullet_Hit* hit_res, SBullet* bullet, const Fve
 		bullet->bullet_pos.mad(bullet->bullet_pos,bullet->dir,EPS);//fake
 		//ввести коэффициент случайности при простреливании
 		Fvector rand_normal;
-		float cos = fabs(hit_normal.dotproduct(bullet->dir));
+		float cos = std::min(1.f, std::abs(hit_normal.dotproduct(bullet->dir)));
 		float normal2dir2angle = rad2deg(acos(cos));
 
 		if (normal2dir2angle >= 0.f && normal2dir2angle < 45.f)

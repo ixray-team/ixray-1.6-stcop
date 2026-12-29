@@ -53,6 +53,7 @@ public:
 
 	//текущий предмет на который смотрит HUD
 	collide::rq_result&		GetCurrentRayQuery	();
+	float GetWeaponAimRange() const;
 #if defined(IXRAY_UNIT_TEST)
 	u32 TestTextTarget() const;
 #endif

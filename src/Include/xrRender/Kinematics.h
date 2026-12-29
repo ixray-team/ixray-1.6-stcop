@@ -4,10 +4,12 @@
 
 #include "../../xrEngine/VisMask.h"
 #include "RenderVisual.h"
+#include "SkeletonBullet.h"
 #include "../../xrEngine/AI/alife_space.h"	
 
 typedef void (* UpdateCallback)		(IKinematics*	P);
 
+class IWallMarkArray;
 class CBoneData;
 class IBoneData;
 class IKinematicsAnimated;
@@ -167,6 +169,14 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	virtual const xr_atomic_u32* BindTire(u16 Bone, const TireShape& Shape) { return nullptr; }
 	virtual void SetTireContacts(u16 Bone, const TireContacts& Contacts) {}
 
+	// Opt-in CPU geometry. Backends without a mesh keep the normal collision form.
+	virtual bool BindBulletMesh() { return false; }
+	// Stable pane order for this model. Damage is a fraction of each pane's durability.
+	virtual u32 BindBulletGlass(u32& LayoutId) { return 0; }
+	virtual void SetBulletGlassDamage(const xr_vector<float>& Damage) {}
+	virtual bool TraceBullet(const Fmatrix& World, const Fvector& Start, const Fvector& Direction, float Range, u32 PreviousPane, bool Continuing, SkeletonBulletHit& Hit) { return false; }
+	virtual void AddBulletMark(const Fmatrix* World, IWallMarkArray* Marks, const SkeletonBulletHit& Hit, float Size) {}
+
 	// Permanent offsets in the undeformed model's bind pose, shared by all surfaces.
 	struct BodyDentSpan
 	{
@@ -298,14 +308,15 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 			return Nearest->Broken();
 		}
 	};
-	// Report one new break in bind space. Rendering never starts a sound.
+	// One bind-space impact per newly broken pane. Gameplay chooses the effects.
 	struct BodyDentGlassBreak
 	{
+		u32 Pane = u32(-1);
 		Fvector Position{};
 		u16 Bone = u16(-1);
 		float DisplacementSquared = 0.f;
 
-		// Track the loudest new failure, but hide every failed pane.
+		// Keep the strongest displacement on this pane, ignoring old failures.
 		bool CheckPoint(const Fvector& Point, u16 PointBone, const Fvector& Shift, float LimitSquared, bool WasBroken)
 		{
 			const float Distance = Shift.square_magnitude();
@@ -322,7 +333,8 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 			return true;
 		}
 	};
-	virtual BodyDentGlassBreak SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges) { return {}; }
+	virtual xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) { return {}; }
+	virtual bool GetGlassPaneSize(u32 Pane, Fvector& Size) const { return false; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

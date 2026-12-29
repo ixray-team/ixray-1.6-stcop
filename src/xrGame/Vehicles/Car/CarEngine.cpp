@@ -178,8 +178,11 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 
 	SyncServerRuntimeState();
 
-	for (SEngineDoor& Door : engine_door)
-		Door.ApplyEngineDoorState(b_engine_on);
+	// A late client chunk can change the target. Never teleport a live leaf.
+	if (EngineWasOn != b_engine_on && b_engine_on)
+	{
+		SwitchEngineDoors();
+	}
 }
 
 float CCar::EngineStartSuccessChance() const

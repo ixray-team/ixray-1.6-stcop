@@ -19,6 +19,7 @@
 #include "game_base_space.h"
 #include "Artefact.h"
 #include "HUDManager.h"
+#include "WeaponAim.h"
 #include "Vehicles/Car/Car.h"
 
 static const float VEL_MAX		= 10.f;
@@ -177,17 +178,20 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 				Device.transform_hud2world(fire_pos, fire_dir);
 			}
 
-			collide::rq_result RQ;
-			Fvector ray_trace_dir = Fvector().set(fire_pos).sub(Cameras().Position());
-			float ray_trace_len = ray_trace_dir.magnitude();
-			ray_trace_dir.normalize();
-
-			if (g_pGameLevel->ObjectSpace.RayPick(Cameras().Position(), ray_trace_dir, ray_trace_len, collide::rqtBoth, RQ, this))
+			Fvector ToMuzzle;
+			ToMuzzle.sub(fire_pos, Cameras().Position());
+			const float Length = ToMuzzle.magnitude();
+			if (Length > EPS_S)
 			{
-				fire_pos.sub(ray_trace_dir.mul(ray_trace_len - RQ.range + 0.01f));
+				ToMuzzle.mul(1.f / Length);
+				const float Obstacle = CWeaponAimQuery().Trace(Cameras().Position(), ToMuzzle, Length, this);
+				if (Obstacle < Length)
+				{
+					fire_pos.mad(Cameras().Position(), ToMuzzle, Obstacle - 0.01f);
+				}
 			}
 
-			float PickDist = HUD().GetCurrentRayQuery().range;
+			float PickDist = HUD().GetWeaponAimRange();
 			clamp(PickDist, 1.0f, 1000.0f);
 			const Fvector Target = Fvector(Cameras().Position()).mad(Cameras().Direction(), PickDist);
 			fire_dir.sub(Target, fire_pos).normalize_safe();
@@ -215,7 +219,7 @@ void CActor::g_fireParams(const CHudItem* pHudItem, Fvector& fire_pos, Fvector& 
 
 			if (pWeap->get_LastFD().dotproduct(Cameras().Direction()) >= 0.7f)
 			{
-				float pick_dist = HUD().GetCurrentRayQuery().range;
+				float pick_dist = HUD().GetWeaponAimRange();
 				clamp(pick_dist, 10.f, 1000.f);
 				Fvector picked_pos = Fvector(Cameras().Position()).mad(Cameras().Direction(), pick_dist);
 				fire_dir = Fvector().sub(picked_pos, fire_pos).normalize_safe();

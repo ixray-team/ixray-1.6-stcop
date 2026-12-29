@@ -64,7 +64,9 @@ struct BodyDentField
 		}
 	}
 
-	bool Sample(const Fvector& Position, Fvector& Shift, Fvector* Tangent = nullptr, Fvector* Binormal = nullptr) const;
+	template <bool Derivatives>
+	bool Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const;
+	bool Sample(const Fvector& Position, Fvector& Shift) const;
 	bool Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const;
 };
 
@@ -92,13 +94,19 @@ struct CKinematics::BodyDentState
 	xr_vector<Fvector> LocalOffsets;
 	xrCriticalSection Mutex;
 	BodyDentField Pending;
+	u32 Revision = 0;
 	xr_atomic_bool Dirty = false;
 	xr_vector<BodyDentField::Imprint> Posed;
 	xr_vector<IKinematics::BodyDentLight> PosedLights;
 	xr_vector<IKinematics::BodyDentHinge> PosedHinges;
-	xr_vector<const WindowLighting::GlassPiece*> PosedGlass;
+	// Either cause hides a pane. A glass-only update never changes the
+	// deformation revision or forces a full bullet mesh refit.
+	enum PaneFlag : u8 { Crushed = 1, Shot = 2 };
 	xr_vector<u8> PaneDamage;
-	IKinematics::BodyDentGlassBreak UpdateGlass(const WindowLighting::GlassLayout& Layout);
+	u32 GlassRevision = 0;
+	xr_atomic_bool GlassChanged = false;
+	void PublishGlass(const WindowLighting::GlassLayout& Layout);
+	xr_vector<IKinematics::BodyDentGlassBreak> UpdateGlass(const WindowLighting::GlassLayout& Layout, xr_vector<u8>* CrushedPanes);
 	xr_atomic_bool PoseChanged = false;
 	u32 PoseFrame = u32(-1);
 	void PreparePose();
@@ -119,6 +127,8 @@ struct CKinematics::BodyDentState
 
 	u32 Frame = u32(-1);
 	BodyDentField Current;
+	u32 DrawRevision = 0;
+	xr_vector<u8> MaskedGlassChildren;
 	xr_vector<xr_unique_ptr<BodyDentSurface>> Surfaces;
 
 	void PrepareDraw();

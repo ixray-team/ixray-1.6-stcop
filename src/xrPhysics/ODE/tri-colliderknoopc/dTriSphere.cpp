@@ -223,6 +223,7 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 		return 0;
 	const dReal* pos = dGeomGetPosition(Sphere);
 	dVector3 ContactNormal;
+	bool FaceSupport = false;
 #ifdef DEBUG_DRAW
 	const char* ContactFeature = "face";
 #endif
@@ -269,6 +270,7 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 		}
 
 		cast_fv(ContactNormal).set(Normal);
+		FaceSupport = Inside;
 		if (!Inside)
 		{
 			if (BestSquared > double(radius) * radius)
@@ -289,6 +291,13 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 			{
 				cast_fv(ContactNormal).set(BestOffset / Distance);
 			}
+			SeamFeature Candidate{};
+			Candidate.Normal = cast_fv(ContactNormal) * -1.f;
+			Candidate.Point = cast_fv(pos) + Candidate.Normal * radius;
+			Candidate.Depth = Depth;
+			Fvector Witness;
+			Witness.set(Center - BestOffset);
+			const bool Internal = CheckSeam(IsVertex, Feature, cast_fv(triAx), cast_fv(pos), Candidate, &Witness);
 			if (IsVertex)
 			{
 				VxToGlClTriState(Tri.verts[Feature]);
@@ -296,6 +305,11 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 			else
 			{
 				SideToGlClTriState(Tri.verts[Feature], Tri.verts[(Feature + 1) % 3]);
+			}
+			if (Internal)
+			{
+				PendingFeatures.push_back(Candidate);
+				return 0;
 			}
 		}
 	}
@@ -359,7 +373,7 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 
 	Contacts->normal[0] = -ContactNormal[0];
 #ifdef DEBUG_DRAW
-	ContactOrigin::Record(Contacts, 1, ContactFeature, cast_fv(triAx));
+	ContactOrigin::Record(Contacts, 1, ContactFeature, cast_fv(triAx), false, u32(I->tris_id), 0.f, 0.f, false, Seam);
 #endif
 	Contacts->normal[1] = -ContactNormal[1];
 	Contacts->normal[2] = -ContactNormal[2];
@@ -377,7 +391,54 @@ int dcTriListCollider::dTriSphere(const dReal* v0,
 		PHCallContactCallback(dGeomGetUserData(Sphere)->callback, T->T, Contacts);
 	}
 	SURFACE(Contacts, 0)->mode = Tri.material;
+	if (FaceSupport)
+	{
+		CylinderSupports.push_back({size_t(I - B), Contacts});
+	}
 	//////////////////////////////////
 	//	++OutTriCount;
 	return 1;
+}
+
+// A neighboring plane is a replacement only if the finite triangle actually
+// emitted a face contact. Defer this decision until both orders are equivalent.
+int dcTriListCollider::FinishSphereFeatures(dxGeom* Shape, dxGeom* Mesh, dContactGeom* Contacts, int Stride, int Count, int Limit)
+{
+	for (const auto& Feature : PendingFeatures)
+	{
+		if (Count >= Limit)
+		{
+			break;
+		}
+		const auto* End = Feature.Faces + Feature.Count;
+		if (std::any_of(CylinderSupports.begin(), CylinderSupports.end(), [&](const FaceContact& Support)
+		{
+			return std::find(Feature.Faces, End, Support.Face) != End;
+		}))
+		{
+			continue;
+		}
+		const auto& Face = B[Feature.Faces[0]];
+		auto* Point = CONTACT(Contacts, Count * Stride);
+		Point->g1 = Mesh;
+		Point->g2 = Shape;
+		cast_fv(Point->pos) = Feature.Point;
+		cast_fv(Point->normal) = Feature.Normal;
+		Point->depth = Feature.Depth;
+		SURFACE(Contacts, Count * Stride)->mode = Face.GetTri().material;
+		auto* Data = dGeomGetUserData(Shape);
+		Data->tri_material = Face.GetTri().material;
+		if (Data->callback)
+		{
+			PHCallContactCallback(Data->callback, Face, Point);
+		}
+#ifdef DEBUG_DRAW
+		auto Trace = Feature.Trace;
+		Trace.Fallback = true;
+		ContactOrigin::Record(Point, 1, Feature.Count == 2 ? "edge" : "vertex", Feature.FaceNormal,
+			false, u32(Face.tris_id), 0.f, 0.f, false, Trace);
+#endif
+		++Count;
+	}
+	return Count;
 }

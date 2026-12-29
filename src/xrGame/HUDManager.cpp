@@ -275,6 +275,11 @@ collide::rq_result&	CHUDManager::GetCurrentRayQuery	()
 	return m_pHUDTarget->GetRQ();
 }
 
+float CHUDManager::GetWeaponAimRange() const
+{
+	return m_pHUDTarget->GetWeaponAimRange();
+}
+
 #if defined(IXRAY_UNIT_TEST)
 u32 CHUDManager::TestTextTarget() const
 {

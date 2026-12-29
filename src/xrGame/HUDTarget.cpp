@@ -28,6 +28,7 @@
 #include "game_cl_single.h"
 #include "../xrEngine/CameraBase.h"
 #include "Vehicles/Car/Car.h"
+#include <algorithm>
 
 u32 C_ON_ENEMY = color_rgba(0xff,0,0,0x80);
 u32 C_ON_NEUTRAL = color_rgba(0xff,0xff,0x80,0x80);
@@ -93,34 +94,113 @@ void CHUDTarget::ShowCrosshair(bool b)
 {
 	m_bShowCrosshair = b;
 }
-//. fVisTransparencyFactor
-float fCurrentPickPower;
-ICF static bool pick_trace_callback(const collide::rq_result& result, LPVOID params)
-{
-	SPickParam*	pp			= (SPickParam*)params;
-//	collide::rq_result* RQ	= pp->RQ;
-	++pp->pass;
 
-	if(!result.IsStatic())
-	{	
-		pp->RQ				= result;
-		return false;
-	}else
+float CWeaponAimQuery::LimitByMesh(IKinematics& Model, const Fmatrix& World, const Fvector& Start, const Fvector& Direction, float Range)
+{
+	SkeletonBulletHit Hit;
+	return Model.TraceBullet(World, Start, Direction, Range, u32(-1), false, Hit) ? Hit.Distance : Range;
+}
+
+float CWeaponAimQuery::Trace(const Fvector& Start, const Fvector& Direction, float Range, CObject* Ignore, CCar* IgnoreCar, SPickParam* Interaction)
+{
+	PROF_EVENT("WeaponAim.Trace");
+	struct Query
 	{
-		//получить треугольник и узнать его материал
-		auto& T		= result.GetStatic()->get_tris()[result.element];
-		
-		SGameMtl* mtl = GMLib.GetMaterialByIdx(T.material);
-		pp->power		*= mtl->fVisTransparencyFactor;
-		if(pp->power>0.34f)
+		xr_vector<CCar*>& Cars;
+		CCar* IgnoreCar;
+		SPickParam* Interaction;
+		float Range;
+		float Visibility = 1.f;
+	} Data{ Cars, IgnoreCar, Interaction, Range };
+
+	// Gather broad-phase candidates even if an open door misses every
+	// physical box. Only the interaction pick needs the car's old shape.
+	const auto Collect = [](const collide::ray_defs&, CObject* Object, void* Context)
+	{
+		auto& Ray = *static_cast<Query*>(Context);
+		CCar* Car = Object->cast_car();
+		if (!Car)
 		{
 			return true;
 		}
-//.		if (mtl->Flags.is(SGameMtl::flPassable)) 
-//.			return true;
+		if (Car == Ray.IgnoreCar)
+		{
+			return Ray.Interaction != nullptr;
+		}
+		if (Car->UsesBulletMesh() && PKinematics(Car->Visual()))
+		{
+			Ray.Cars.push_back(Car);
+			return Ray.Interaction != nullptr;
+		}
+		return true;
+	};
+
+	const auto AcceptHit = [](const collide::rq_result& Hit, void* Context)
+	{
+		auto& Ray = *static_cast<Query*>(Context);
+		if (SPickParam* Pick = Ray.Interaction)
+		{
+			// Preserve the HUD's transparency threshold and freeze its original
+			// object, distance and visibility as soon as the use target is known.
+			if (Hit.IsStatic())
+			{
+				const auto& Triangle = Hit.GetStatic()->get_tris()[Hit.element];
+				Ray.Visibility *= GMLib.GetMaterialByIdx(Triangle.material)->fVisTransparencyFactor;
+			}
+			const bool Transparent = Hit.IsStatic() && Ray.Visibility > 0.34f;
+			if (!Pick->RQ.valid())
+			{
+				++Pick->pass;
+				Pick->power = Ray.Visibility;
+				if (!Transparent)
+				{
+					Pick->RQ = Hit;
+				}
+			}
+			if (Transparent)
+			{
+				return true;
+			}
+			if (!Hit.IsStatic())
+			{
+				const CObject* Object = Hit.GetDynamic();
+				if (Object == Ray.IgnoreCar || std::find(Ray.Cars.begin(), Ray.Cars.end(), Object) != Ray.Cars.end())
+				{
+					return true;
+				}
+			}
+		}
+		Ray.Range = Hit.range;
+		return false;
+	};
+
+	// Short muzzle checks and the extended reticle used RayPick, which
+	// stops at the nearest surface regardless of visual transparency.
+	u32 Flags = CDB::OPT_CULL;
+	if (!Interaction)
+	{
+		Flags |= CDB::OPT_ONLYNEAREST;
 	}
-	pp->RQ					= result;
-	return					false;
+	const collide::ray_defs Ray(Start, Direction, Range, Flags, collide::rqtBoth);
+	Level().ObjectSpace.RayQuery(Results, Ray, AcceptHit, &Data, Collect, Ignore);
+	Results.r_clear();
+
+	// Resolve meshes after the sorted world hits, outside the collision
+	// callbacks. Opaque cover bounds the costly skeleton queries.
+	for (CCar* Car : Cars)
+	{
+		const auto& Sphere = Car->SpatialComponent->sphere;
+		if (Car->getDestroy() || Start.distance_to_sqr(Sphere.P) > _sqr(Data.Range + Sphere.R))
+		{
+			continue;
+		}
+		if (IKinematics* Model = PKinematics(Car->Visual()))
+		{
+			Data.Range = LimitByMesh(*Model, Car->XFORM(), Start, Direction, Data.Range);
+		}
+	}
+	Cars.clear();
+	return Data.Range;
 }
 
 namespace
@@ -162,16 +242,15 @@ void CHUDTarget::CursorOnFrame ()
 			CameraPosition = Camera->Position();
 			CameraDirection = Camera->Direction();
 		}
-		collide::ray_defs	RD(CameraPosition, CameraDirection, pick_range, CDB::OPT_CULL, collide::rqtBoth);
-		RQR.r_clear			();
-		VERIFY				(!fis_zero(RD.dir.square_magnitude()));
-		
-		PP.power			= 1.0f;
-		PP.pass				= 0;
-
-		const bool Hit = Level().ObjectSpace.RayQuery(RQR, RD, pick_trace_callback, &PP, nullptr, Level().CurrentEntity());
-		if (Hit)
-			clamp			(PP.RQ.range, NEAR_LIM, PP.RQ.range);
+		VERIFY(!fis_zero(CameraDirection.square_magnitude()));
+		PP.power = 1.f;
+		PP.pass = 0;
+		const bool IgnoreCarrier = Car && (Car->HasWeaponActive() ||
+			(Car->IgnoresPersonalWeaponCarCollision() && Car->Owner() == actor));
+		CCar* IgnoreCar = IgnoreCarrier ? Car : nullptr;
+		AimRange = AimQuery.Trace(CameraPosition, CameraDirection, pick_range, Level().CurrentEntity(), IgnoreCar, &PP);
+		PP.RQ.range = std::max(PP.RQ.range, NEAR_LIM);
+		AimRange = std::max(AimRange, NEAR_LIM);
 
 		if (crosshair_mode == EXTENDED && actor && !(Car && Car->HasWeaponActive()))
 		{
@@ -199,8 +278,7 @@ void CHUDTarget::CursorOnFrame ()
 							Device.transform_hud2world(fire_pos, fire_dir);
 						}
 
-						collide::rq_result RQ;
-						const float distance = Level().ObjectSpace.RayPick(fire_pos, fire_dir, pick_range, collide::rqtBoth, RQ, Level().CurrentEntity()) ? RQ.range : pick_range;
+						const float distance = AimQuery.Trace(fire_pos, fire_dir, pick_range, Level().CurrentEntity(), IgnoreCar);
 						extended_inertia_target.mad(fire_pos, fire_dir, distance);
 						is_extended_inertia = true;
 					}
@@ -355,7 +433,7 @@ void CHUDTarget::Render()
 
 
 	Fvector picked;
-	(is_extended_inertia && !TurretActive) ? picked.set(extended_inertia_target) : picked.mad(from, dir, PP.RQ.range);
+	(is_extended_inertia && !TurretActive) ? picked.set(extended_inertia_target) : picked.mad(from, dir, AimRange);
 
 	Fvector4 projected;
 	Device.mFullTransform.transform(projected, picked);
@@ -413,9 +491,9 @@ void CHUDTarget::Render()
 	{
 		targetFont->SetColor(C);
 #ifdef DEBUG
-		targetFont->OutNext("%4.1f - %4.2f - %d", PP.RQ.range, PP.power, PP.pass);
+		targetFont->OutNext("%4.1f - %4.2f - %d", AimRange, PP.power, PP.pass);
 #else
-		targetFont->OutNext("%4.1f", PP.RQ.range);
+		targetFont->OutNext("%4.1f", AimRange);
 #endif
 	}
 }
@@ -429,6 +507,4 @@ void CHUDTarget::net_Relcase(CObject* O)
 	TestTextTarget = 0;
 #endif
 	}
-
-	RQR.r_clear	();
 }

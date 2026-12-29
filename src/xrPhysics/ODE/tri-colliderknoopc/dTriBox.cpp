@@ -3,6 +3,7 @@
 #include "dTriBox.h"
 #include "../ContactOrigin.h"
 #include "dcTriListCollider.h"
+#include "BoxTriangle.h"
 
 
 int dcTriListCollider::dSortedTriBox(
@@ -271,16 +272,16 @@ IC bool normalize_if_possible(dReal* v)
 
 namespace
 {
-	// A convex quad clipped against three side planes has at most seven
-	// vertices. Keep all geometry relative to the box center on large levels.
+	// A triangle clipped against six box planes has at most nine vertices.
+	// Keep all geometry relative to the box center on large levels.
 	struct SupportPolygon
 	{
-		Dvector Points[7];
+		Dvector Points[9];
 		int Count = 0;
 
 		void Append(const Dvector& Point)
 		{
-			if (Count < 7)
+			if (Count < 9)
 			{
 				Points[Count++] = Point;
 			}
@@ -313,11 +314,172 @@ namespace
 		}
 	};
 
+	// A large normal change needs a clear improvement over the face manifold.
+	constexpr float SupportGain(float Facing)
+	{
+		// Interpolate in cosine space around the old 15, 45 and 75 degree cuts.
+		const auto Ramp = [Facing](float Start, float End)
+		{
+			const float T = std::clamp((Start - Facing) / (Start - End), 0.f, 1.f);
+			return T * T * (3.f - 2.f * T);
+		};
+		return 0.05f + 0.10f * Ramp(0.995f, 0.937f) + 0.10f * Ramp(0.83f, 0.584f) + 0.15f * Ramp(0.43f, 0.088f);
+	}
+
+	constexpr bool PreferFiniteSupport(float Facing, float Depth, float Reference)
+	{
+		constexpr float MinGain = 0.001f;
+		const float Gain = SupportGain(Facing);
+		return Facing >= 0.f && Depth > 0.f && Reference - Depth > MinGain && Depth < Reference * (1.f - Gain);
+	}
+
+	static_assert(PreferFiniteSupport(0.f, 0.002f, 0.09f));
+	static_assert(!PreferFiniteSupport(0.f, 0.07f, 0.09f));
+	static_assert(!PreferFiniteSupport(0.99f, 0.001f, 0.0018f));
+	static_assert(!PreferFiniteSupport(-0.1f, 0.002f, 0.09f));
+
+	// Clip before choosing the endpoints so a remote triangle vertex cannot
+	// apply torque outside the box. A single available slot gets the midpoint.
+	u32 BoxTriangleWitnesses(const BoxTriangle::Box& Shape, const Fvector* Vertices, const Fvector& Normal,
+		const Fvector& FaceNormal, float SatDepth, dContactGeom* Contacts, int Stride, int Limit)
+	{
+		SupportPolygon Polygon, Scratch;
+		const Dvector Center(Shape.Center);
+		for (int I = 0; I < 3; ++I)
+		{
+			Polygon.Append(Dvector(Vertices[I]) - Center);
+		}
+		for (int I = 0; I < 3; ++I)
+		{
+			const Dvector Axis(Shape.Axis[I]);
+			const Dvector Extent = Axis * double(Shape.Half[I]);
+			Polygon.Clip(Extent * -1.0, Axis, Scratch);
+			Scratch.Clip(Extent, Axis * -1.0, Polygon);
+		}
+		if (!Polygon.Count)
+		{
+			return 0;
+		}
+		const Dvector Direction(Normal);
+		Dvector Along;
+		Along.crossproduct(Dvector(FaceNormal), Direction);
+		const auto* Extreme = std::max_element(Polygon.Points, Polygon.Points + Polygon.Count, [&](const auto& A, const auto& B)
+		{
+			return Direction.dotproduct(A) < Direction.dotproduct(B);
+		});
+		const double Peak = Direction.dotproduct(*Extreme);
+		// Measure from the box support plane, not from a remote triangle vertex.
+		const double Radius = Shape.Radius(Normal);
+		// For a nearly parallel box face its support corner overestimates
+		// penetration at the shallow end. Intersect that face along the SAT axis.
+		int Face = -1;
+		double Facing = 0.0;
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			const double Projection = Direction.dotproduct(Dvector(Shape.Axis[Axis]));
+			if (std::abs(Projection) > 0.999)
+			{
+				Face = Axis;
+				Facing = Projection;
+				break;
+			}
+		}
+		const auto DepthAt = [&](const Dvector& Point)
+		{
+			double Value = std::min(double(SatDepth), Radius + Direction.dotproduct(Point));
+			if (Face >= 0)
+			{
+				const double Offset = Point.dotproduct(Dvector(Shape.Axis[Face]));
+				const double Local = (Shape.Half[Face] + (Facing > 0.0 ? Offset : -Offset)) / std::abs(Facing);
+				const double Weight = std::min(1.0, (std::abs(Facing) - 0.999) / 0.0009);
+				Value += Weight * (std::min(Value, Local) - Value);
+			}
+			return Value;
+		};
+		const double Depth = std::min(double(SatDepth), Radius + Peak);
+		if (!(Depth > 0.0) || Limit < 1)
+		{
+			return 0;
+		}
+		const double Band = std::min(Depth * 0.25, std::clamp(Radius * 0.002, 1.e-5, 0.001));
+		const Dvector* Low = nullptr;
+		const Dvector* High = nullptr;
+		for (int Index = 0; Index < Polygon.Count; ++Index)
+		{
+			const auto& Point = Polygon.Points[Index];
+			if (Peak - Direction.dotproduct(Point) > Band || DepthAt(Point) <= 0.0)
+			{
+				continue;
+			}
+			if (!Low || Along.dotproduct(Point) < Along.dotproduct(*Low))
+			{
+				Low = &Point;
+			}
+			if (!High || Along.dotproduct(Point) > Along.dotproduct(*High))
+			{
+				High = &Point;
+			}
+		}
+		if (!Low)
+		{
+			return 0;
+		}
+		const auto Write = [&](dContactGeom* Contact, const Dvector& Point)
+		{
+			cast_fv(Contact->pos).set(Center + Point);
+			Contact->depth = float(DepthAt(Point));
+		};
+		const double MinSpan = std::clamp(Radius * 0.005, 0.001, 0.005);
+		if (Limit >= 2 && Low->distance_to_sqr(*High) > MinSpan * MinSpan)
+		{
+			if (DepthAt(*High) > DepthAt(*Low))
+			{
+				std::swap(Low, High);
+			}
+			Write(Contacts, *Low);
+			Write(CONTACT(Contacts, Stride), *High);
+			return 2;
+		}
+		Write(Contacts, (*Low + *High) * 0.5);
+		return 1;
+	}
+
 	struct SupportPoint
 	{
 		Dvector Offset;
 		double Depth;
 	};
+
+	bool ClipEdgeToBox(const Dvector& From, const Dvector& Delta, const Dvector* Axes, const dReal* HalfSize,
+		int SkipAxis, double& First, double& Last)
+	{
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			if (Axis == SkipAxis)
+			{
+				continue;
+			}
+			const double Offset = Axes[Axis].dotproduct(From);
+			const double Step = Axes[Axis].dotproduct(Delta);
+			if (std::abs(Step) < 1.e-12)
+			{
+				if (std::abs(Offset) > HalfSize[Axis])
+				{
+					return false;
+				}
+				continue;
+			}
+			const double A = (-HalfSize[Axis] - Offset) / Step;
+			const double B = (HalfSize[Axis] - Offset) / Step;
+			First = std::max(First, std::min(A, B));
+			Last = std::min(Last, std::max(A, B));
+			if (First > Last)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
 
 	// An edge almost parallel to a box face can support both ends of its
 	// intersection with that face. A single SAT witness flips ends as the
@@ -352,30 +514,9 @@ namespace
 		const Dvector Delta = Dvector(cast_fv(End)) - Dvector(cast_fv(Start));
 		double First = 0.0;
 		double Last = 1.0;
-		for (int Axis = 0; Axis < 3; ++Axis)
+		if (!ClipEdgeToBox(From, Delta, Axes, HalfSize, Face, First, Last))
 		{
-			if (Axis == Face)
-			{
-				continue;
-			}
-			const double Offset = Axes[Axis].dotproduct(From);
-			const double Step = Axes[Axis].dotproduct(Delta);
-			if (std::abs(Step) < 1.e-12)
-			{
-				if (std::abs(Offset) > HalfSize[Axis])
-				{
-					return 0;
-				}
-				continue;
-			}
-			const double A = (-HalfSize[Axis] - Offset) / Step;
-			const double B = (HalfSize[Axis] - Offset) / Step;
-			First = std::max(First, std::min(A, B));
-			Last = std::min(Last, std::max(A, B));
-			if (First > Last)
-			{
-				return 0;
-			}
+			return 0;
 		}
 
 		// Prefer the deeper endpoint when only one contact is available.
@@ -493,6 +634,90 @@ namespace
 		}
 		return Selected;
 	}
+}
+
+#ifdef IXRAY_UNIT_TEST
+bool dcTriListCollider::TestBoxRim()
+{
+	float Previous = SupportGain(1.f);
+	for (int Step = 1; Step <= 10000; ++Step)
+	{
+		const float Gain = SupportGain(1.f - Step * 0.0001f);
+		if (Gain < Previous - 1.e-6f || Gain - Previous > 0.0003f)
+		{
+			return false;
+		}
+		Previous = Gain;
+	}
+	// A long rim grazes a slightly yawed box. Both ends must survive, with
+	// the shallow end changing sides as the yaw crosses zero.
+	const Fvector Up(0.f, 1.f, 0.f), Outward(-1.f, 0.f, 0.f);
+	for (float Origin : {0.f, 1024.f})
+	{
+		const Fvector V[] = {{Origin, 0.f, -4.f}, {Origin, 0.f, 4.f}, {Origin + 2.f, 0.f, 0.f}};
+		BoxTriangle::Box Shape;
+		Shape.Center.set(Origin - 0.49f, 0.1f, 0.f);
+		Shape.Half.set(0.5f, 0.2f, 1.f);
+		Shape.Axis[1] = Up;
+		for (int Step = -10; Step <= 10; ++Step)
+		{
+			const float Angle = Step * 0.0001f;
+			Shape.Axis[0].set(std::cos(Angle), 0.f, -std::sin(Angle));
+			Shape.Axis[2].set(std::sin(Angle), 0.f, std::cos(Angle));
+			const float Depth = Shape.Radius(Outward) - (Origin - Shape.Center.x);
+			dContact Points[2]{};
+			if (BoxTriangleWitnesses(Shape, V, Outward, Up, Depth, &Points[0].geom, sizeof(dContact), 2) != 2 ||
+				std::abs(Points[0].geom.pos[2] - Points[1].geom.pos[2]) < 1.99f ||
+				std::abs(Points[0].geom.depth - Points[1].geom.depth - 2.f * std::abs(Angle)) > 1.e-5f || Points[1].geom.depth <= 0.f)
+			{
+				return false;
+			}
+			Points[1].geom.depth = -1.f;
+			if (BoxTriangleWitnesses(Shape, V, Outward, Up, Depth, &Points[0].geom, sizeof(dContact), 1) != 1 ||
+				std::abs(Points[0].geom.pos[2]) > 0.001f || Points[1].geom.depth != -1.f)
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+#endif
+
+bool dcTriListCollider::CheckBoxEdge(int Edge, const Fvector (&Vertices)[3], const BoxTriangle::Box& Shape, const Fvector& FaceNormal,
+	SeamFeature& Feature, const Fvector* Witness)
+{
+	// A single witness can miss an exposed end. For a point contact keep
+	// the original witness test, or require a full edge if there is none.
+	const Dvector Start(Vertices[Edge]);
+	const Dvector Delta = Dvector(Vertices[(Edge + 1) % 3]) - Start;
+	const Dvector Axes[] = {Dvector(Shape.Axis[0]), Dvector(Shape.Axis[1]), Dvector(Shape.Axis[2])};
+	EdgeCoverage Coverage;
+	const bool HasSpan = ClipEdgeToBox(Start - Dvector(Shape.Center), Delta, Axes, cast_fp(Shape.Half), -1, Coverage.First, Coverage.Last) &&
+		Coverage.Last > Coverage.First;
+	return CheckSeam(false, Edge, FaceNormal, Shape.Center, Feature, HasSpan ? nullptr : Witness, HasSpan ? &Coverage : nullptr);
+}
+
+bool dcTriListCollider::IsInternalBoxSupport(const Fvector (&Vertices)[3], const BoxTriangle::Box& Shape, const Fvector& FaceNormal, const Fvector& Outward)
+{
+	SeamFeature Feature{};
+	Feature.Normal = Outward * -1.f;
+	const auto& Center = Shape.Center;
+	const bool Exhausted = size_t(E - B) > SeamScanBudget && E - B >= 2;
+	float Projection[3];
+	for (int Index = 0; Index < 3; ++Index)
+	{
+		Projection[Index] = Outward.dotproduct(Vertices[Index] - Center);
+	}
+	const auto Peak = std::max_element(Projection, Projection + 3);
+	for (int Edge = 0; Edge < 3; ++Edge)
+	{
+		if (*Peak - Projection[Edge] <= EPS_S && *Peak - Projection[(Edge + 1) % 3] <= EPS_S)
+		{
+			return CheckBoxEdge(Edge, Vertices, Shape, FaceNormal, Feature) || Exhausted;
+		}
+	}
+	return CheckSeam(true, int(Peak - Projection), FaceNormal, Center, Feature) || Exhausted;
 }
 
 // Only compare accepted contacts from this box/mesh query. At a shared vertex
@@ -795,6 +1020,20 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		}
 	}
 
+#ifdef DEBUG_DRAW
+	bool FiniteSupport = false;
+#endif
+	const auto GetBox = [&]()
+	{
+		BoxTriangle::Box Shape;
+		Shape.Center = cast_fv(p);
+		Shape.Half = cast_fv(hside);
+		for (int Axis = 0; Axis < 3; ++Axis)
+		{
+			Shape.Axis[Axis].set(R[Axis], R[4 + Axis], R[8 + Axis]);
+		}
+		return Shape;
+	};
 	bool ClipSupport = CollisionFixes && !Flat && code == 0;
 	if (ClipSupport)
 	{
@@ -804,6 +1043,35 @@ depth##ox=sidePr-dFabs(dist##ox);\
 			return 0;
 		}
 		cast_fv(norm).invert(cast_fv(triAx));
+		// The legacy axis tests require a valid vertex/edge pair and can miss
+		// a separating axis. Recheck the finite triangle, not the infinite plane.
+		const auto Shape = GetBox();
+		const Fvector Vertices[] = {cast_fv(v0), cast_fv(v1), cast_fv(v2)};
+		auto Separation = BoxTriangle::Measure(Shape, Vertices, cast_fv(triAx));
+		if (Separation.Gap > EPS_S)
+		{
+			return 0;
+		}
+		// Keep the original manifold on near ties and never push into a one-sided face.
+		const float ReferenceDepth = contact->depth; // ClipBoxSupport selects the deepest point first.
+		const auto& FaceNormal = cast_fv(triAx);
+		if (Separation.Gap < 0.f && Separation.Normal.dotproduct(FaceNormal) < 0.f)
+		{
+			Separation = BoxTriangle::Measure(Shape, Vertices, FaceNormal, true);
+		}
+		const bool Prefer = PreferFiniteSupport(Separation.Normal.dotproduct(FaceNormal), -Separation.Gap, ReferenceDepth);
+		if (Prefer && !IsInternalBoxSupport(Vertices, Shape, FaceNormal, Separation.Normal))
+		{
+			const u32 Count = BoxTriangleWitnesses(Shape, Vertices, Separation.Normal, FaceNormal, -Separation.Gap, contact, skip, flags & NUMC_MASK);
+			if (Count)
+			{
+				ret = Count;
+#ifdef DEBUG_DRAW
+				FiniteSupport = true;
+#endif
+				cast_fv(norm).invert(Separation.Normal);
+			}
+		}
 	}
 	else if (code == 0)
 	{
@@ -1065,7 +1333,31 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		return 0;
 
 
-	if (CollisionFixes && code >= 10)
+	if (CollisionFixes && code > 0 && !Flat)
+	{
+		const bool Vertex = code <= 9;
+		const int Index = Vertex ? (code - 1) % 3 : (code - 10) / 3;
+		SeamFeature Feature{cast_fv(pos), cast_fv(norm), outDepth, 0, {}};
+		const Fvector Vertices[] = {cast_fv(v0), cast_fv(v1), cast_fv(v2)};
+		const bool Internal = Vertex ? CheckSeam(true, Index, cast_fv(triAx), cast_fv(p), Feature) :
+			CheckBoxEdge(Index, Vertices, GetBox(), cast_fv(triAx), Feature, &Feature.Point);
+		if (Internal)
+		{
+			// Only replace a false feature when the finite source face actually
+			// supports the box. Never drop the original SAT contact on failure.
+			const int Count = ClipBoxSupport(v0, v1, v2, triAx, p, R, hside, contact, skip, std::clamp(flags & NUMC_MASK, 1, 4));
+			if (Count > 0)
+			{
+				cast_fv(norm).invert(cast_fv(triAx));
+				ret = Count;
+				ClipSupport = true;
+			}
+#ifdef DEBUG_DRAW
+			Seam.Fallback = !ClipSupport;
+#endif
+		}
+	}
+	if (CollisionFixes && code >= 10 && !ClipSupport)
 	{
 		const int Edge = (code - 10) / 3;
 		if (gl_cl_tries_state[I - B].test(u8(fl_engaged_s0 << Edge)))
@@ -1107,8 +1399,17 @@ depth##ox=sidePr-dFabs(dist##ox);\
 		const float Tolerance = std::min(0.0005f, 0.002f * std::min({hside[0], hside[1], hside[2]}));
 		ret = FilterBoxContacts(size_t(I - B), contact, skip, ret, Tolerance);
 	}
-#ifdef DEBUG_DRAW
-	ContactOrigin::Record(contact, ret, code == 0 ? "face" : code <= 9 ? "vertex" : "edge", cast_fv(triAx));
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (ContactOrigin::Base && ret)
+	{
+		const auto Probe = GetBox();
+		const Fvector Points[] = {cast_fv(v0), cast_fv(v1), cast_fv(v2)};
+		const auto& FaceNormal = cast_fv(triAx);
+		const float PlaneDepth = Probe.Radius(FaceNormal) - FaceNormal.dotproduct(Probe.Center - Points[0]);
+		const auto Sat = BoxTriangle::Measure(Probe, Points, FaceNormal);
+		ContactOrigin::Record(contact, ret, FiniteSupport ? "finite" : Seam.Internal && !Seam.Fallback ? "face-seam" : code == 0 ? "face" : code <= 9 ? "vertex" : "edge",
+			FaceNormal, false, u32(T->T.tris_id), PlaneDepth, -Sat.Gap, Flat, Seam);
+	}
 #endif
 	if (ret && dGeomGetUserData(o1)->callback)
 	{

@@ -431,7 +431,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fve
 	return result;
 }
 extern bool ps_r__WallmarkDyn;
-void CWallmarksEngine::AddSkeletonWallmark	(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size)
+void CWallmarksEngine::AddSkeletonWallmark	(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size, const SkeletonBulletHit* Hit)
 {	
 	if(!ps_r__WallmarkDyn || RImplementation.phase != CRender::PHASE_NORMAL)				return;
 	// optimization cheat: don't allow wallmarks more than 50 m from viewer/actor
@@ -439,7 +439,14 @@ void CWallmarksEngine::AddSkeletonWallmark	(const Fmatrix* xf, CKinematics* obj,
 
 	VERIFY					(obj&&xf&&(size>EPS_L));
 	lock.Enter				();
-	obj->AddWallmark		(xf,start,dir,sh,size);
+	if (Hit)
+	{
+		obj->ProjectBulletMark(xf, sh, *Hit, size);
+	}
+	else
+	{
+		obj->AddWallmark(xf, start, dir, sh, size);
+	}
 	lock.Leave				();
 }
 

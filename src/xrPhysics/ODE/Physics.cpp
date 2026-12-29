@@ -5,8 +5,11 @@
 #include "console_vars.h"
 #include <cfloat>
 #include "tri-colliderknoopc/dTriList.h"
+#include "dcylinder/dCylinder.h"
+#include "dRayMotions.h"
 #include "PHContactBodyEffector.h"
 #include "ContactOrigin.h"
+#include "ContactValidity.h"
 #include "../../xrEngine/GameMtlLib.h"
 #include "PHCollideValidator.h"
 #include "PHAICharacter.h"
@@ -114,6 +117,46 @@ void SetContactBodyFlotation(dBodyID Body, const dContact& Contact, SGameMtl* Ma
 
 namespace
 {
+	enum class ContactSide { Special, Level, StaticShape, Body };
+
+	ContactSide ClassifyContactSide(dGeomID Geometry, bool Level, const dxGeomUserData* Data, bool StaticShellPair)
+	{
+		if (Level)
+		{
+			return ContactSide::Level;
+		}
+		if (Data && Data->ph_object && Data->ph_object->CastType() == CPHObject::tpCharacter)
+		{
+			return ContactSide::Special;
+		}
+		const int Type = dGeomGetClass(retrieveGeom(Geometry));
+		if (Type != dBoxClass && Type != dSphereClass && Type != dCylinderClassUser)
+		{
+			return ContactSide::Special;
+		}
+		if (dGeomGetBody(Geometry))
+		{
+			return ContactSide::Body;
+		}
+		return StaticShellPair ? ContactSide::StaticShape : ContactSide::Special;
+	}
+
+	constexpr bool UseContactFixes(ContactSide First, ContactSide Second)
+	{
+		return First != ContactSide::Special && Second != ContactSide::Special &&
+			(First == ContactSide::Body || Second == ContactSide::Body);
+	}
+
+	static_assert(UseContactFixes(ContactSide::Level, ContactSide::Body));
+	static_assert(UseContactFixes(ContactSide::Body, ContactSide::Level));
+	static_assert(UseContactFixes(ContactSide::Body, ContactSide::Body));
+	static_assert(UseContactFixes(ContactSide::StaticShape, ContactSide::Body));
+	static_assert(UseContactFixes(ContactSide::Body, ContactSide::StaticShape));
+	static_assert(!UseContactFixes(ContactSide::StaticShape, ContactSide::Level));
+	static_assert(!UseContactFixes(ContactSide::StaticShape, ContactSide::Special));
+	static_assert(!UseContactFixes(ContactSide::Body, ContactSide::Special));
+	static_assert(!UseContactFixes(ContactSide::Special, ContactSide::Level));
+
 	void AlignFrictionToSlip(dContact& Contact, dBodyID First, dBodyID Second)
 	{
 		// Wheel callbacks and other directional surfaces own their tangent basis.
@@ -211,7 +254,7 @@ XRPHYSICS_API bool ValidateFrictionDirectionForTest()
 }
 #endif
 
-IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,CPHIsland* world,const int &MAX_CONTACTS, bool SelfCollide = false)
+IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,CPHIsland* world,const int &MAX_CONTACTS, bool SelfCollide = false, bool StaticShellPair = false)
 {
 	constexpr dReal SelfContactErp = 0.2f;
 	constexpr dReal SelfContactCfm = 0.0001f;
@@ -250,10 +293,18 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 	int i;
 	
 
-	const bool AlignFriction = n > 0 && ph_console::FrictionFixesEnabled();
+	const bool FixesEnabled = n > 0 && ph_console::CollisionFixesEnabled();
+	// Motion rays replace the hit geom with their owner. Their depth is a ray
+	// distance, so check the query inputs before inspecting individual contacts.
+	const bool FixOrdinaryContacts = FixesEnabled && !SelfCollide &&
+		dGeomGetClass(o1) != dRayMotionsClassUser && dGeomGetClass(o2) != dRayMotionsClassUser;
 	for(i = 0; i < n; ++i)
 	{
 		dContact				&c		=contacts[i];
+		if (!ContactValidity::Contact(c.geom))
+		{
+			continue;
+		}
 		CPHContact				contact(c);
 		dContactGeom			&cgeom	=c.geom;
 		dSurfaceParameters		&surface=c.surface;
@@ -357,6 +408,9 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 
 		}
 	
+#ifdef DEBUG_DRAW
+		const bool MaterialAllowed = do_collide;
+#endif
 		if(flags_1.test(SGameMtl::flBounceable)&&flags_2.test(SGameMtl::flBounceable)&&!SelfCollide)
 		{
 			surface.mode		|=	dContactBounce;
@@ -375,6 +429,14 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			}
 		}
 
+#ifdef DEBUG_DRAW
+		const bool CallbackAllowed = do_collide;
+#endif
+		const bool OrdinaryContact = FixOrdinaryContacts &&
+			((usr_data_1 && (usr_data_1->pushing_neg || usr_data_1->pushing_b_neg)) ||
+				(usr_data_2 && (usr_data_2->pushing_neg || usr_data_2->pushing_b_neg))) &&
+			UseContactFixes(ClassifyContactSide(g1, is_tri_1, usr_data_1, StaticShellPair),
+				ClassifyContactSide(g2, is_tri_2, usr_data_2, StaticShellPair));
 		if(usr_data_2){
 			usr_data_2->pushing_b_neg	=	usr_data_2->pushing_b_neg	&& !GMLibrary().GetMaterialByIdx(usr_data_2->b_neg_tri.GetTri().material)->Flags.test(SGameMtl::flPassable);
 			usr_data_2->pushing_neg		=	usr_data_2->pushing_neg		&& !GMLibrary().GetMaterialByIdx(usr_data_2->neg_tri.GetTri().material)->Flags.test(SGameMtl::flPassable);
@@ -388,19 +450,30 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 		if(usr_data_1){ 
 			usr_data_1->pushing_b_neg	=	usr_data_1->pushing_b_neg	&& !GMLibrary().GetMaterialByIdx(usr_data_1->b_neg_tri.GetTri().material)->Flags.test(SGameMtl::flPassable);
 			usr_data_1->pushing_neg		=	usr_data_1->pushing_neg		&& !GMLibrary().GetMaterialByIdx(usr_data_1->neg_tri.GetTri().material)->Flags.test(SGameMtl::flPassable);
-			pushing_neg=usr_data_1->pushing_b_neg||usr_data_1->pushing_neg;
+			pushing_neg = (OrdinaryContact && pushing_neg) || usr_data_1->pushing_b_neg || usr_data_1->pushing_neg;
 			if(usr_data_1->ph_object){
 				usr_data_1->ph_object->InitContact(&c,do_collide,material_idx_1,material_idx_2);
 
 			}
 		}
 
-		if (pushing_neg) {
+#ifdef DEBUG_DRAW
+		const dReal OriginalErp = (surface.mode & dContactSoftERP) ? surface.soft_erp : dxWorld::global_erp;
+		dJointID TraceJoint = nullptr;
+#endif
+		// Keep material and tire friction during recovery, including the second tangent.
+		if (pushing_neg && !OrdinaryContact)
+		{
 #if defined(IXR_X64) || defined(IXR_ARM64)
 			surface.mu = FLT_MAX;
 #else
 			surface.mu = dInfinity;
 #endif
+		}
+		// Object callbacks and InitContact can edit the original geometry.
+		if (!ContactValidity::Contact(cgeom))
+		{
+			continue;
 		}
 		const bool Accepted = do_collide && collided_contacts < MAX_CONTACTS;
 		if (Accepted)
@@ -408,7 +481,7 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			++collided_contacts;
 			const dBodyID First = dGeomGetBody(g1);
 			const dBodyID Second = dGeomGetBody(g2);
-			if (AlignFriction)
+			if (FixesEnabled)
 			{
 				AlignFrictionToSlip(c, First, Second);
 			}
@@ -422,15 +495,37 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 			const bool StaticFirst = First && Second && IsActorGeometry(usr_data_2) && CPHShell::UsesStaticActorContact(usr_data_1);
 			const bool StaticSecond = First && Second && IsActorGeometry(usr_data_1) && CPHShell::UsesStaticActorContact(usr_data_2);
 			dJointAttach(contact_joint, StaticFirst ? nullptr : First, StaticSecond ? nullptr : Second);
+#ifdef DEBUG_DRAW
+			TraceJoint = contact_joint;
+#endif
 		}
 #ifdef DEBUG_DRAW
 		if (TraceContacts)
 		{
 			auto& Origin = ContactOrigin::Entries[i];
+			Origin.Pushing = pushing_neg;
+			Origin.Decision = Accepted ? "accepted" : do_collide ? "joint-limit" : CallbackAllowed ? "init-contact" :
+				MaterialAllowed ? "callback" : "passable";
+			Origin.Friction = surface.mu;
+			Origin.OriginalErp = OriginalErp;
+			const auto NormalSpeed = [&](dBodyID Body)
+			{
+				dVector3 Velocity{};
+				if (Body)
+				{
+					dBodyGetPointVel(Body, cgeom.pos[0], cgeom.pos[1], cgeom.pos[2], Velocity);
+				}
+				return dDOT(Velocity, cgeom.normal);
+			};
+			Origin.RelativeNormalSpeed = NormalSpeed(dGeomGetBody(g1)) - NormalSpeed(dGeomGetBody(g2));
+			Origin.EffectiveErp = (surface.mode & dContactSoftERP) ? surface.soft_erp : dxWorld::global_erp;
+			const dReal Depth = std::max(dReal(0), cgeom.depth - dxWorld::contactp.min_depth);
+			Origin.CorrectionSpeed = Accepted ? std::min(dxWorld::contactp.max_vel, Origin.EffectiveErp * Depth / fixed_step) : 0.f;
 			for (bool Side : {false, true})
 			{
 				if (const auto Observe = contact.Observers[Side])
 				{
+					ContactOrigin::Identify(Origin, dGeomGetBody(Side ? g1 : g2), Side ? g1 : g2, dGeomGetBody(Side ? g2 : g1), TraceJoint);
 					Observe(contact, Side, Origin, Accepted);
 				}
 			}
@@ -442,7 +537,9 @@ IC static int CollideIntoGroup(dGeomID o1, dGeomID o2,dJointGroupID jointGroup,C
 
 void NearCallback(CPHObject* obj1,CPHObject* obj2, dGeomID o1, dGeomID o2)
 {	
-	if (obj1->CastType() == CPHObject::tpCharacter && obj2->CastType() == CPHObject::tpCharacter)
+	const auto FirstType = obj1->CastType();
+	const auto SecondType = obj2->CastType();
+	if (FirstType == CPHObject::tpCharacter && SecondType == CPHObject::tpCharacter)
 	{
 		const auto* First = static_cast<CPHCharacter*>(obj1)->CastAICharacter();
 		const auto* Second = static_cast<CPHCharacter*>(obj2)->CastAICharacter();
@@ -457,7 +554,8 @@ void NearCallback(CPHObject* obj1,CPHObject* obj2, dGeomID o1, dGeomID o2)
 	obj2->near_callback(obj1);
 	int MAX_CONTACTS=-1;
 	if(!island1->CanMerge(island2,MAX_CONTACTS)) return;
-	if(CollideIntoGroup(o1,o2,ph_world->GetContactGroup(),island1,MAX_CONTACTS)!=0)
+	const bool StaticShellPair = FirstType == CPHObject::tpStaticShell || SecondType == CPHObject::tpStaticShell;
+	if(CollideIntoGroup(o1,o2,ph_world->GetContactGroup(),island1,MAX_CONTACTS,false,StaticShellPair)!=0)
 	{	
 		obj1->MergeIsland(obj2);
 		if(!obj2->is_active())obj2->EnableObject(obj1);

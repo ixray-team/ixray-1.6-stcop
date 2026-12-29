@@ -99,6 +99,7 @@ void CParticlesObject::Play(bool bHudMode)
 		return;
 
 	IParticleCustom* V = renderable.visual->dcast_ParticleCustom(); VERIFY(V);
+	ApplyVehicleParent();
 	V->SetHudMode(bHudMode);
 	V->Play();
 
@@ -181,7 +182,18 @@ void CParticlesObject::Update(u32 _dt, CFrustum* viewbase)
 
 	if (IParticleCustom* V = renderable.visual ? renderable.visual->dcast_ParticleCustom() : NULL)
 	{
-		V->OnFrame(_dt);
+		if (Emitter)
+		{
+			ApplyVehicleParent();
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+			PROF_EVENT("Car.Particles.Simulate");
+#endif
+			V->OnFrame(_dt);
+		}
+		else
+		{
+			V->OnFrame(_dt);
+		}
 
 		// UpdateSpatial (+ workaround occasional bug inside particle-system)
 		vis_data& vis = renderable.visual->getVisData();
@@ -307,6 +319,44 @@ bool CParticlesObject::GetHudMode()
 	IParticleCustom* V = renderable.visual->dcast_ParticleCustom();
 	VERIFY(V);
 	return V->GetHudMode();
+}
+
+void CParticlesObject::QueueVehicleParent(const Fmatrix& Transform, const Fvector& Velocity)
+{
+	// The car initializes the mailbox before first Play. Never hold its lock
+	// while calling into the renderer or running the particle simulation.
+	if (!Emitter)
+	{
+		Emitter = xr_make_unique<VehicleParent>();
+	}
+	xrCriticalSectionGuard Guard(&Emitter->Lock);
+	Emitter->Transform = Transform;
+	Emitter->Velocity = Velocity;
+	Emitter->Pending = true;
+}
+
+void CParticlesObject::ApplyVehicleParent()
+{
+	if (!Emitter)
+	{
+		return;
+	}
+	Fmatrix Transform;
+	Fvector Velocity;
+	{
+		xrCriticalSectionGuard Guard(&Emitter->Lock);
+		if (!Emitter->Pending)
+		{
+			return;
+		}
+		Transform = Emitter->Transform;
+		Velocity = Emitter->Velocity;
+		Emitter->Pending = false;
+	}
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	PROF_EVENT("Car.Particles.ApplyParent");
+#endif
+	UpdateParent(Transform, Velocity);
 }
 
 void CParticlesObject::UpdateParent(const Fmatrix& m, const Fvector& vel)

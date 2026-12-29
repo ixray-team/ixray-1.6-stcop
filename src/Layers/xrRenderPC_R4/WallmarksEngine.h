@@ -11,6 +11,7 @@ namespace WallmarksEngine {
 class CSkeletonWallmark;
 class CKinematics;
 
+struct SkeletonBulletHit;
 class CWallmarksEngine
 {
 public:
@@ -120,7 +121,7 @@ public:
 	static_wallmark*	AddOrientedStaticWallmark	(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil = 0.02f, bool ReplaceSimilar = true);
 	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float w, float h, float r, Flags8 flags);
 	void				AddSkeletonWallmark		(intrusive_ptr<CSkeletonWallmark> wm);
-	void				AddSkeletonWallmark		(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size);
+	void				AddSkeletonWallmark		(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size, const SkeletonBulletHit* Hit = nullptr);
 
 	// render
 	void				Render					(bool UpdateLifetime = true);

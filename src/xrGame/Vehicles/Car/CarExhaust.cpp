@@ -67,7 +67,7 @@ void CCar::SExhaust::Init()
 			// Fixed-step position smoothing lags rendered particles behind a
 			// moving emitter; live updates render the simulated positions directly.
 			p_pgobject->SetLiveUpdate(true);
-			p_pgobject->UpdateParent(pcar->XFORM(), zero_vel);
+			p_pgobject->QueueVehicleParent(pcar->XFORM(), zero_vel);
 		}
 	}
 
@@ -80,7 +80,7 @@ void CCar::SExhaust::Init()
 		{
 			p_pgobject_damaged->SetParentMotionOverride(ParentMotionOverride);
 			p_pgobject_damaged->SetLiveUpdate(true);
-			p_pgobject_damaged->UpdateParent(pcar->XFORM(), zero_vel);
+			p_pgobject_damaged->QueueVehicleParent(pcar->XFORM(), zero_vel);
 		}
 	}
 
@@ -92,7 +92,7 @@ void CCar::SExhaust::Init()
 		{
 			p_pgobject_nitro->SetParentMotionOverride(ParentMotionOverride);
 			p_pgobject_nitro->SetLiveUpdate(true);
-			p_pgobject_nitro->UpdateParent(pcar->XFORM(), zero_vel);
+			p_pgobject_nitro->QueueVehicleParent(pcar->XFORM(), zero_vel);
 		}
 	}
 }
@@ -130,7 +130,10 @@ void CCar::SExhaust::Update()
 
 	if (ActiveExhaust != nullptr)
 	{
-		ActiveExhaust->UpdateParent(BI_M, velocity);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		PROF_EVENT("Car.Exhaust.Queue");
+#endif
+		ActiveExhaust->QueueVehicleParent(BI_M, velocity);
 	}
 
 	if (pcar->m_nitro && p_pgobject_nitro)
@@ -143,7 +146,10 @@ void CCar::SExhaust::Update()
 			BI_N.i.mul(pcar->m_nitro_particle_scale);
 			BI_N.c = nitro_c;
 		}
-		p_pgobject_nitro->UpdateParent(BI_N, velocity);
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+		PROF_EVENT("Car.Nitro.Queue");
+#endif
+		p_pgobject_nitro->QueueVehicleParent(BI_N, velocity);
 	}
 }
 
@@ -188,6 +194,9 @@ void CCar::SExhaust::Play()
 
 bool CCar::SExhaust::Refresh()
 {
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	PROF_EVENT("Car.Exhaust.Refresh");
+#endif
 	CParticlesObject* ActiveExhaust = SelectExhaustForPlayback();
 	if (ActiveExhaust == nullptr)
 	{

@@ -320,6 +320,7 @@ void CCar::save(NET_Packet& output_packet)
 	output_packet.w_u32(CarSeatStateMagic);
 	output_packet.w_u8(u8(m_current_seat + 1));
 	SaveBodyDents(output_packet);
+	BulletGlass.Save(output_packet);
 }
 
 void CCar::load(IReader& input_packet)
@@ -379,6 +380,7 @@ void CCar::load(IReader& input_packet)
 		const u8 SavedSeat = input_packet.r_u8();
 		m_pending_seat = s16(SavedSeat) - 1;
 		LoadBodyDents(input_packet);
+		BulletGlass.Load(input_packet);
 	}
 	else
 	{
@@ -452,6 +454,7 @@ void CCar::Serialize(ISaveObject& Object)
 		}
 
 		SerializeBodyDents(Object);
+		BulletGlass.Serialize(Object);
 
 		BEGIN_CHUNK(Object, "CCar::seat_state")
 		{
@@ -471,7 +474,7 @@ void CCar::cb_Steer(CBoneInstance* B)
 	CCar* C = static_cast<CCar*>(B->callback_param());
 	Fmatrix m;
 
-	m.rotateZ(C->m_steer_angle);
+	m.rotateZ(C->VisualSteerAngle);
 	B->mTransform.mulB_43(m);
 }
 
@@ -483,7 +486,7 @@ void CCar::cb_Steer_factor(CBoneInstance* B)
 	CCar*	C			= static_cast<CCar*>(B->callback_param());
 	Fmatrix m;
 
-	m.rotateZ(C->m_steer_angle * C->m_steer_factor * rs_car_steer_factor);
+	m.rotateZ(C->VisualSteerAngle * C->m_steer_factor * rs_car_steer_factor);
 
 	B->mTransform.mulB_43	(m);
 #ifdef DEBUG
@@ -560,10 +563,7 @@ void CCar::cb_Suspension(CBoneInstance* B)
 		if (C->steer)
 		{
 			Fmatrix m;
-			BONE_P_PAIR_CIT wheel_joint = C->pcar->bone_map.find(wheel_bone_id);
-			if (wheel_joint == C->pcar->bone_map.end()) return;
-			float angle = wheel_joint->second.joint->GetAxisAngle(0);
-			m.rotateZ(angle * C->steer_factor);
+			m.rotateZ(C->VisualSteerAngle * C->steer_factor);
 
 			B->mTransform.mulB_43(m);
 		}
@@ -584,6 +584,8 @@ void CCar::cb_Suspension(CBoneInstance* B)
 void CCar::Load(const char* section)
 {
 	inherited::Load(section);
+	BulletVisualCollision = pSettings->read_if_exists<bool>(section, "bullet_visual_collision", false);
+	BulletGlassDurability = pSettings->read_if_exists<float>(section, "bullet_glass_durability", 0.f);
 	BodyDeformationFactor = pSettings->read_if_exists<float>(section, "body_deformation_factor", 0.f);
 	if (!std::isfinite(BodyDeformationFactor) || BodyDeformationFactor < 0.f)
 	{
@@ -918,6 +920,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
 	DentContacts.reset();
+	BulletGlass.Reset();
 	BodyDents.clear();
 	DentLights.clear();
 	DentHinges.clear();
@@ -971,6 +974,16 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	if (BodyDeformationFactor > 0.f)
 	{
 		BindBodyDents(*pKinematics);
+	}
+	if (BulletVisualCollision)
+	{
+		BulletVisualCollision = pKinematics->BindBulletMesh();
+	}
+	BulletGlass.Bind(*pKinematics, BulletVisualCollision ? BulletGlassDurability : 0.f,
+		BodyDeformationFactor > 0.f && DentSettings.GlassLimit > 0.f);
+	if (BodyDeformationFactor > 0.f)
+	{
+		ApplyBodyDents(*pKinematics, false);
 	}
 	// A server runtime created after the owner event already knows the owner
 	// from the entity; adopt it so the next shedule_Update() does not clear it.
@@ -1500,13 +1513,6 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 	{
 		SwitchEngineDoors();
 	}
-	else
-	{
-		for (SEngineDoor& Door : engine_door)
-		{
-			Door.Hold();
-		}
-	}
 
 	BindGaugeAndSuspensionCallbacks(K, ini);
 
@@ -1529,6 +1535,7 @@ void CCar::SpawnInitPhysics(CSE_Abstract* D)
 		LatchClosedDoors();
 	}
 
+	ResetVisualSteering();
 	UpdateDashboardTelemetry();
 	smart_cast<IKinematics*>(Visual())->CalculateBones_Invalidate();
 	smart_cast<IKinematics*>(Visual())->CalculateBones(TRUE);
@@ -1601,36 +1608,19 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 							headlight_hideaways.push_back(SHeadlightHideaway(Bone.second.joint, velocity_, force_, axis_));
 						else if (ini->line_exist(b_name, "engine_door"))
 						{
-							SEngineDoor Door(this, Bone.second.joint, velocity_, force_, axis_);
-							Door.bone_id = Bone.first;
-							Door.open_when_off = ini->read_if_exists<bool>(b_name, "engine_door_open_when_off", true);
-							Door.closed_local = Bone.first < bones_bind_forms.size()
-								? bones_bind_forms[Bone.first] : Fidentity;
-							Fmatrix InvCar = XFORM();
-							InvCar.invert();
-							Fvector WorldAxis;
-							Bone.second.joint->GetAxisDirDynamic(0, WorldAxis);
-							InvCar.transform_dir(Door.axis_local, WorldAxis);
-							Door.axis_local.normalize();
-							Fvector WorldAnchor;
-							Bone.second.joint->GetAnchorDynamic(WorldAnchor);
-							InvCar.transform_tiny(Door.anchor_local, WorldAnchor);
-							Door.bind_angle = Bone.second.joint->GetAxisAngle(0);
-
-							float Lo = 0.f;
-							float Hi = 0.f;
-							Bone.second.joint->GetLimits(Lo, Hi, 0);
-							if (std::abs(Lo) > std::abs(Hi))
+							SEngineDoor Door;
+							if (!IsDoorLeaf && Door.Bind(Bone.second.joint, XFORM()))
 							{
-								Door.opened_angle = Lo;
-								Door.closed_angle = Hi;
+								Door.bone_id = Bone.first;
+								Door.OpenWhenOff = ini->read_if_exists<bool>(b_name, "engine_door_open_when_off", true);
+								Door.Speed = std::abs(velocity_);
+								Door.Force = std::max(0.f, force_);
+								for (u16 Id = Bone.first; Id < K->LL_BoneCount() && Door.Depth < K->LL_BoneCount(); Id = K->LL_GetData(Id).GetParentID())
+								{
+									++Door.Depth;
+								}
+								engine_door.push_back(Door);
 							}
-							else
-							{
-								Door.opened_angle = Hi;
-								Door.closed_angle = Lo;
-							}
-							engine_door.push_back(Door);
 						}
 						else
 							Bone.second.joint->SetForceAndVelocity(force_, velocity_, axis_);
@@ -1657,6 +1647,16 @@ void CCar::ApplyBonePhysicsParams(IKinematics* K, CInifile* ini)
 				}
 			}
 		}
+	}
+	// Bone IDs need not follow the hierarchy. A folding leaf must see its
+	// parent's final pose, including when both leaves have powered joints.
+	std::sort(engine_door.begin(), engine_door.end(), [](const SEngineDoor& A, const SEngineDoor& B)
+	{
+		return A.Depth < B.Depth;
+	});
+	for (SEngineDoor& Door : engine_door)
+	{
+		Door.joint->SetBackRef(&Door.joint);
 	}
 }
 
@@ -1811,6 +1811,7 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.HasDriver = Owner() != nullptr && IsDriverSeat();
 	LastTelemetry = Telemetry;
 	Dashboard.SetTelemetry(Telemetry);
+	Dashboard.Update(Device.dwFrame, Device.Paused() ? 0.f : Device.fTimeDelta);
 }
 
 void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInifile* ini)
@@ -2118,7 +2119,7 @@ void CCar::UpdateDriverHands()
 	Params.CarXform = XFORM();
 	Params.SeatXform.mul_43(XFORM(), m_sits_transforms);
 	Params.VisualRotation = m_driver_first_person_escape_rotation;
-	Params.SteerAngle = m_steer_angle;
+	Params.SteerAngle = VisualSteerAngle;
 
 	const float EffectiveSwitchDelay = m_transmission_switch_delay * (m_nitro_engage ? m_nitro_switch_boost : 1.f);
 	Params.TransmissionSwitching = IsTransmissionSwitching();
@@ -2564,6 +2565,12 @@ void CCar::ApplyParticleParentMotionOverride(float Value)
 void CCar::UpdateCL()
 {
 	PROF_EVENT("Car.UpdateCL");
+#if defined(DEBUG_DRAW) && !defined(IXRAY_PHYSICS_BOX3D)
+	if (CollisionTrace)
+	{
+		CollisionTrace->Drain(*this);
+	}
+#endif
 	FlushBodyContacts();
 	if (BodyDeformationFactor > 0.f && BodyDentHealth != GetfHealth())
 	{
@@ -2571,6 +2578,7 @@ void CCar::UpdateCL()
 		UpdateBodyDents();
 	}
 	FlushDoorPhysics();
+	UpdateVisualSteering();
 	UpdateDashboardTelemetry();
 	UpdateDriverBoneHidePositions();
 
@@ -2698,6 +2706,8 @@ void CCar::VisualUpdate(float fov)
 {
 	PROF_EVENT("Car.VisualUpdate");
 	m_pPhysicsShell->InterpolateGlobalTransform(&XFORM());
+	UpdateVisualSteering();
+	UpdateDashboardTelemetry();
 	UpdateInteriorSoundFactor(active_camera != nullptr && active_camera->tag == EctFirstCam);
 
 	if (rs_car_info)
@@ -3088,11 +3098,79 @@ void CCar::UpdateDamageEffects()
 	}
 }
 
+bool CCar::DamageBulletGlass(u32 Pane, float Power)
+{
+	// Glass is resolved before the deferred CCar::Hit event.
+	if (OwnerActor() && rs_car_god)
+	{
+		return false;
+	}
+	IKinematics* Model = PKinematics(Visual());
+	return Model && BulletGlass.Hit(*Model, Pane, Power);
+}
+
+bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
+{
+	IKinematics* Model = PKinematics(Visual());
+	Fvector Size;
+	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size))
+	{
+		return false;
+	}
+
+	// Use only the shard emitters. The parent groups also throw sparks and metal.
+	constexpr const char* Large = "vehiclefx\\effects\\genericimpact_glassdebris_01";
+	constexpr const char* Small = "vehiclefx\\effects\\genericimpact_glassdebris_02";
+	constexpr float LargePaneDiagonal = 1.f;
+	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
+	const char* Effect = IsLarge ? Large : Small;
+	if (!ParticleEffectExists(Effect))
+	{
+		Effect = IsLarge ? Small : Large;
+		if (!ParticleEffectExists(Effect))
+		{
+			return false;
+		}
+	}
+
+	// The stock emitters spread along local X and rotate gravity with the
+	// emitter. Follow the pane's horizontal span but keep gravity vertical.
+	Fvector Span = Size.x >= Size.z ? Fvector(1.f, 0.f, 0.f) : Fvector(0.f, 0.f, 1.f);
+	if (Bone < Model->LL_BoneCount() && Model->LL_GetBoneVisible(Bone))
+	{
+		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
+	}
+	XFORM().transform_dir(Span);
+	Span.y = 0.f;
+	Fmatrix Transform;
+	Transform.identity();
+	if (safe_normalize(Span))
+	{
+		Transform.i = Span;
+		Transform.k.crossproduct(Transform.i, Transform.j);
+	}
+	Transform.c = Position;
+
+	auto Shards = Particles::Details::CreateOneShot(Effect);
+	if (!Shards || !Shards->renderable.visual)
+	{
+		return false;
+	}
+	Shards->SetParentMotionOverride(GetCarParticleParentMotion());
+	Shards->UpdateParent(Transform, GetVelocity());
+	GamePersistent().ps_needtoplay.push_back(Shards);
+	return true;
+}
+
 void CCar::RepairDamageItems()
 {
 	if (GetfHealth() >= GetMaxHealth())
 	{
 		ClearBodyDents();
+		if (IKinematics* Model = PKinematics(Visual()))
+		{
+			BulletGlass.Repair(*Model);
+		}
 	}
 	for (auto& door : m_doors)
 	{
@@ -3106,7 +3184,7 @@ void CCar::RepairDamageItems()
 
 bool CCar::HasDamagedParts()
 {
-	if (GetfHealth() >= GetMaxHealth() && !BodyDents.empty())
+	if (GetfHealth() >= GetMaxHealth() && (!BodyDents.empty() || BulletGlass.Damaged()))
 	{
 		return true;
 	}
@@ -3162,7 +3240,15 @@ bool CCar::RepairFromItem()
 
 float CCar::SetfHealth(float value)
 {
+	const bool RepairGlass = BulletGlass.Damaged() && GetfHealth() < GetMaxHealth();
 	float result = CEntity::SetfHealth(value);
+	if (RepairGlass && GetfHealth() >= GetMaxHealth())
+	{
+		if (IKinematics* Model = PKinematics(Visual()))
+		{
+			BulletGlass.Repair(*Model);
+		}
+	}
 	if (DentContacts && value >= GetMaxHealth())
 	{
 		ClearBodyDents();
@@ -3400,6 +3486,7 @@ void CCar::TeleportCarAndDriver(const Fvector& position)
 	m_pPhysicsShell->SetGlTransformDynamic(CarForm);
 	m_pPhysicsShell->set_LinearVel(zero_vel);
 	m_pPhysicsShell->set_AngularVel(zero_vel);
+	ResetVisualSteering();
 
 	Fmatrix CarWorld;
 	m_pPhysicsShell->GetGlobalTransformDynamic(&CarWorld);
@@ -5448,37 +5535,29 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 			}
 		}
 
-		if (TryTrunk())
+		const ETrunkAction TrunkAction = GetTrunkAction(pos, dir);
+		if (TrunkAction != ETrunkAction::None)
 		{
-			auto DoorIt = m_doors.find(m_bone_trunk);
-			if (DoorIt != m_doors.end())
+			if (TrunkAction == ETrunkAction::Inventory)
 			{
-				SDoor& Trunk = DoorIt->second;
-				if (Trunk.joint == nullptr)
+				ShowTrunk();
+			}
+			else if (auto DoorIt = m_doors.find(m_bone_trunk); DoorIt != m_doors.end())
+			{
+				if (DoorIt->second.recursive_door)
 				{
-					ShowTrunk();
+					// Preserve sequence/lock handling; do not toggle one leaf alone.
+					GetNearestDoor(pos, dir);
 				}
 				else
 				{
-					switch (Trunk.state)
+					if (TrunkAction == ETrunkAction::Open)
 					{
-						case SDoor::closed:
-						case SDoor::closing:
-							Trunk.Open();
-							break;
-						case SDoor::opened:
-						case SDoor::broken:
-						case SDoor::opening:
-							// An upside-down car opens the trunk lid into the ground,
-							// so the leaf never reaches opened_angle and the state
-							// stays opening. The lid is already out of the way, so
-							// the inventory must be usable from that state as well;
-							// otherwise the trunk can be opened but never looted.
-							if (CurrentGameUI())
-								CurrentGameUI()->StartCarBody(Actor(), this);
-							break;
-						default:
-							break;
+						DoorIt->second.Open();
+					}
+					else
+					{
+						DoorIt->second.Close();
 					}
 				}
 			}
@@ -5796,7 +5875,7 @@ void CCar::PhDataUpdate(float step)
 		static_cast<CLevel&>(OwningLevel()).CarTrace.PhysicsUpdates.fetch_add(1, std::memory_order_relaxed);
 	}
 #endif
-	UpdatePhDataObjects();
+	UpdatePhDataObjects(step);
 	UpdateEngineAndBrakes(step);
 	UpdateDoorState();
 	UpdateTransmissionState();
@@ -5874,7 +5953,7 @@ void CCar::PhDataUpdate(float step)
 	}
 }
 
-void CCar::UpdatePhDataObjects()
+void CCar::UpdatePhDataObjects(float Step)
 {
 	PROF_EVENT("Car.UpdatePhDataObjects");
 	if (!getDestroy() && !b_exploded && b_event_drag_activated)
@@ -5916,8 +5995,10 @@ void CCar::UpdatePhDataObjects()
 			if (Element && Element->isActive() && !Element->isEnabled())
 				Element->Enable();
 		};
-		for (auto& Door : engine_door)
-			WakeMovingJoint(Door);
+		for (SEngineDoor& Door : engine_door)
+		{
+			Door.Update(b_engine_on, Step);
+		}
 		for (auto& Hideaway : headlight_hideaways)
 			WakeMovingJoint(Hideaway);
 	}
@@ -6169,6 +6250,7 @@ void CCar::UpdateSteeringWheels()
 	{
 		const float SteerAngle = m_steering_wheels.begin()->GetSteerAngle();
 		m_steer_angle = m_steer_angle + (SteerAngle - m_steer_angle) * 15.f * fixed_step;
+		SteeringHistory.Push(m_steer_angle, physics_world()->StepsNum(), fixed_step);
 		m_wheel_angle = SteerAngle;
 		VERIFY(_valid(m_steer_angle));
 		VERIFY(_valid(m_wheel_angle));
@@ -6187,6 +6269,46 @@ void CCar::UpdateSteeringWheels()
 			g_TraceRecorder.ScopeText(Text);
 		}
 #endif
+	}
+	for (const auto& Suspension : m_suspension_params)
+	{
+		if (!Suspension->steer || Suspension->second_wheel != BI_NONE)
+		{
+			continue;
+		}
+		const auto Wheel = bone_map.find(Suspension->first_wheel);
+		if (Wheel != bone_map.end() && Wheel->second.joint != nullptr)
+		{
+			Suspension->SteeringHistory.Push(Wheel->second.joint->GetAxisAngle(0), physics_world()->StepsNum(), fixed_step);
+		}
+	}
+}
+
+void CCar::ResetVisualSteering()
+{
+	const u64 Step = physics_world()->StepsNum();
+	m_steer_angle = m_steering_wheels.empty() ? 0.f : m_steering_wheels.front().GetSteerAngle();
+	SteeringHistory.Reset(m_steer_angle, Step, fixed_step);
+	VisualSteerAngle = m_steer_angle;
+	for (const auto& Suspension : m_suspension_params)
+	{
+		const auto Wheel = bone_map.find(Suspension->first_wheel);
+		const float Angle = Suspension->steer && Suspension->second_wheel == BI_NONE &&
+			Wheel != bone_map.end() && Wheel->second.joint != nullptr ? Wheel->second.joint->GetAxisAngle(0) : 0.f;
+		Suspension->SteeringHistory.Reset(Angle, Step, fixed_step);
+		Suspension->VisualSteerAngle = Angle;
+	}
+}
+
+void CCar::UpdateVisualSteering()
+{
+	// Match the shell's previous/current pose, including slow motion and frames
+	// with zero or multiple physics steps. Do not advance either history here.
+	const float Factor = fixed_step > 0.f ? physics_world()->FrameTime() / fixed_step : 1.f;
+	VisualSteerAngle = SteeringHistory.Evaluate(Factor);
+	for (const auto& Suspension : m_suspension_params)
+	{
+		Suspension->VisualSteerAngle = Suspension->SteeringHistory.Evaluate(Factor);
 	}
 }
 

@@ -44,6 +44,10 @@ public:
 		};
 	};
 
+	xr_vector<Fvector> DentedVertices;
+	u32 DentRevision = u32(-1);
+	u32 BulletPane = u32(-1);
+	u16 BulletBone = BI_NONE;
 	xr_vector<WMFace>	m_Faces;		// 16 
 public:
 	Fsphere				m_Bounds;		// 16		world space
@@ -106,6 +110,11 @@ private:
 	xr_unique_ptr<WindowLighting::Instance> WindowLights;
 	struct BodyDentState;
 	xr_shared_ptr<BodyDentState> BodyDamage;
+	struct BulletMesh;
+	struct BulletPose;
+	xr_shared_ptr<BulletMesh> BulletGeometry;
+	xr_shared_ptr<BulletPose> BulletInstance;
+	void InitBulletGeometry();
 	xr_shared_ptr<const WindowLighting::GlassLayout> GlassPanes;
 	struct TireState
 	{
@@ -186,8 +195,15 @@ public:
 	ShaderSwitchResult BindSurfaceShaderSwitch(const shared_str& Source, const shared_str& Target, float EmissiveScale = 1.0f) override;
 	void SetSurfaceShaderSwitch(bool Enabled) override;
 	void ClearSurfaceShaderSwitch() override;
+	bool BindBulletMesh() override;
+	u32 BindBulletGlass(u32& LayoutId) override;
+	void SetBulletGlassDamage(const xr_vector<float>& Damage) override;
+	bool TraceBullet(const Fmatrix& World, const Fvector& Start, const Fvector& Direction, float Range, u32 PreviousPane, bool Continuing, SkeletonBulletHit& Hit) override;
+	void AddBulletMark(const Fmatrix* World, IWallMarkArray* Marks, const SkeletonBulletHit& Hit, float Size) override;
+	void ProjectBulletMark(const Fmatrix* World, ref_shader& Shader, const SkeletonBulletHit& Hit, float Size);
 	void BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls) override;
-	BodyDentGlassBreak SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges) override;
+	bool GetGlassPaneSize(u32 Pane, Fvector& Size) const override;
+	xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) override;
 	// Reserve a separate skinning mode in both the material and vertex shader caches.
 	static constexpr int TireSkinningFlag = 8;
 	static void SyncTireDeformation();
@@ -219,6 +235,7 @@ protected:
 	accel*						bone_map_P;		// bones  associations	(shared)	- sorted by name-pointer
 
 	bool						Update_Visibility		;
+	u32 BoneRevision = 0;
 	u32							UCalc_Time				;
 	s32							UCalc_Visibox			;
 	u32							Visibox_frame = 0;

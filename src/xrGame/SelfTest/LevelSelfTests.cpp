@@ -49,6 +49,11 @@ extern CALifeSimulator* alife();
 #include "../xrEngine/xr_object.h"
 #include "../xrEngine/Fmesh.h"
 #include "../../Include/xrRender/RenderVisual.h"
+#include "../../Include/xrRender/Kinematics.h"
+#include "../Vehicles/Car/CarBulletGlass.h"
+#include "../Vehicles/Car/CarVisualInterpolation.h"
+#include "../WeaponAim.h"
+#include "../Level_Bullet_Manager.h"
 #include "../ImUtils/Viewer/ViewerGpuPool.h"
 #include "../ImUtils/Viewer/ViewerSession.h"
 #include "../ImUtils/Viewer/ViewerViewport.h"
@@ -73,6 +78,7 @@ extern CALifeSimulator* alife();
 #include "../script_movement_action.h"
 #include "../script_entity_action.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <cmath>
 
@@ -848,27 +854,46 @@ SELFTEST(session_ownership, false)
 	return true;
 }
 
+namespace
+{
+	class ScopedSmartCoverSpace
+	{
+		CAI_Space Space;
+		CAI_Space* Previous = ai_space_detail::SelfTestSpace;
+
+	public:
+		ScopedSmartCoverSpace()
+		{
+			// Share the script VM for cover descriptions, but keep the empty
+			// graph even when the console command runs inside a campaign.
+			Space.init(false);
+			ai_space_detail::SelfTestSpace = &Space;
+		}
+
+		~ScopedSmartCoverSpace()
+		{
+			ai_space_detail::SelfTestSpace = Previous;
+		}
+
+		ScopedSmartCoverSpace(const ScopedSmartCoverSpace&) = delete;
+		ScopedSmartCoverSpace& operator=(const ScopedSmartCoverSpace&) = delete;
+
+		bool Ready() const
+		{
+			return &ai() == &Space && Space.get_script_engine() != nullptr && !Space.level_graph().has_nodes();
+		}
+	};
+}
+
 SELFTEST(smart_cover_missing_data, true)
 {
-	CAI_Space Space;
-	Space.init(false);
-	struct SContextRestore
-	{
-		CAI_Space* Ai;
-		CScriptEngine* Script;
-		~SContextRestore()
-		{
-			g_ai_space = Ai;
-			g_pScriptEngine = Script;
-		}
-	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = Space.get_script_engine();
-	SELFTEST_CHECK(g_pScriptEngine != nullptr, "missing smart-cover data requires the owning script VM");
+	ScopedSmartCoverSpace Context;
+	SELFTEST_CHECK(Context.Ready(), "missing cover data must be tested with a script VM and an empty AI-map");
 
 	smart_cover::object Object;
 	CCoverManager Manager;
 	Manager.compute_static_cover();
+	SELFTEST_CHECK(Manager.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	luabind::object NoLoopholes;
 	const smart_cover::cover* Cover = Manager.add_smart_cover("definitely_missing_smart_cover", Object, true, true, NoLoopholes);
 	SELFTEST_CHECK(Cover == nullptr && !Object.HasCover() && Manager.SmartCoverCount() == 0, "missing Lua cover data must return no cover without registration or a null-table crash");
@@ -878,24 +903,12 @@ SELFTEST(smart_cover_missing_data, true)
 
 SELFTEST_COP(smart_cover_lifetime, true)
 {
-	CAI_Space Space;
-	Space.init(false);
-	struct SContextRestore
-	{
-		CAI_Space* Ai;
-		CScriptEngine* Script;
-		~SContextRestore()
-		{
-			g_ai_space = Ai;
-			g_pScriptEngine = Script;
-		}
-	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = Space.get_script_engine();
-	SELFTEST_CHECK(g_pScriptEngine != nullptr, "the stock script engine must provide smart-cover descriptions");
+	ScopedSmartCoverSpace Context;
+	SELFTEST_CHECK(Context.Ready(), "cover lifetime must be tested with a script VM and an empty AI-map");
 
 	CCoverManager ObjectFirstRegistry;
 	ObjectFirstRegistry.compute_static_cover();
+	SELFTEST_CHECK(ObjectFirstRegistry.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	{
 		smart_cover::object Object;
 		luabind::object NoLoopholes;
@@ -913,6 +926,7 @@ SELFTEST_COP(smart_cover_lifetime, true)
 	smart_cover::object RegistryFirstObject;
 	CCoverManager RegistryFirst;
 	RegistryFirst.compute_static_cover();
+	SELFTEST_CHECK(RegistryFirst.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	{
 		luabind::object NoLoopholes;
 		const smart_cover::cover* Cover = RegistryFirst.add_smart_cover("cover_barricade_0", RegistryFirstObject, true, true, NoLoopholes);
@@ -1965,6 +1979,263 @@ SELFTEST(script_engine_ownership, true)
 	return true;
 }
 
+bool ValidateEngineDoorsForTest();
+
+SELFTEST(vehicle_engine_doors, true)
+{
+	return ValidateEngineDoorsForTest();
+}
+
+SELFTEST(vehicle_bullet_damage, true)
+{
+	SBullet Shot{};
+	SELFTEST_CHECK(Shot.RegisterCarDamage(1) && !Shot.RegisterCarDamage(1), "multiple layers of one car must send one hit");
+	SELFTEST_CHECK(Shot.RegisterCarDamage(2) && Shot.RegisterCarDamage(3), "each new vehicle can take damage");
+	SELFTEST_CHECK(!Shot.RegisterCarDamage(1) && !Shot.RegisterCarDamage(2), "returning to either car must not deal another hit");
+	SBullet Next{};
+	SELFTEST_CHECK(Next.RegisterCarDamage(1), "each bullet has independent damage history");
+	return true;
+}
+
+namespace SelfTestDetail
+{
+	struct VehicleModelGuard
+	{
+		IRenderVisual* Visual;
+		~VehicleModelGuard()
+		{
+			if (Visual)
+			{
+				::Render->model_Delete(Visual);
+			}
+		}
+	};
+}
+
+SELFTEST(vehicle_window_aim, true)
+{
+	constexpr const char* Fixture = "dynamics\\vehicles\\uaz\\veh_uaz_van_u_01";
+	string_path Path;
+	if (!FS.exist(Path, _game_meshes_, Fixture, ".ogf"))
+	{
+		Msg("* [selftest] vehicle_window_aim skipped (Car Pack UAZ van unavailable)");
+		return true;
+	}
+	SELFTEST_CHECK(::Render, "vehicle aiming requires a renderer");
+	SelfTestDetail::VehicleModelGuard Guard{ ::Render->model_Create(Fixture) };
+	IKinematics* Model = Guard.Visual ? Guard.Visual->dcast_PKinematics() : nullptr;
+	SELFTEST_CHECK(Model && Model->BindBulletMesh(), "the UAZ must supply bullet geometry");
+	Model->CalculateBones_Invalidate();
+	CarBulletGlass Glass;
+	Glass.Bind(*Model, 0.5f);
+
+	const Fvector Camera(-2.35f, 1.65f, -0.02f);
+	const Fvector Forward(1.f, 0.f, 0.f);
+	const Fvector Close(-1.25f, 1.65f, -0.02f);
+	constexpr float TargetRange = 25.f;
+	const auto Aim = [&](const Fvector& Start, float Range)
+	{
+		return CWeaponAimQuery::LimitByMesh(*Model, Fidentity, Start, Forward, Range);
+	};
+	SkeletonBulletHit Hit;
+	const auto BreakPane = [&]()
+	{
+		return Model->TraceBullet(Fidentity, Camera, Forward, TargetRange, u32(-1), false, Hit) &&
+			Hit.Glass && Glass.Hit(*Model, Hit.Pane, 0.5f);
+	};
+	SELFTEST_CHECK(std::abs(Aim(Camera, TargetRange) - 1.41f) < 0.02f, "near glass must set the aim range");
+	SELFTEST_CHECK(Aim(Close, 0.6f) < 0.32f && BreakPane(), "intact glass must obstruct a close muzzle");
+	SELFTEST_CHECK(Aim(Close, 0.6f) == 0.6f, "the muzzle must fit through the open near window");
+	SELFTEST_CHECK(Aim(Fvector(-1.25f, 1.3f, -0.02f), 0.6f) < 0.3f, "metal below the window must still obstruct the muzzle");
+	SELFTEST_CHECK(Aim(Camera, 2.5f) == 2.5f, "a closer target must win over the far pane");
+	SELFTEST_CHECK(std::abs(Aim(Camera, TargetRange) - 3.29f) < 0.02f && BreakPane(), "the far pane must still obstruct the aim ray");
+	const float Through = Aim(Camera, TargetRange);
+	SELFTEST_CHECK(Through == TargetRange, "two open windows must preserve the target behind the van");
+
+	// The lowered muzzle used to converge on the invisible cabin box.
+	// At this distance that line strikes the trim above the opposite window.
+	const Fvector Muzzle(-1.83f, 1.525f, -0.08f);
+	const auto HitsVan = [&](float Range)
+	{
+		Fvector Target, Direction;
+		Target.mad(Camera, Forward, Range);
+		Direction.sub(Target, Muzzle).normalize_safe();
+		return Model->TraceBullet(Fidentity, Muzzle, Direction, TargetRange, u32(-1), false, Hit);
+	};
+	SELFTEST_CHECK(HitsVan(1.332f) && !Hit.Glass && Hit.Point.y > 1.9f, "the old box range must reproduce the roof hit");
+	SELFTEST_CHECK(!HitsVan(Through), "aiming behind the van must clear both windows from the muzzle");
+	Glass.Repair(*Model);
+	SELFTEST_CHECK(std::abs(Aim(Camera, TargetRange) - 1.41f) < 0.02f, "repair must restore the near pane");
+	return true;
+}
+
+SELFTEST(vehicle_bullet_collision, true)
+{
+	// Two opposite side windows. Each pane in this Car Pack fixture has
+	// coincident front and back faces and shares a metal door bone.
+	constexpr const char* Fixture = "dynamics\\vehicles\\gaz66\\veh_gaz66_u_02";
+	string_path Path;
+	if (!FS.exist(Path, _game_meshes_, Fixture, ".ogf"))
+	{
+		Msg("* [selftest] vehicle_bullet_collision skipped (Car Pack GAZ-66 unavailable)");
+		return true;
+	}
+	SELFTEST_CHECK(::Render, "vehicle bullet test requires a renderer");
+	SelfTestDetail::VehicleModelGuard Guard{ ::Render->model_Create(Fixture) };
+	IKinematics* Model = Guard.Visual ? Guard.Visual->dcast_PKinematics() : nullptr;
+	SELFTEST_CHECK(Model, "the GAZ-66 must have a skeleton");
+	SELFTEST_CHECK(Model->BindBulletMesh(), "the active renderer must supply vehicle bullet geometry");
+	Model->CalculateBones_Invalidate();
+
+	const Fvector Start(-3.f, 2.15f, 1.8f);
+	const Fvector Direction(1.f, 0.f, 0.f);
+	const auto Trace = [&](const Fvector& Origin, float Range, SkeletonBulletHit& Hit)
+	{
+		return Model->TraceBullet(Fidentity, Origin, Direction, Range, u32(-1), false, Hit);
+	};
+	SkeletonBulletHit First, Second, Other;
+	SELFTEST_CHECK(!Trace(Start, 1.f, Other), "a short ray must not reach the door");
+	SELFTEST_CHECK(!Trace(Fvector(-3.f, 2.7f, 1.85f), 6.f, Other), "a ray above the cab must miss");
+	SELFTEST_CHECK(Trace(Start, 6.f, First) && First.Glass && First.Pane != u32(-1), "the first pane must override the door material");
+	Fvector PaneSize;
+	SELFTEST_CHECK(Model->GetGlassPaneSize(First.Pane, PaneSize) && PaneSize.y > 0.f && PaneSize.z > PaneSize.x, "side glass must supply the emitter span");
+	SELFTEST_CHECK(!Model->GetGlassPaneSize(u32(-1), PaneSize), "invalid glass cannot supply an emitter");
+	SELFTEST_CHECK(std::abs(First.Distance - 1.9013f) < 0.02f && First.Normal.dotproduct(Direction) < -0.9f, "near glass position and normal");
+	SELFTEST_CHECK(Model->TraceBullet(Fidentity, First.Point, Direction, 4.f, First.Pane, true, Second) &&
+		Second.Glass && Second.Pane != First.Pane && Second.Distance > 2.f, "the same pane must not block twice");
+	SELFTEST_CHECK(Trace(Fvector(-3.f, 1.54f, 1.85f), 6.f, Other) && !Other.Glass, "the lower door must retain its bone material");
+
+	// Run before binding collision dents. A stand-alone glass mask must
+	// become visible to the next trace in the same frame, without a draw.
+	CarBulletGlass Glass;
+	Glass.Bind(*Model, 0.f);
+	SELFTEST_CHECK(!Glass.Hit(*Model, First.Pane, 1.f) && !Glass.Damaged(), "zero durability disables bullet breakage");
+	Glass.Bind(*Model, 0.5f);
+	SELFTEST_CHECK(!Glass.Hit(*Model, u32(-1), 1.f) && !Glass.Hit(*Model, First.Pane, 0.f) && !Glass.Damaged(), "invalid hits must not consume durability");
+	SELFTEST_CHECK(!Glass.Hit(*Model, First.Pane, 0.25f) && Glass.Damaged() && Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "a partial hit must leave the pane in the trace");
+	SELFTEST_CHECK(Glass.Hit(*Model, First.Pane, 0.25f) && !Glass.Hit(*Model, First.Pane, 1.f), "the threshold must fire exactly once");
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane && !Glass.Hit(*Model, Second.Pane, 0.25f), "the opposite pane has independent durability");
+
+	NET_Packet Packet;
+	Glass.Save(Packet);
+	const size_t Size = Packet.B.data.size();
+	SELFTEST_CHECK(Size > 0, "glass damage must be saved without dents");
+	Packet.w_u32(0x12345678);
+	Packet.w_u32(0x87654321);
+	Packet.w_u32(0x12345678);
+	Glass.Repair(*Model);
+	SELFTEST_CHECK(!Glass.Damaged() && Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "repair restores glass on an undented car");
+	IReader Reader(Packet.B.data.data(), Packet.B.data.size());
+	Glass.Load(Reader);
+	SELFTEST_CHECK(Reader.tell() == intptr_t(Size), "the glass tail must stop before the script binder");
+	Glass.Bind(*Model, 0.5f);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane, "a broken pane must survive save/load");
+	SELFTEST_CHECK(Glass.Hit(*Model, Second.Pane, 0.25f) && !Trace(Start, 6.f, Other), "the second pane must retain partial damage across save/load");
+	Glass.Repair(*Model);
+	CarBulletGlass Legacy;
+	Legacy.Load(Reader);
+	SELFTEST_CHECK(Reader.tell() == intptr_t(Size) && !Legacy.Damaged(), "a legacy binder must remain untouched");
+	IReader Truncated(Packet.B.data.data(), Size - 1);
+	Legacy.Load(Truncated);
+	SELFTEST_CHECK(Truncated.tell() == 0, "a truncated glass tail must be rejected");
+	Packet.B.data.data()[sizeof(u32)] ^= 1;
+	IReader DifferentLayout(Packet.B.data.data(), Size);
+	Legacy.Load(DifferentLayout);
+	Legacy.Bind(*Model, 0.5f);
+	SELFTEST_CHECK(!Legacy.Damaged() && Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "a different pane layout must discard stale damage");
+
+	IKinematics::BodyDentSettings Settings;
+	Settings.GlassLimit = 0.04f;
+	Model->BindBodyDents(Settings, {}, {});
+	Glass.Bind(*Model, 0.5f);
+	xr_vector<IKinematics::BodyDentLight> Lights;
+	xr_vector<IKinematics::BodyDentHinge> Hinges;
+	IKinematics::BodyDent Dent;
+	Dent.Center = First.Point;
+	Dent.Offset.set(0.1f, 0.f, 0.f);
+	Dent.Radius = 1.f;
+	IKinematics::BodyDent Opposite = Dent;
+	Opposite.Center = Second.Point;
+	Opposite.Offset.invert();
+	const auto Breaks = Model->SetBodyDents({ Dent, Opposite }, Lights, Hinges);
+	const auto BreakCount = [&](u32 Pane)
+	{
+		return std::count_if(Breaks.begin(), Breaks.end(), [Pane](const auto& Break)
+		{
+			return Break.Pane == Pane && Break.DisplacementSquared > 0.f;
+		});
+	};
+	SELFTEST_CHECK(BreakCount(First.Pane) == 1 && BreakCount(Second.Pane) == 1, "one shard burst per newly crushed pane, including double-sided glass");
+	SELFTEST_CHECK(Model->SetBodyDents({ Dent, Opposite }, Lights, Hinges).empty(), "persistent dents must not replay break effects");
+	SELFTEST_CHECK(Model->SetBodyDents({}, Lights, Hinges).empty(), "repair must be silent");
+	Model->SetBodyDents({ Dent }, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Glass && Other.Pane == Second.Pane, "a broken near window must not hide the opposite pane");
+	Model->SetBodyDents({}, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane && Other.Point.similar(First.Point, EPS_L), "repair must restore the near window without a draw");
+	SELFTEST_CHECK(Glass.Hit(*Model, First.Pane, 1.f), "one powerful hit can break a pane");
+	const auto AfterShot = Model->SetBodyDents({ Dent }, Lights, Hinges);
+	SELFTEST_CHECK(std::none_of(AfterShot.begin(), AfterShot.end(), [&](const auto& Break)
+	{
+		return Break.Pane == First.Pane;
+	}), "a bullet-broken pane must not emit shards again when crushed");
+	Model->SetBodyDents({}, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane, "removing a dent must preserve bullet damage");
+	Model->SetBodyDents({ Dent }, Lights, Hinges);
+	Glass.Repair(*Model);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane, "repairing bullet damage must preserve collision damage");
+	Model->SetBodyDents({}, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "clearing both causes must restore the original pane");
+
+	// Evicting a dent does not repair glass. Save both causes, then
+	// restore them before the first render pass and repair independently.
+	Glass.Bind(*Model, 0.5f, true);
+	Model->SetBodyDents({ Dent }, Lights, Hinges, &Glass.CrushedPanes());
+	Model->SetBodyDents({}, Lights, Hinges, &Glass.CrushedPanes());
+	SELFTEST_CHECK(Glass.Damaged() && Trace(Start, 6.f, Other) && Other.Pane == Second.Pane, "evicted dents must not restore crushed glass");
+	NET_Packet CrushedOnly;
+	Glass.Save(CrushedOnly);
+	SELFTEST_CHECK(!Glass.Hit(*Model, Second.Pane, 0.25f), "partial shot damage on opposite pane");
+	NET_Packet Both;
+	Glass.Save(Both);
+	const size_t BothSize = Both.B.data.size();
+	Both.w_u32(0x12345678);
+	Glass.Reset();
+	Model->SetBodyDents({}, Lights, Hinges);
+	IReader Combined(Both.B.data.data(), Both.B.data.size());
+	Glass.Load(Combined);
+	Glass.Bind(*Model, 0.5f, true);
+	SELFTEST_CHECK(Model->SetBodyDents({}, Lights, Hinges, &Glass.CrushedPanes()).empty(), "loading crushed panes must not replay break effects");
+	SELFTEST_CHECK(Combined.tell() == intptr_t(BothSize) && Trace(Start, 6.f, Other) && Other.Pane == Second.Pane, "restore crushed pane without consuming binder data");
+	SELFTEST_CHECK(Glass.Hit(*Model, Second.Pane, 0.25f) && !Trace(Start, 6.f, Other), "mixed save must keep opposite pane durability");
+	Glass.CrushedPanes().clear();
+	Model->SetBodyDents({}, Lights, Hinges, &Glass.CrushedPanes());
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "body repair must restore the crushed pane");
+	Glass.Repair(*Model);
+	IReader Only(CrushedOnly.B.data.data(), CrushedOnly.B.data.size());
+	Glass.Load(Only);
+	Glass.Bind(*Model, 0.f, true);
+	Model->SetBodyDents({}, Lights, Hinges, &Glass.CrushedPanes());
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane && !Glass.Hit(*Model, Second.Pane, 1.f), "collision damage persists with bullet breakage disabled");
+	Glass.CrushedPanes().clear();
+	Model->SetBodyDents({}, Lights, Hinges, &Glass.CrushedPanes());
+	IReader ShortGlass(Both.B.data.data(), BothSize - 1);
+	Glass.Load(ShortGlass);
+	SELFTEST_CHECK(ShortGlass.tell() == 0 && !Glass.Damaged(), "a truncated mixed glass record must be rejected");
+
+	// Refit the near pane, then move the dent to the opposite door.
+	// Old leaf bounds and vertices must revert without a pose change.
+	Dent.Offset.set(0.03f, 0.f, 0.f);
+	Dent.Radius = 1.5f;
+	Model->SetBodyDents({ Dent }, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane && Other.Distance > First.Distance + 0.005f, "a dented pane moves with the refitted mesh");
+	Dent.Center = Second.Point;
+	Dent.Offset.invert();
+	Model->SetBodyDents({ Dent }, Lights, Hinges);
+	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane && Other.Point.similar(First.Point, EPS_L), "moving a dent must restore the previous region");
+	Model->SetBodyDents({}, Lights, Hinges);
+	return true;
+}
+
 bool ValidateBodyDentsForTest();
 
 SELFTEST(vehicle_body_dents, true)
@@ -1984,6 +2255,51 @@ bool ValidateTrackSteeringForTest();
 SELFTEST(physics_track_steering, true)
 {
 	return ValidateTrackSteeringForTest();
+}
+
+SELFTEST(vehicle_visual_interpolation, false)
+{
+	CarSteeringHistory History;
+	SELFTEST_CHECK(History.Evaluate(0.5f) == 0.f, "an unsampled visual starts neutral");
+	History.Reset(-0.5f, 10, 0.02f);
+	History.Push(0.5f, 11, 0.02f);
+	for (const float Factor : {0.f, 0.1f, 0.25f, 0.5f, 0.75f, 1.f})
+	{
+		const float Expected = Factor - 0.5f;
+		SELFTEST_CHECK(fsimilar(History.Evaluate(Factor), Expected), "steering must interpolate on frames without a physics step");
+		SELFTEST_CHECK(fsimilar(History.Evaluate(Factor), Expected), "repeated visual reads must not advance steering");
+	}
+	SELFTEST_CHECK(History.Evaluate(-1.f) == -0.5f && History.Evaluate(2.f) == 0.5f, "interpolation must not extrapolate");
+	History.Push(0.75f, 11, 0.02f);
+	SELFTEST_CHECK(History.Evaluate(0.f) == -0.5f && History.Evaluate(1.f) == 0.75f, "resampling one physics step must preserve the previous sample");
+	History.Push(0.25f, 12, 0.02f);
+	History.Push(-0.25f, 13, 0.02f);
+	SELFTEST_CHECK(fsimilar(History.Evaluate(0.5f), 0.f), "multiple physics steps must retain only the last interval");
+	History.Push(-0.4f, 20, 0.02f);
+	SELFTEST_CHECK(History.Evaluate(0.f) == -0.4f && History.Evaluate(1.f) == -0.4f, "a sampling gap must not blend stale poses");
+	History.Push(0.4f, 21, 0.01f);
+	SELFTEST_CHECK(History.Evaluate(0.f) == 0.4f, "changing physics frequency must reset the sampling interval");
+	History.Reset(0.1f, 21, 0.01f);
+	SELFTEST_CHECK(History.Evaluate(0.f) == 0.1f && History.Evaluate(1.f) == 0.1f, "load and teleport must snap both samples");
+	for (const int Fps : {30, 60, 144, 240})
+	{
+		float Value = 0.f;
+		for (int Frame = 0; Frame < Fps; ++Frame)
+		{
+			Value = CarVisualInterpolation::Approach(Value, 1.f, 6.f, 1.f / float(Fps));
+		}
+		SELFTEST_CHECK(fsimilar(Value, CarVisualInterpolation::Approach(0.f, 1.f, 6.f, 1.f), EPS_L), "gauge damping must not depend on render frequency");
+	}
+	SELFTEST_CHECK(CarVisualInterpolation::Approach(0.3f, 1.f, 15.f, 0.f) == 0.3f, "a paused gauge must not move");
+	SELFTEST_CHECK(CarVisualInterpolation::Approach(0.f, 1.f, 15.f, 2.f) <= 1.f, "a long frame must not overshoot");
+	return true;
+}
+
+bool ValidateCarDashboardForTest();
+
+SELFTEST(vehicle_dashboard_visual_update, false)
+{
+	return ValidateCarDashboardForTest();
 }
 
 #ifndef IXRAY_PHYSICS_BOX3D
@@ -2012,6 +2328,16 @@ SELFTEST(physics_suspension_bump_limit, true)
 SELFTEST(physics_flat_contacts, true)
 {
 	return ValidateFlatContactsForTest();
+}
+
+SELFTEST(physics_contact_history, true)
+{
+	return ValidateContactHistoryForTest();
+}
+
+SELFTEST(physics_recovery_energy, true)
+{
+	return ValidateRecoveryEnergyForTest();
 }
 
 SELFTEST(physics_friction_direction, true)
