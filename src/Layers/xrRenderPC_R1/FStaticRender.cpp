@@ -330,9 +330,13 @@ extern float		r_ssaHZBvsTEX;
 
 void CRender::Calculate				()
 {
-	Device.Statistic->RenderCALC.Begin();
+	// Render skips this frame. Queued visuals are only valid for the current frame.
+	if (m_bFirstFrameAfterReset)
+	{
+		return;
+	}
 
-	// Render can skip a frame after a device reset. Never reuse borrowed HUD pointers.
+	Device.Statistic->RenderCALC.Begin();
 	mapHUDScopeMask.clear();
 
 	// Transfer to global space to avoid deep pointer access
