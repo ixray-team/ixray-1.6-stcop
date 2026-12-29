@@ -488,16 +488,15 @@ void CEditorRenderDevice::End()
 
 void CEditorRenderDevice::UpdateView()
 {
-// set camera matrix
 	if (!Tools->UpdateCamera())
 	{
 		UI->CurrentView().m_Camera.GetView(mView);
 	}
-    RCache.set_xform_view(mView);
-    mFullTransform.mul(mProject,mView);
 
-// frustum culling sets
-    ::Render->ViewBase.CreateFromMatrix(mFullTransform,FRUSTUM_P_ALL);
+	RCache.set_xform_view(mView);
+	RCache.set_xform_project(mProject);
+	mFullTransform.mul(mProject, mView);
+	::Render->ViewBase.CreateFromMatrix(mFullTransform, FRUSTUM_P_ALL);
 }
 
 void CEditorRenderDevice::FrameMove()

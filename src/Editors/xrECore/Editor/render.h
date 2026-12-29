@@ -143,7 +143,6 @@ public:
 	// options
 
 	// Data
-	CFrustum				ViewBase;
 	CPSLibrary				PSLibrary;
 
 	CModelPool* Models;
