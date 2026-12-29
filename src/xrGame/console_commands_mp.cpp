@@ -22,9 +22,12 @@
 #include "HUDManager.h"
 
 #include "actor_mp_client.h"
+#include "actor_mp_server.h"
 #include "ai/stalker/ai_stalker.h"
 #include "InventoryBox.h"
+#include "FreeMP/game_sv_freemp.h"
 
+#include <charconv>
 #include <locale.h>
 
 EGameIDs	ParseStringToGameType	(const char* str);
@@ -1966,6 +1969,65 @@ public:
 	virtual void	Info	(TInfo& I){xr_strcpy(I,"valid arguments is [info info_full on off]"); }
 };
 
+class CCC_SpawnToPlayerInventory : public IConsole_Command
+{
+public:
+	explicit CCC_SpawnToPlayerInventory(const char* Name) : IConsole_Command(Name) {}
+
+	void Execute(const char* Arguments) override
+	{
+		xrServer* Server = g_pGameLevel ? Level().Server : nullptr;
+		game_sv_freemp* FreeMP = Server && Server->game ? Server->game->cast_game_sv_freemp() : nullptr;
+		if (!FreeMP)
+		{
+			Msg("! sv_spawn_to_player_inv requires a FreeMP server");
+			return;
+		}
+
+		string1024 CommandArguments;
+		exclude_raid_from_args(Arguments, CommandArguments, sizeof(CommandArguments));
+
+		char* Context = nullptr;
+		const char* ClientIdArgument = strtok_s(CommandArguments, " \t", &Context);
+		const char* Section = ClientIdArgument ? strtok_s(nullptr, " \t", &Context) : nullptr;
+		if (!Section || strtok_s(nullptr, " \t", &Context))
+		{
+			InvalidSyntax();
+			return;
+		}
+
+		u32 ClientIdValue = 0;
+		const char* ClientIdEnd = ClientIdArgument + xr_strlen(ClientIdArgument);
+		const auto Result = std::from_chars(ClientIdArgument, ClientIdEnd, ClientIdValue);
+		if (Result.ec != std::errc{} || Result.ptr != ClientIdEnd)
+		{
+			InvalidSyntax();
+			return;
+		}
+
+		const auto* Client = static_cast<xrClientData*>(Server->GetClientByID(ClientID(ClientIdValue)));
+		CSE_ActorMP* Actor = Client ? smart_cast<CSE_ActorMP*>(Client->owner) : nullptr;
+		if (!Actor)
+		{
+			Msg("! No FreeMP actor for client %u", ClientIdValue);
+			return;
+		}
+
+		if (!pSettings->line_exist(Section, "class"))
+		{
+			Msg("! Unknown spawn section: %s", Section);
+			return;
+		}
+
+		FreeMP->SpawnItemToActor(Actor->ID, Section);
+	}
+
+	void Info(TInfo& Text) override
+	{
+		xr_strcpy(Text, "<client_id> <section>");
+	}
+};
+
 class CCC_SpawnOnPosition : public IConsole_Command {
 public:
 	CCC_SpawnOnPosition(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; };
@@ -2142,6 +2204,7 @@ public:
 
 void register_mp_console_commands()
 {
+	CMD1(CCC_SpawnToPlayerInventory, "sv_spawn_to_player_inv");
 	CMD1(CCC_SpawnOnPosition, "spawn_on_position");
 
 	CMD1(CCC_GiveMoneyToPlayer, "give_money");
