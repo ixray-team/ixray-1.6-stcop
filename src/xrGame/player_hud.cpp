@@ -56,7 +56,7 @@ void LogInvalid(IKinematicsAnimated* Model, const MotionID& Motion, const char* 
 
 float CalcMotionSpeed(const shared_str& anim_name)
 {
-	if (!IsGameTypeSingle() && (anim_name == "anm_show" || anim_name == "anm_hide"))
+	if (!IsGameTypeSingle() && anim_name == "anm_hide")
 	{
 		return 2.0f;
 	}
