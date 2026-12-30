@@ -3110,11 +3110,13 @@ bool CCar::DamageBulletGlass(u32 Pane, float Power)
 	return Model && BulletGlass.Hit(*Model, Pane, Power);
 }
 
-bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
+bool CCar::PlayGlassBreakParticles(u32 Pane)
 {
 	IKinematics* Model = PKinematics(Visual());
 	Fvector Size;
-	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size))
+	Fvector Position;
+	u16 Bone = BI_NONE;
+	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size) || !Model->GetGlassPaneCenter(Pane, Position, Bone))
 	{
 		return false;
 	}
@@ -3122,7 +3124,7 @@ bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
 	// Use only the shard emitters. The parent groups also throw sparks and metal.
 	constexpr const char* Large = "vehiclefx\\effects\\genericimpact_glassdebris_01";
 	constexpr const char* Small = "vehiclefx\\effects\\genericimpact_glassdebris_02";
-	constexpr float LargePaneDiagonal = 1.f;
+	constexpr float LargePaneDiagonal = 0.5f;
 	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
 	const char* Effect = IsLarge ? Large : Small;
 	if (!ParticleEffectExists(Effect))
@@ -3141,7 +3143,10 @@ bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
 	{
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
 	}
+		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
 	XFORM().transform_dir(Span);
+	Position.add(DoorDentOffset(*Model, Bone));
+	XFORM().transform_tiny(Position);
 	Span.y = 0.f;
 	Fmatrix Transform;
 	Transform.identity();

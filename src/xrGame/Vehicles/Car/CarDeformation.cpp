@@ -571,7 +571,7 @@ void CCar::ApplyBodyDents(IKinematics& Model, bool PlayBreakEffects)
 	for (const auto& Glass : Breaks)
 	{
 		const Fvector Point = WorldPosition(Glass.Position, Glass.Bone);
-		PlayGlassBreakParticles(Glass.Pane, Glass.Bone, Point);
+		PlayGlassBreakParticles(Glass.Pane);
 		if (Glass.DisplacementSquared > Strongest)
 		{
 			Strongest = Glass.DisplacementSquared;

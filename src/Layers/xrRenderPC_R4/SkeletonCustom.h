@@ -204,6 +204,7 @@ public:
 	void BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls) override;
 	bool GetGlassPaneSize(u32 Pane, Fvector& Size) const override;
 	xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) override;
+	bool GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const override;
 	// Reserve a separate skinning mode in both the material and vertex shader caches.
 	static constexpr int TireSkinningFlag = 8;
 	static void SyncTireDeformation();
