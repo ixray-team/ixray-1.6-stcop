@@ -1037,7 +1037,7 @@ bool CHudItem::TryStartSprint()
 	const auto Start = [](CHudItem* Item)
 	{
 		const u8 NextState = Item->GetNextState();
-		if (!Item->m_bSwitchSprint && Item->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Item->IsZoomed() && NextState != eHiding && NextState != eHidden)
+		if (!Item->m_bSwitchSprint && Item->m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !Item->IsZoomed() && NextState != eHiding && NextState != eHidden && Item->GetState() == NextState)
 		{
 			Item->m_bSwitchSprint = true;
 			Item->SwitchState(eSprintStart);
