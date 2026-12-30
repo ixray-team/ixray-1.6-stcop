@@ -1,6 +1,6 @@
 # AGENTS.md
 
-C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). Style: [docs/engine/style.md](docs/engine/style.md), [doc/code-style-cpp.md](doc/code-style-cpp.md). Modder wiki: `docs/docs`.
+C++23 X-Ray 1.6 fork. Engine internals: [docs/engine](docs/engine/README.md). Style: [docs/engine/style.md](docs/engine/style.md), [doc/code-style-cpp.md](doc/code-style-cpp.md). Modder wiki: [ixray-team.github.io](https://github.com/ixray-team/ixray-team.github.io), a separate repository.
 
 `xrEngine.exe` is `src/xrPlay`. `xrEngineCore.dll` is `src/xrEngine`. Startup project: `xrEngine`.
 
@@ -63,38 +63,15 @@ Documentation is part of the change:
 - Every change to such an editor must update its document in the same change: what the tool does, its controls, data sources (ltx/configs), limitations, and the post-build check list. The document is written for people who use the tool (modders), so keep it behaviour-level: no class names, function names or engine internals — those stay in the sources.
 - If the document does not exist yet, create `docs/engine/<tool>.md` and add it to the [docs/engine/README.md](docs/engine/README.md) table, so later work on that tree, on new features, or on new ImGui utilities starts from the written contract.
 
-## Parallel viewers
-
-Viewer sessions in `src/xrGame/ImUtils/Viewer` are created on the first menu/console request, not at DLL initialization. The main level and a viewer run on the primary thread through scoped context lending; worker threads must not observe borrowed global services. Each session owns its level, AI/script, physics, HUD, inspector and R4 scene state, with synchronized shared assets. This is not process isolation. GameThread's SEH logger and stack walk are `IXR_WINDOWS`-only; other platforms call `GameThreadBody()` directly. R4's null-shader stack capture is also Windows-only. Non-Windows R4 uses no-op DLSS/FSR fallbacks rather than requiring vendor SDKs. `ViewerRenderer.cpp` is excluded from unity builds so native D3D11 headers can precede the platform compatibility layer on non-Windows.
-
-Lua processes/threads retain their owning engine; debug hooks, error reporting, and log-buffer writes use that owning engine/storage, not the active viewer or a null global pointer. Primary HUD/UI references are captured explicitly for editor context lending. Keep asynchronous primary ALife loading on its worker with its own VM instead of serializing it through the viewer. Primary single-player level workers must not enter ALife's Lua VM: script-bound upgrade/electronics managers are created by `OnAlifeSimulatorLoaded` on the ALife thread after its script work, while geometry and AI preload remain asynchronous. Failed asynchronous server connection is reported and joined before level teardown. Collision group ids and their masks remain valid for the process lifetime: creating another physics world must not reset the allocator. `physics_group_lifetime` covers existing-shell registration and concurrent allocation.
-
-Resource masks distinguish ready, not-loaded, missing and failed resources. Missing optional geometry, AI-map, graph, waypoints or HUD degrades the relevant feature without a fatal load. Spawn/client-data versions select object-ID widths; legacy looped-sound data is accepted only after validating its following marker. Sound-geometry swaps synchronize with audio/game queries using the geometry lock and per-thread colliders. NPC path/death recovery uses the entity's own graph position and actor cast, never a foreign player or an absent client owner. Keep upstream asynchronous level loading and AI preload; a viewer pumps equivalent stages under its owner instead of replacing the primary path.
-
-Use `docs/engine/level-viewer.md` for controls, memory/history and checks. Lifecycle/UI probes cover all viewers, save/load and Zaton-Jupiter-Pripyat transitions. In CoP and Clear Sky, each viewer uses its session API to enable Zones/Restrictors/Smart terrains while the explicitly captured primary inspector renders the same overlays, then checks opposite-direction toggles and state restoration; a non-UI inspector destructor must not unregister the primary inspector window. R1/R2 and full campaign completion are not guaranteed. Patrol paths have one shared ownership chain from storage through script parameters/actions to client and ALife movement managers; legacy raw setters only resolve existing registry owners and never adopt raw pointers. `viewer_patrol_soak_test` verifies this ownership, all Zaton smart terrains and stock snork storage/offline/death teardown while the sandbox remains active. `simulation_stress_test` adds accelerated virtual-time and real-time endurance runs with actual ALife/Lua/switch counters, mandatory job/combat checks and rotating save checkpoints; accelerated time is not a frame-accurate replay or a crash-free guarantee. ALife target selection rejects objects without the complete Lua target contract and uses the squad as the safe fallback. Smart-cover activation clears a stale destination only while the NPC is outside a cover. Creature death state is updated before killer attribution, and stale killer metadata on a living creature is canonicalized during load/save; `simulation_target_contract`, `reach_task_missing_commander` and `killer_assignment_lifecycle` cover these regressions, including both soldier fallbacks when a commander is offline or dead. Offline patrol navigation terminates safely for missing/empty paths, invalid start vertices, absent game graphs and terminal vertices without outgoing edges; `alife_patrol_degenerate_paths` covers these cases. Scripted-job probes preserve and restore the selected NPC's invulnerability and offline-switch permission; only the probe NPC is kept alive and online during its temporary job. The temporary job resumes only for the first checkpoint round-trip, then the original job follows ordinary ALife rules including surges and death. Initial probe deaths restore metadata without reactivating dead logic and permit at most three replacements.
-
 ## Autotest
 
 `xrEngine.exe -autotest … -autotest_cmd <cmds>`. `-autotest_cmd` must be last. Flags, exit code, and the renderer selection and motion-vector shader option: [docs/engine/lifecycle.md](docs/engine/lifecycle.md).
-
-Use the retail `fsgame.ltx` with `-overlaypath` for isolated profiles; an absolute `-fsltx` changes the filesystem root. The overlay rebases appdata, logs, saves, screenshots and downloads, so controlled saves stay in the overlay. Missing stock font/particle aliases fall back to their standard `$game_data$` directories.
 
 ## Build
 
 Never build the project unless the user explicitly requests a build. This includes individual targets and test executables. When the user requests a build, start with their current build configuration unless they specify another one. Do not relink a DLL while the game is using it.
 
 CMake ≥ 3.30, x64, output `build/bin/<Config>/`. Details: [docs/engine/build.md](docs/engine/build.md).
-
-Run the full shared-engine build matrix only when the user explicitly requests it.
-
-```bat
-cmake --build build/x64/Engine-Windows --config RelWithDebInfo --target xrEngine
-cmake --build build/x64/Engine-NonUnity --config Debug --target xrEngine
-cmake --build build/x64/Editors-Windows --config Debug --target LevelEditor
-cmake --build build/x64/Utilities-Windows --config RelWithDebInfo --target xrLevelBuilder
-```
-
-A successful utility link is not a functional test. Run a real compressor pack/unpack round-trip, including a no-`-header` `.pack_#` archive that the VFS mounts and whose extracted payload matches byte-for-byte. In a RelWithDebInfo `IXRAY_UNIT_TEST` build, run `xrLevelBuilder -compiler_smoke_spawn=<level>` with an isolated appdata profile; require `COMPILER_SMOKE: PASS` and zero Lua/FATAL errors. Test actual level geometry/light compilation from a valid `build.prj` when source data is available; do not claim it from a spawn-only check or missing source fixtures. Do not claim cross-platform compatibility from Windows alone.
 
 `IXRAY_USE_R1` and `IXRAY_USE_R2` default on; R4 is added when `IXR_TEST_CI` is true (see `src/CMakeLists.txt`). `IXRAY_UNITYBUILD` defaults on for `xrGame` (batch 32). `IXRAY_MP` adds the dedicated renderer; `xrServer` / `xrServerCLI` / `xrGameSpy` also require `IXR_TEST_CI`. `IXRAY_EDITORS`, `IXRAY_UTILS`, `IXRAY_PLUGINS`, `IXRAY_TESTS` default off. `IXRAY_ASAN` requires a full rebuild. `IXRAY_PROFILER` (Optick) defaults on.
 
