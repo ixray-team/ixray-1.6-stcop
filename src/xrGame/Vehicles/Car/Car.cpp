@@ -2119,7 +2119,8 @@ void CCar::UpdateDriverHands()
 	Params.CarXform = XFORM();
 	Params.SeatXform.mul_43(XFORM(), m_sits_transforms);
 	Params.VisualRotation = m_driver_first_person_escape_rotation;
-	Params.SteerAngle = VisualSteerAngle;
+	Params.SteeringAnimation = DriverSteeringAnimation;
+	Params.SteerAngle = DriverSteeringAnimation ? VisualSteerAngle : 0.f;
 
 	const float EffectiveSwitchDelay = m_transmission_switch_delay * (m_nitro_engage ? m_nitro_switch_boost : 1.f);
 	Params.TransmissionSwitching = IsTransmissionSwitching();
@@ -4549,6 +4550,7 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	m_enginelights.Init(this);
 	m_enginelights.ParseDefinitions("enginelights", CCarLights::flEngineLights);
 
+	DriverSteeringAnimation = ini->read_if_exists<bool>("animations", "driver_steering_animation", true);
 	if (ini->section_exist("animations") && ini->line_exist("animations", "driver_animation_type"))
 	{
 		const u16 DriverAnimType = ini->r_u16("animations", "driver_animation_type");
@@ -6450,9 +6452,9 @@ void CCar::UpdateSteerAnimation()
 		return;
 
 	s8 NewState = 0;
-	if (e_state_steer == right)
+	if (DriverSteeringAnimation && e_state_steer == right)
 		NewState = 1;
-	else if (e_state_steer == left)
+	else if (DriverSteeringAnimation && e_state_steer == left)
 		NewState = -1;
 
 	if (NewState == m_steer_anim_state)

@@ -16,6 +16,16 @@ class = SCRPTCAR
 story_id = aiw_closed
 ```
 
+## Driver steering animation
+
+In `[veh_base_animations]` (`configs/models/vehicles/veh_base.ltx`):
+
+```ini
+driver_steering_animation = true
+```
+
+Defaults to `true`, including when omitted. Set `false` to keep the driver in steering idle regardless of steering input and hold first-person hands at their neutral grips, without wheel-following rotation, regripping or steering wrist twist. Applies to both old and new animation sets, including the personal-weapon set. Gear changes and other hand movements remain active. Physical steering, road wheels and the steering wheel itself are unchanged. Individual vehicles can override the value in their `[animations]:veh_base_animations` section.
+
 ## Driving with a personal weapon
 
 In the vehicle section of `vehicles.ltx`:
