@@ -104,7 +104,7 @@ ENGINE_API extern float psHUD_FOV_def;
 
 float CHudAnimatorBase::GetHudFov() const
 {
-	if (!m_fHudFov || !m_bIsPlaying)
+	if (!m_fHudFov || !IsActive())
 	{
 		return psHUD_FOV_def * m_fHudFovFactor;
 	}

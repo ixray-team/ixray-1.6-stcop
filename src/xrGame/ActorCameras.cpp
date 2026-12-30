@@ -418,13 +418,9 @@ void CActor::cam_Update(float dt, float fFOV)
 			{
 				psHUD_FOV = g_player_hud->GetBareHudFov();
 			}
-			else if (HudAnimator() != nullptr)
+			else if (HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive())
 			{
 				psHUD_FOV = HudAnimator()->GetHudFov();
-			}
-			else
-			{
-				psHUD_FOV = psHUD_FOV_def;
 			}
 		}
 		else
