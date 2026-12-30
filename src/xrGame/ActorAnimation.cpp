@@ -710,7 +710,7 @@ void CActor::steer_Vehicle(float angle, bool MixIn)
 	const SVehicleAnimCollection& anims =
 		m_vehicle_anims->GetCollection(anim_type, WeaponPose || car->UseOldDriverAnimations());
 
-	if (angle == 0.0f)
+	if (angle == 0.0f || !car->UsesDriverSteeringAnimation())
 	{
 		anims.PlayIdles(ka, MixIn);
 	}

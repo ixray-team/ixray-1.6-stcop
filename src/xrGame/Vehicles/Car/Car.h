@@ -1585,6 +1585,7 @@ private:
 	float VisualSteerAngle = 0.f;
 	float					m_wheel_angle = 0.f;
 	s8						m_steer_anim_state = 0;
+	bool DriverSteeringAnimation = true;
 	float					m_steer_factor;
 	bool					m_repairing = false;
 	float					RepairAmount = 0.2f;
@@ -2518,6 +2519,7 @@ public:
 	u16						PassengerAnimationVariant	() const		{ return m_passenger_anim_variant; }
 	void					ReportPassengerAnimMissing	(u16 Type, u16 Variant);
 	bool					UseOldDriverAnimations		() const		{ return m_driver_anim_old; }
+	bool UsesDriverSteeringAnimation() const { return DriverSteeringAnimation; }
 	virtual	bool			register_schedule() const { return false; }
 	// Core events
 	virtual DLL_Pure		*_construct					();
