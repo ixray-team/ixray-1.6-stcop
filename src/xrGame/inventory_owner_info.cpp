@@ -145,16 +145,19 @@ void CInventoryOwner::TransferInfo(shared_str info_id, bool add_info) const
 {
 	VERIFY(info_id.size());
 
-	const CObject* pThisObject = smart_cast<const CObject*>(this);
-	VERIFY(pThisObject);
+	// Single-player owners apply changes below. Replaying them can trigger XML disables twice.
+	if (!IsGameTypeSingle())
+	{
+		const auto* Owner = smart_cast<const CObject*>(this);
+		VERIFY(Owner);
 
-	//отправляем от нашему PDA пакет информации с номером
-	NET_Packet		P;
-	CGameObject::u_EventGen(P, GE_INFO_TRANSFER, pThisObject->ID());
-	P.w_u16(pThisObject->ID());					//отправитель
-	P.w_stringZ(info_id);							//сообщение
-	P.w_u8(add_info ? 1 : 0);							//добавить/удалить информацию
-	CGameObject::u_EventSend(P);
+		NET_Packet Packet;
+		CGameObject::u_EventGen(Packet, GE_INFO_TRANSFER, Owner->ID());
+		Packet.w_u16(Owner->ID());
+		Packet.w_stringZ(info_id);
+		Packet.w_u8(add_info ? 1 : 0);
+		CGameObject::u_EventSend(Packet);
+	}
 
 	CInfoPortion info_portion;
 	info_portion.Load(info_id);
