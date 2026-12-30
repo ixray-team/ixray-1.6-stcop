@@ -1999,7 +1999,7 @@ void CActor::SwitchNightVision()
 				return;
 			}
 
-			if (itm->IsPending())
+			if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 			{
 				return;
 			}
@@ -2026,7 +2026,7 @@ void CActor::SwitchNightVision()
 				return;
 			}
 
-			if (itm->IsPending())
+			if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 			{
 				return;
 			}
@@ -2041,7 +2041,7 @@ void CActor::SwitchNightVision()
 	{
 		if (dev->m_eAnimationsFlags.test(CCustomDevice::EAnimationsFlags::af_nvg))
 		{
-			if (dev->IsPending())
+			if (dev->IsPending() || dev->GetState() != dev->GetNextState())
 			{
 				return;
 			}
@@ -2123,7 +2123,7 @@ void CActor::SwitchTorch()
 					return;
 				}
 
-				if (itm->IsPending())
+				if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 				{
 					return;
 				}
@@ -2150,7 +2150,7 @@ void CActor::SwitchTorch()
 					return;
 				}
 
-				if (itm->IsPending())
+				if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 				{
 					return;
 				}
@@ -2165,7 +2165,7 @@ void CActor::SwitchTorch()
 		{
 			if (dev->m_eAnimationsFlags.test(CCustomDevice::EAnimationsFlags::af_torch))
 			{
-				if (dev->IsPending())
+				if (dev->IsPending() || dev->GetState() != dev->GetNextState())
 				{
 					return;
 				}
@@ -2239,7 +2239,7 @@ void CActor::ClearMask()
 				return;
 			}
 
-			if (itm->IsPending())
+			if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 			{
 				return;
 			}
@@ -2266,7 +2266,7 @@ void CActor::ClearMask()
 				return;
 			}
 
-			if (itm->IsPending())
+			if (itm->IsPending() || itm->GetState() != itm->GetNextState())
 			{
 				return;
 			}
@@ -2281,7 +2281,7 @@ void CActor::ClearMask()
 	{
 		if (dev->m_eAnimationsFlags.test(CCustomDevice::EAnimationsFlags::af_clear_mask))
 		{
-			if (dev->IsPending())
+			if (dev->IsPending() || dev->GetState() != dev->GetNextState())
 			{
 				return;
 			}
