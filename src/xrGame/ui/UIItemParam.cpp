@@ -96,6 +96,7 @@ UIItemParam::InitResult UIItemParam::Init(CUIXml& Xml, const char* Section)
 	const bool IsAbsolute = !xr_strcmp(Section, "condition") || !xr_strcmp(Section, "af_slots") || !xr_strcmp(Section, "boost_time");
 	ShowSign = !IsAbsolute;
 	ColorizeValue = false;
+	UseGreenPositive = false;
 	if (!CUIXmlInit::InitStatic(Xml, Section, 0, this, false))
 	{
 		return InitPlain(Xml, Section);
@@ -112,6 +113,7 @@ UIItemParam::InitResult UIItemParam::Init(CUIXml& Xml, const char* Section)
 	ShowSign = Xml.ReadAttribInt("value", 0, "show_sign", ShowSign) != 0;
 	ColorizeValue = Xml.ReadAttribInt("value", 0, "colorize", ColorizeValue) != 0;
 	ColorizeText = Xml.ReadAttribInt("value", 0, "text_colorize", ColorizeValue) != 0;
+	UseGreenPositive = Xml.ReadAttribInt("value", 0, "green_positive", 0) != 0;
 
 	const char* UnitText = Xml.ReadAttrib("value", 0, "unit_str", "");
 	Unit._set(g_pStringTable->translate(UnitText));
@@ -146,6 +148,7 @@ UIItemParam::InitResult UIItemParam::InitPlain(CUIXml& Xml, const char* Section)
 
 	ColorizeValue = Xml.ReadAttribInt(Buffer, 0, "colorize", 0) != 0;
 	ColorizeText = Xml.ReadAttribInt(Buffer, 0, "text_colorize", ColorizeValue) != 0;
+	UseGreenPositive = Xml.ReadAttribInt(Buffer, 0, "green_positive", 0) != 0;
 	TextOff();
 	LegacyTextWidget = UIHelper::CreateStatic(Xml, Buffer, this);
 	PositiveTexture = Xml.Read((xr_string(Buffer) + ":texture").c_str(), 0, "");
@@ -202,12 +205,14 @@ void UIItemParam::SetValue(float Value, bool ApplyMagnitude)
 
 	constexpr u32 Red = color_argb(255, 210, 50, 50);
 	constexpr u32 Blue = color_argb(255, 44, 172, 246);
+	constexpr u32 Green = color_argb(255, 0, 255, 0);
 	constexpr u32 Neutral = color_argb(255, 170, 170, 170);
+	const u32 Positive = UseGreenPositive ? Green : Blue;
 	const bool IsPositive = IsSignInverse ? Value < 0.0f : Value >= 0.0f;
 	// Consumable panels historically keep both signs gray; artefacts mark harmful values red.
 	const u32 LegacyColor = !ApplyMagnitude || IsPositive ? Neutral : Red;
-	const u32 Color = ColorizeValue ? (IsPositive ? Blue : Red) : LegacyColor;
-	const u32 TextColor = ColorizeText ? (IsPositive ? Blue : Red) : LegacyColor;
+	const u32 Color = ColorizeValue ? (IsPositive ? Positive : Red) : LegacyColor;
+	const u32 TextColor = ColorizeText ? (IsPositive ? Positive : Red) : LegacyColor;
 	ValueText->SetTextColor(TextColor);
 
 	if (Caption && PositiveTexture.size() && (ColorizeValue || NegativeTexture.size()))

@@ -168,7 +168,7 @@ void	CRender::render_lights	(light_Package& LP)
 							}
 						}
 					}
-					else
+					else if (L->SpatialComponent && L->SpatialComponent->sector)
 					{
 						PROF_EVENT("r_dsgraph_render_subspace");
 						r_dsgraph_render_subspace(L->SpatialComponent->sector, L->X.S.combine, L->position, true, false, L->ignore_object);

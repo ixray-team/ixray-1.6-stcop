@@ -29,19 +29,24 @@ void CPortalTraverser::traverse			(IRender_Sector* start, CFrustum& F, Fvector& 
 		f_portals.reserve	(16);
 	}
 
-	VERIFY				(start);
-	i_marker			++;
-	i_options			= options;
-	i_vBase				= vBase;
-	i_mXFORM			= mXFORM;
-	i_mXFORM_01.mul		(m_viewport_01,mXFORM);
-	i_start				= (CSector*)start;
-	NearDistance		= Device.fViewportNear + EPS_L;
-	r_sectors.clear		();
-	_scissor			scissor;
-	scissor.set			(0,0,1,1);
-	scissor.depth		= 0;
-	i_start->traverse	(F,scissor);
+	VERIFY (start);
+	r_sectors.clear ();
+	if (!start)
+	{
+		i_start = nullptr;
+		return;
+	}
+	i_marker ++;
+	i_options = options;
+	i_vBase = vBase;
+	i_mXFORM = mXFORM;
+	i_mXFORM_01.mul (m_viewport_01,mXFORM);
+	i_start = (CSector*)start;
+	NearDistance = Device.fViewportNear + EPS_L;
+	_scissor scissor;
+	scissor.set (0,0,1,1);
+	scissor.depth = 0;
+	i_start->traverse (F,scissor);
 
 	if (options & VQ_SCISSOR)		{
 		// dbg_sectors					= r_sectors;
