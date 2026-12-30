@@ -81,6 +81,8 @@ float SampleSunShaft(float3 Coord)
 	{
 		Coord = CorrectSunShadowCoord(Coord, m_shadow_sun[2], 2);
 	}
+	// Undo the surface bias after reprojection so volume samples stay behind thin occluders.
+	Coord.z -= SunReceiverWarpBias[2].w;
 	return s_smap_sun.SampleCmpLevelZero(smp_smap, float3(Coord.xy, 2), Coord.z);
 }
 

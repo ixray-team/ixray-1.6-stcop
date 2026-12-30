@@ -94,33 +94,34 @@ void CRenderTarget::accum_direct_cascade	( u32 sub_phase, Fmatrix& xform, Fmatri
 		GRHI->StateManager->SetCullMode(ERHI_CULLMODE::BACK);
 		RCache.set_ColorWriteEnable			()	;
 
-		// texture adjustment matrix
-		float			fTexelOffs			= (0.5f / float(RImplementation.o.smapsize));
-		float			fRange				= (SE_SUN_NEAR==sub_phase)?ps_r2_sun_depth_near_scale:ps_r2_sun_depth_far_scale;
-		Fmatrix			m_TexelAdjust		= 
+		Fmatrix xf_invview;
+		xf_invview.invert(Device.mView);
+
+		const float TexelOffset = 0.5f / float(RImplementation.o.smapsize);
+		const auto BuildShadowMatrix = [&](float DepthScale, float DepthBias)
 		{
-			0.5f,				0.0f,				0.0f,			0.0f,
-			0.0f,				-0.5f,				0.0f,			0.0f,
-			0.0f,				0.0f,				fRange,			0.0f,
-			0.5f + fTexelOffs,	0.5f + fTexelOffs,	fBias,			1.0f
+			const Fmatrix TexelAdjust =
+			{
+				0.5f, 0.0f, 0.0f, 0.0f,
+				0.0f, -0.5f, 0.0f, 0.0f,
+				0.0f, 0.0f, DepthScale, 0.0f,
+				0.5f + TexelOffset, 0.5f + TexelOffset, DepthBias, 1.0f
+			};
+			Fmatrix Projection, Shadow;
+			Projection.mul(TexelAdjust, fuckingsun->X.D.combine);
+			Shadow.mul(Projection, xf_invview);
+			return Shadow;
 		};
 
-		// compute xforms
-		Fmatrix				xf_invview;		xf_invview.invert	(Device.mView)	;
-
-		// shadow xform
-		Fmatrix				m_shadow;
+		const float DepthScale = sub_phase == SE_SUN_NEAR ? ps_r2_sun_depth_near_scale : ps_r2_sun_depth_far_scale;
+		Fmatrix m_shadow = BuildShadowMatrix(DepthScale, fBias);
+		if (sub_phase == SE_SUN_FAR)
 		{
-			Fmatrix			xf_project;		xf_project.mul		(m_TexelAdjust,fuckingsun->X.D.combine);
-			m_shadow.mul	(xf_project,	xf_invview);
-
-			// tsm-bias
-			if (SE_SUN_FAR == sub_phase)
-			{
-				Fvector		bias;	bias.mul		(L_dir,ps_r2_sun_bias);
-				Fmatrix		bias_t;	bias_t.translate(bias);
-				m_shadow.mulB_44	(bias_t);
-			}
+			Fvector Bias;
+			Bias.mul(L_dir, ps_r2_sun_bias);
+			Fmatrix Translation;
+			Translation.translate(Bias);
+			m_shadow.mulB_44(Translation);
 		}
 
 		// clouds xform
@@ -255,9 +256,11 @@ void CRenderTarget::accum_direct_cascade	( u32 sub_phase, Fmatrix& xform, Fmatri
 		// disable depth bounds
 		u_DBT_disable	();
 
-		//	Igor: draw volumetric here
-		if ((ps_r_sun_shafts>0) && sub_phase == SE_SUN_FAR)
-			accum_direct_volumetric	(sub_phase, Offset, m_shadow);
+		if (ps_r_sun_shafts > 0 && sub_phase == SE_SUN_FAR)
+		{
+			// Surface depth adjustments can move volume samples through thin occluders.
+			accum_direct_volumetric(sub_phase, Offset, BuildShadowMatrix(1.0f, 0.0f));
+		}
 	}
 }
 
