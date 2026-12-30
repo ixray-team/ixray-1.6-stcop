@@ -256,24 +256,9 @@ void EScene::OnFrame( float dT )
 		}
 	}
 
-	if(m_RTFlags.test(flIsStopPlayInEditor))
+	if (m_RTFlags.test(flIsStopPlayInEditor))
 	{
-		m_RTFlags.set(flIsStopPlayInEditor, false);
-		if(IsPlayInEditor())
-		{
-			ShowCursor(true);
-			pInput->unacquire();
-			SDL_WarpMouseInWindow(g_AppInfo.Window, 
-			Device.TargetWidth / 2, Device.TargetHeight / 2);
-			g_pGameLevel->IR_Release();
-			Device.seqParallel.clear();
-			g_pGameLevel->net_Stop();
-			Device.seqParallel.clear();
-			DEL_INSTANCE(g_pGameLevel);
-			DEL_INSTANCE(g_hud);
-			GetTool(OBJCLASS_SPAWNPOINT)->m_EditFlags.set(ESceneToolBase::flVisible, true);
-			UI->RedrawScene();
-		}
+		StopPlayInEditorNow();
 	}
 }
 
@@ -303,6 +288,9 @@ ECORE_API xrGUID generate_guid();
 void EScene::Clear(bool bEditableToolsOnly)
 {
 	Device.details_task.wait();
+
+	// ALife still needs the scene's game graph while detaching items in net_Stop.
+	StopPlayInEditorNow();
 
 	// clear snap
 	ClearSnapList(false);
@@ -818,6 +806,32 @@ void EScene::Stop()
 	g_pGamePersistent->Environment().Invalidate();
 	Device.seqFrameMT.Remove(this);
 	IsAppliedPos = false;
+}
+
+void EScene::StopPlayInEditorNow()
+{
+	if (!IsPlayInEditor())
+	{
+		return;
+	}
+
+	if (!m_RTFlags.test(flIsStopPlayInEditor))
+	{
+		Stop();
+	}
+	m_RTFlags.set(flIsStopPlayInEditor, false);
+
+	ShowCursor(true);
+	pInput->unacquire();
+	SDL_WarpMouseInWindow(g_AppInfo.Window, Device.TargetWidth / 2, Device.TargetHeight / 2);
+	g_pGameLevel->IR_Release();
+	Device.seqParallel.clear();
+	g_pGameLevel->net_Stop();
+	Device.seqParallel.clear();
+	DEL_INSTANCE(g_pGameLevel);
+	DEL_INSTANCE(g_hud);
+	GetTool(OBJCLASS_SPAWNPOINT)->m_EditFlags.set(ESceneToolBase::flVisible, true);
+	UI->RedrawScene();
 }
 
 void EScene::LoadCForm(CObjectSpace* Space, CDB::build_callback cb)

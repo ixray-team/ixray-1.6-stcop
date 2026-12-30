@@ -340,6 +340,9 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 			g_pGamePersistent->UpdateParticles();
 	}
 	s.join();
+
+	// PIE disconnect processes ownership events that still use physics and ALife.
+	Scene->StopPlayInEditorNow();
 	xr_delete(g_FontManager);
 
 	g_scene_physics.DestroyAll();

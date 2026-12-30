@@ -330,6 +330,7 @@ public:
 	void Play();
 	bool IsPlayInEditor();
 	virtual void Stop();
+	void StopPlayInEditorNow();
 
 	virtual	void LoadCForm(CObjectSpace* Space, CDB::build_callback cb);
 	virtual IReader* LoadSpawn();
