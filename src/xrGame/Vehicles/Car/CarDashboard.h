@@ -14,6 +14,8 @@ struct SCarTelemetry
 	float MaxRpm = 1.f;
 	float EngineGaugeScale = 1.f;
 	float FuelRatio = 0.f;
+	size_t WheelCount = 0;
+	size_t IntactWheelCount = 0;
 	float BrakeElapsed = 0.f;
 	float BrakeTime = 0.f;
 	float TransmissionSwitchDelay = 0.f;
@@ -64,6 +66,7 @@ private:
 		Temperature,
 		Battery,
 		Generic,
+		TirePressure,
 		Engine,
 		Blower,
 		Pressure,
@@ -133,6 +136,13 @@ private:
 	{
 		float Factor = 0.f;
 		float Angle = 0.f;
+		float Current = 0.f;
+	};
+
+	struct STirePressure
+	{
+		float MinAngle = 0.f;
+		float MaxAngle = 0.f;
 		float Current = 0.f;
 	};
 
@@ -210,6 +220,7 @@ private:
 	bool UpdateTemperature(Fmatrix& Result);
 	bool UpdateBattery(Fmatrix& Result);
 	bool UpdateGeneric(Fmatrix& Result);
+	bool UpdateTirePressure(Fmatrix& Result);
 	bool UpdateFan(Fmatrix& Result);
 	bool UpdateBlower(Fmatrix& Result);
 	bool UpdatePressure(Fmatrix& Result);
@@ -227,6 +238,7 @@ private:
 	SFuel Fuel;
 	STemperature Temperature;
 	SAngleGauge Generic;
+	STirePressure TirePressure;
 	SAngleGauge Blower;
 	SBattery Battery;
 	SFan Fan;

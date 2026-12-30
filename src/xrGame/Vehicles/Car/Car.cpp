@@ -1798,6 +1798,14 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.MaxRpm = m_max_rpm;
 	Telemetry.EngineGaugeScale = GetDriveFeedback().Pitch;
 	Telemetry.FuelRatio = m_fuel_tank > EPS ? m_fuel / m_fuel_tank : 0.f;
+	Telemetry.WheelCount = m_wheels_map.size();
+	for (const auto& WheelEntry : m_wheels_map)
+	{
+		if (!WheelEntry.second.IsBroken())
+		{
+			++Telemetry.IntactWheelCount;
+		}
+	}
 	Telemetry.BrakeElapsed = Device.fTimeGlobal - m_break_start;
 	Telemetry.BrakeTime = m_break_time;
 	Telemetry.TransmissionSwitchDelay = m_transmission_switch_delay;

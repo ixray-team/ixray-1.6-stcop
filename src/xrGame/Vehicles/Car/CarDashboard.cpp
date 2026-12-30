@@ -18,6 +18,7 @@ void CCarDashboard::BindBone(IKinematics& Kinematics, CInifile& Ini, const char*
 			{"fuel", u8(EGauge::Fuel)},
 			{"temp", u8(EGauge::Temperature)},
 			{"gauge", u8(EGauge::Generic)},
+			{"tire_pressure", u8(EGauge::TirePressure)},
 			{"fan", u8(EGauge::Fan)},
 			{"pressure", u8(EGauge::Pressure)},
 			{"battery", u8(EGauge::Battery)},
@@ -110,6 +111,10 @@ void CCarDashboard::ReadConfig(EGauge Type, CInifile& Ini, const char* Section)
 			break;
 		case EGauge::Generic:
 			Read("gauge_angle", Generic.Angle);
+			break;
+		case EGauge::TirePressure:
+			Read("tire_pressure_min_angle", TirePressure.MinAngle);
+			Read("tire_pressure_max_angle", TirePressure.MaxAngle);
 			break;
 		case EGauge::Fan:
 			Read("fan_speed", Fan.Speed);
@@ -209,6 +214,7 @@ bool CCarDashboard::Evaluate(EGauge Type, Fmatrix& Result)
 		case EGauge::Temperature: return UpdateTemperature(Result);
 		case EGauge::Battery: return UpdateBattery(Result);
 		case EGauge::Generic: return UpdateGeneric(Result);
+		case EGauge::TirePressure: return UpdateTirePressure(Result);
 		case EGauge::Fan: return UpdateFan(Result);
 		case EGauge::Blower: return UpdateBlower(Result);
 		case EGauge::Pressure: return UpdatePressure(Result);
@@ -355,6 +361,22 @@ bool CCarDashboard::UpdateBattery(Fmatrix& Result)
 		Result.rotateZ(-Battery.Current);
 	}
 
+	return true;
+}
+
+bool CCarDashboard::UpdateTirePressure(Fmatrix& Result)
+{
+	float Angle = 0.f;
+	if (Telemetry.EngineOn && Telemetry.WheelCount != 0)
+	{
+		const float Ratio = float(std::min(Telemetry.IntactWheelCount, Telemetry.WheelCount)) / float(Telemetry.WheelCount);
+		Angle = deg2rad(std::lerp(TirePressure.MinAngle, TirePressure.MaxAngle, Ratio));
+	}
+
+	// Signed angles support both needle directions and reversed scales.
+	const float Rate = std::abs(Angle) > std::abs(TirePressure.Current) ? 0.9f : 3.f;
+	TirePressure.Current = CarVisualInterpolation::Approach(TirePressure.Current, Angle, Rate, DeltaSeconds);
+	Result.rotateZ(-TirePressure.Current);
 	return true;
 }
 
@@ -786,6 +808,85 @@ bool CCarDashboard::UpdateClockHours(Fmatrix& Result)
 #ifdef IXRAY_UNIT_TEST
 bool ValidateCarDashboardForTest()
 {
+	// Exercise the real instrument evaluation, including its signed bone pose.
+	const auto CheckTirePressure = [](float MinAngle, float MaxAngle, size_t Intact, size_t Total, bool EngineOn, float Expected)
+	{
+		CCarDashboard Gauge;
+		Gauge.TirePressure.MinAngle = MinAngle;
+		Gauge.TirePressure.MaxAngle = MaxAngle;
+		Gauge.Telemetry.IntactWheelCount = Intact;
+		Gauge.Telemetry.WheelCount = Total;
+		Gauge.Telemetry.EngineOn = EngineOn;
+		Gauge.DeltaSeconds = 60.f;
+		// Starting away from zero also tests the off/no-wheel return path.
+		Gauge.TirePressure.Current = deg2rad(35.f);
+		Fmatrix Pose, ExpectedPose;
+		ExpectedPose.rotateZ(-deg2rad(Expected));
+		return Gauge.Evaluate(CCarDashboard::EGauge::TirePressure, Pose) &&
+			std::abs(Gauge.TirePressure.Current - deg2rad(Expected)) < EPS_S &&
+			Pose.i.similar(ExpectedPose.i) && Pose.j.similar(ExpectedPose.j);
+	};
+	for (size_t Intact = 0; Intact <= 4; ++Intact)
+	{
+		if (!CheckTirePressure(20.f, 100.f, Intact, 4, true, 20.f + 20.f * float(Intact)))
+		{
+			Msg("! [selftest] tire pressure disagrees with the intact wheel ratio");
+			return false;
+		}
+	}
+	if (!CheckTirePressure(0.f, -100.f, 3, 4, true, -75.f) ||
+		!CheckTirePressure(100.f, 20.f, 3, 4, true, 40.f) ||
+		!CheckTirePressure(-40.f, 40.f, 1, 4, true, -20.f) ||
+		!CheckTirePressure(20.f, 100.f, 4, 4, false, 0.f) ||
+		!CheckTirePressure(20.f, 100.f, 0, 4, false, 0.f) ||
+		!CheckTirePressure(20.f, 100.f, 0, 0, true, 0.f) ||
+		!CheckTirePressure(20.f, 100.f, 5, 4, true, 100.f))
+	{
+		Msg("! [selftest] tire pressure signed scale, engine-off or empty-wheel handling failed");
+		return false;
+	}
+
+	CCarDashboard TireDashboard;
+	TireDashboard.Poses[size_t(CCarDashboard::EGauge::TirePressure)].Active = true;
+	TireDashboard.TirePressure.MaxAngle = 100.f;
+	SCarTelemetry TireTelemetry;
+	TireTelemetry.EngineOn = true;
+	TireTelemetry.WheelCount = 4;
+	TireTelemetry.IntactWheelCount = 4;
+	TireDashboard.SetTelemetry(TireTelemetry);
+	TireDashboard.Update(1, 0.1f);
+	const float StartupAngle = TireDashboard.TirePressure.Current;
+	TireDashboard.Update(1, 60.f);
+	if (!(StartupAngle > 0.f && StartupAngle < deg2rad(100.f)) || TireDashboard.TirePressure.Current != StartupAngle)
+	{
+		Msg("! [selftest] tire pressure startup is not smooth or advanced twice in one frame");
+		return false;
+	}
+	TireDashboard.Update(2, 60.f);
+	TireTelemetry.IntactWheelCount = 0;
+	TireDashboard.SetTelemetry(TireTelemetry);
+	TireDashboard.Update(3, 0.1f);
+	const float DamagedAngle = TireDashboard.TirePressure.Current;
+	TireDashboard.Update(4, 0.f);
+	if (!(DamagedAngle > 0.f && DamagedAngle < deg2rad(100.f)) || TireDashboard.TirePressure.Current != DamagedAngle)
+	{
+		Msg("! [selftest] tire pressure damage transition or pause handling failed");
+		return false;
+	}
+	TireTelemetry.IntactWheelCount = 4;
+	TireDashboard.SetTelemetry(TireTelemetry);
+	TireDashboard.Update(5, 0.1f);
+	const float RepairedAngle = TireDashboard.TirePressure.Current;
+	TireTelemetry.EngineOn = false;
+	TireDashboard.SetTelemetry(TireTelemetry);
+	TireDashboard.Update(6, 0.1f);
+	if (!(RepairedAngle > DamagedAngle && RepairedAngle < deg2rad(100.f)) ||
+		!(TireDashboard.TirePressure.Current > 0.f && TireDashboard.TirePressure.Current < RepairedAngle))
+	{
+		Msg("! [selftest] tire pressure repair or shutdown transition failed");
+		return false;
+	}
+
 	CCarDashboard Dashboard;
 	using EGauge = CCarDashboard::EGauge;
 	for (const EGauge Type : {EGauge::Speedometer, EGauge::Tachometer, EGauge::Fan, EGauge::Gear})
