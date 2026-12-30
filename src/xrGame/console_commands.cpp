@@ -2217,13 +2217,7 @@ public:
 
 	virtual void Execute(const char* args) override 
 	{
-		if (g_pGameLevel == nullptr) 
-		{
-			return;
-		}
-
-		CActor* actor = Level().CurrentEntity() != nullptr ? Level().CurrentEntity()->cast_actor() : nullptr;
-		if (actor == nullptr) 
+		if (!g_pGameLevel || !Level().game)
 		{
 			return;
 		}
@@ -2259,7 +2253,21 @@ public:
 			}
 		}
 
-		for (int i = 0; i < count; i++) 
+		if (!IsGameTypeSingle())
+		{
+			string256 Command;
+			xr_sprintf(Command, "ra sv_spawn_to_player_inv %u %s %d", Game().local_svdpnid.value(), nameSection, count);
+			Console->Execute(Command);
+			return;
+		}
+
+		CActor* actor = Level().CurrentEntity() != nullptr ? Level().CurrentEntity()->cast_actor() : nullptr;
+		if (actor == nullptr)
+		{
+			return;
+		}
+
+		for (int i = 0; i < count; i++)
 		{
 			CALifeSimulator__spawn_item2(&Level().Server->game->alife(), nameSection, actor->Position(), actor->ai_location().level_vertex_id(),
 				actor->ai_location().game_vertex_id(), actor->ID());
@@ -2268,7 +2276,7 @@ public:
 
 	virtual void fill_tips(vecTips& tips, u32 mode) override 
 	{
-		if (!ai().get_alife()) 
+		if (!g_pGameLevel || !IsGameTypeSingleCompatible() || (IsGameTypeSingle() && !ai().get_alife()))
 		{
 			return;
 		}

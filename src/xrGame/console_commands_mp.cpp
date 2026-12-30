@@ -1996,6 +1996,7 @@ public:
 		char* Context = nullptr;
 		const char* IdArgument = strtok_s(CommandArguments, " \t", &Context);
 		const char* Section = IdArgument ? strtok_s(nullptr, " \t", &Context) : nullptr;
+		const char* CountArgument = Section && Destination == Target::Player ? strtok_s(nullptr, " \t", &Context) : nullptr;
 		if (!Section || strtok_s(nullptr, " \t", &Context))
 		{
 			InvalidSyntax();
@@ -2034,6 +2035,18 @@ public:
 			return;
 		}
 
+		int Count = 1;
+		if (CountArgument)
+		{
+			const char* CountEnd = CountArgument + xr_strlen(CountArgument);
+			const auto Parsed = std::from_chars(CountArgument, CountEnd, Count);
+			if (Parsed.ec != std::errc{} || Parsed.ptr != CountEnd || Count < 1)
+			{
+				InvalidSyntax();
+				return;
+			}
+		}
+
 		const auto* Client = static_cast<xrClientData*>(Server->GetClientByID(ClientID(Id)));
 		CSE_ActorMP* Actor = Client ? smart_cast<CSE_ActorMP*>(Client->owner) : nullptr;
 		if (!Actor)
@@ -2042,12 +2055,15 @@ public:
 			return;
 		}
 
-		FreeMP->SpawnItemToActor(Actor->ID, Section);
+		for (int Index = 0; Index < Count; ++Index)
+		{
+			FreeMP->SpawnItemToActor(Actor->ID, Section);
+		}
 	}
 
 	void Info(TInfo& Text) override
 	{
-		xr_strcpy(Text, Destination == Target::Object ? "<object_id> <section>" : "<client_id> <section>");
+		xr_strcpy(Text, Destination == Target::Object ? "<object_id> <section>" : "<client_id> <section> [count]");
 	}
 
 private:
