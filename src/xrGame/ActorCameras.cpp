@@ -512,13 +512,9 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 		BareHudFovWeight = 1.0f;
 		return;
 	}
-	else if (HudAnimator() != nullptr)
+	else if (HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive())
 	{
 		psHUD_FOV = HudAnimator()->GetHudFov();
-	}
-	else
-	{
-		psHUD_FOV = psHUD_FOV_def;
 	}
 
 	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive();
