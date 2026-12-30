@@ -21,9 +21,10 @@ struct Record
 	ULONG_PTR AccessAddress;
 	DWORD Code;
 	DWORD ThreadId;
-	u32 Hits;
+	std::atomic<u32> Hits;
 	u32 ReportedHits;
 	u16 FrameCount;
+	bool UIAutomation;
 };
 
 static Record Records[MaxRecords];
@@ -89,7 +90,9 @@ static LONG CALLBACK CaptureFailure(EXCEPTION_POINTERS* Info)
 	DWORD64 Frames[MaxFrames] = {};
 	const u16 FrameCount = CaptureFramesProtected(Info->ContextRecord, Frames);
 	u64 Hash = Exception.ExceptionCode;
-	for (u16 Index = 0; Index < FrameCount && Index < HashedFrames; ++Index)
+	// Keep system-only throws separate from calls with matching prefixes and engine callers.
+	const u16 HashLimit = Exception.ExceptionCode == CppExceptionCode ? FrameCount : HashedFrames;
+	for (u16 Index = 0; Index < FrameCount && Index < HashLimit; ++Index)
 	{
 		Hash = (Hash ^ Frames[Index]) * 1099511628211ull;
 	}
@@ -146,9 +149,60 @@ static void WriteFrame(const char* Line, void*)
 	}
 }
 
+// Resolve modules on the logging worker, never inside the exception handler.
+static HMODULE FrameModule(DWORD64 Address)
+{
+	MEMORY_BASIC_INFORMATION Info = {};
+	if (::VirtualQuery(reinterpret_cast<LPCVOID>(Address), &Info, sizeof(Info)) == 0 || Info.Type != MEM_IMAGE)
+	{
+		return nullptr;
+	}
+	return static_cast<HMODULE>(Info.AllocationBase);
+}
+
+static bool IsUIAutomationThrow(const Record& Source)
+{
+	const u16 Count = Source.FrameCount;
+	if (Source.Code != CppExceptionCode || Count < 5 || Count == MaxFrames || Core.ParamsData.test(ECoreParams::log_hidden_crashes))
+	{
+		return false;
+	}
+
+	// Only classify complete UI Automation worker stacks. Keep mixed or unknown stacks in full.
+	const HMODULE Automation = ::GetModuleHandleW(L"UIAutomationCore.dll");
+	const HMODULE Runtime = ::GetModuleHandleW(L"ucrtbase.dll");
+	const HMODULE Native = ::GetModuleHandleW(L"ntdll.dll");
+	const HMODULE Kernel = ::GetModuleHandleW(L"kernel32.dll");
+	const HMODULE Base = ::GetModuleHandleW(L"KernelBase.dll");
+	const auto* Frames = Source.Frames;
+	if (!Automation || !Runtime || !Native || !Kernel || !Base
+		|| FrameModule(Frames[0]) != Base || FrameModule(Frames[1]) != Runtime
+		|| FrameModule(Frames[2]) != Automation || FrameModule(Frames[Count - 3]) != Automation
+		|| FrameModule(Frames[Count - 2]) != Kernel || FrameModule(Frames[Count - 1]) != Native)
+	{
+		return false;
+	}
+
+	for (u16 Index = 3; Index < Count - 3; ++Index)
+	{
+		const HMODULE Module = FrameModule(Frames[Index]);
+		if (Module != Automation && Module != Runtime && Module != Native)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 static void WriteRecord(u32 Index)
 {
-	const Record& Source = Records[Index];
+	Record& Source = Records[Index];
+	Source.UIAutomation = IsUIAutomationThrow(Source);
+	if (Source.UIAutomation)
+	{
+		return;
+	}
+
 	if (Source.Code == EXCEPTION_ACCESS_VIOLATION)
 	{
 		const char* Access = Source.AccessType == 0 ? "reading" : Source.AccessType == 1 ? "writing" : "executing";
@@ -162,18 +216,27 @@ static void WriteRecord(u32 Index)
 	StackTrace::WalkCapturedFrames(Source.Frames, Source.FrameCount, WriteFrame, nullptr);
 }
 
-static void WriteRepeats()
+static void WriteRepeats(u32 Count, bool Stopping)
 {
-	const u32 Count = RecordCount.load(std::memory_order_acquire);
+	u32 AutomationHits = 0;
 	for (u32 Index = 0; Index < Count; ++Index)
 	{
 		Record& Source = Records[Index];
-		const u32 Hits = Source.Hits;
+		const u32 Hits = Source.Hits.load(std::memory_order_relaxed);
+		if (Source.UIAutomation)
+		{
+			AutomationHits += Hits;
+			continue;
+		}
 		if (Hits != Source.ReportedHits)
 		{
 			Source.ReportedHits = Hits;
 			Msg("! Hidden failure #%u: happened %u times", Index, Hits);
 		}
+	}
+	if (Stopping && AutomationHits != 0)
+	{
+		Msg("* UIAutomationCore worker: %u first-chance C++ exceptions (use -log_hidden_crashes for stacks)", AutomationHits);
 	}
 }
 
@@ -199,7 +262,7 @@ static DWORD WINAPI WorkerMain(void*)
 
 		if (!Abandoned.load(std::memory_order_acquire) && (Stopping || Reason == WAIT_TIMEOUT))
 		{
-			WriteRepeats();
+			WriteRepeats(Written, Stopping);
 		}
 	}
 	return 0;
