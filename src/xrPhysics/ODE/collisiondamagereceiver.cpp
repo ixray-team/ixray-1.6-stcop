@@ -124,7 +124,7 @@ void DamageReceiverCollisionCallback(bool& do_colide,bool bo1,CPHContact& contac
 	if (dr->WantsPointImpact(ud_self->bone_id))
 	{
 		const float PointPower = PointImpactEnergy(b1, b2, c.geom) * damager_material_factor / dfs;
-		dr->CollisionHitWithPointPower(source_id, ud_self->bone_id, Power, dir, pos, PointPower);
+		dr->CollisionHitWithPointPower(source_id, ud_self->bone_id, Power, dir, pos, PointPower, &contact, bo1);
 	}
 	else
 	{

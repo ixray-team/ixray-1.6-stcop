@@ -32,8 +32,8 @@ protected:
 			void						Clear						()																		;
 	// Optional visual observer. Secondary samples never generate a hit event.
 	enum class ContactKind { Primary, Secondary, VisualOnly };
-	virtual void OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind) {}
-	void CollisionHitWithPointPower(ALife::_OBJECT_ID Source, u16 Bone, float Power, const Fvector& Direction, Fvector& Position, float PointPower) override;
+	virtual void OnBodyContact(ALife::_OBJECT_ID Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind, const CPHContact* Contact, bool First) {}
+	void CollisionHitWithPointPower(ALife::_OBJECT_ID Source, u16 Bone, float Power, const Fvector& Direction, Fvector& Position, float PointPower, const CPHContact* Contact, bool First) override;
 	// Returns true when this collision hit may start the cooldown. Derived
 	// classes can reject hits that do no damage or should not suppress the
 	// next body hit (for example, wheel contacts on a car).

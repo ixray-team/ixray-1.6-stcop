@@ -71,6 +71,11 @@ public:
 	xr_atomic_u32 WaterRays = 0;
 	xr_atomic_u32 WaterSplashRequests = 0;
 	xr_atomic_u32 SkidParticleRequests = 0;
+	xr_atomic_u32 DentQueries = 0;
+	xr_atomic_u32 DentTriangles = 0;
+	xr_atomic_u32 DentShapes = 0;
+	xr_atomic_u32 DentPatches = 0;
+	xr_atomic_u32 DentFallbacks = 0;
 	xr_atomic_u32 OtherBoxes = 0;
 	xr_atomic_u32 OtherRays = 0;
 
@@ -105,15 +110,6 @@ namespace inventory::upgrade
 namespace file_transfer
 {
 	class client_site;
-};
-
-class CNetworkProcessor : public pureFrame
-{
-	CLevel* Owner = nullptr;
-public:
-	explicit CNetworkProcessor(CLevel* owner) : Owner(owner) {}
-	~CNetworkProcessor();
-	void OnFrame() override;
 };
 
 namespace ScriptPlacement { class Session; }
@@ -164,7 +160,7 @@ protected:
 
 	CPHCommander				*m_ph_commander;
 	CPHCommander				*m_ph_commander_scripts;
-	CPHCommander				*m_ph_commander_physics_worldstep = nullptr;
+	CPHCommander				*m_ph_commander_physics_worldstep;
 	// Local events
 	EVENT						eChangeRP;
 	EVENT						eDemoPlay;
@@ -230,24 +226,6 @@ private:
 			void				SecureSend				(NET_Packet& P, u32 dwFlags=DPNSEND_GUARANTEED, u32 dwTimeout=0);
 			
 	secure_messaging::key_t		m_secret_key;
-	xrServer* RemoteServer = nullptr;
-	ClientID RemoteClientID = ClientID(0);
-	xr_hash_map<ALife::_OBJECT_ID, xr_unique_ptr<CRemoteSmartZone>> RemoteSmartZones;
-
-	bool CreateConnection(ClientConnectionOptions& options) override;
-	void DestroyConnection() override;
-	void SendTo_LL(void* data, u32 size, u32 dwFlags = DPNSEND_GUARANTEED, u32 dwTimeout = 0) override;
-
-public:
-	void SetRemoteServer(xrServer* server) { RemoteServer = server; }
-	xrServer* RemoteServerEndpoint() const { return RemoteServer != nullptr ? RemoteServer : Server; }
-	ClientID const& GetClientID() { return LevelDesc.RemoteTransport ? RemoteClientID : BaseClient::GetClientID(); }
-	// In-process transport of linked viewer sessions; regular multiplayer goes through the network client.
-	bool UseLocalTransport() const { return LevelDesc.RemoteTransport || RemoteServer != nullptr; }
-	bool HasSessionName() override { return UseLocalTransport() ? RemoteServerEndpoint() != nullptr && m_game_description.map_name[0] != 0 : IPureClient::HasSessionName(); }
-	void UpdateRemoteServer();
-	CSE_ALifeSmartZone* RemoteSmartZoneProxy(CSE_ALifeSmartZone* object, CLevel* serverLevel);
-
 private:
 	bool						m_bNeed_CrPr;
 	u32							m_dwNumSteps;
@@ -386,11 +364,11 @@ public:
 	virtual bool				Load_GameSpecific_After ( ) override;
 
 	// Events
-	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 );
-	virtual void	_BCL		OnFrame					( void );
-	virtual void				OnRender				( );
-	virtual bool				RenderCarUI3DQuery		( );
-	virtual void				RenderCarUI3D			( );
+	virtual void				OnEvent					( EVENT E, u64 P1, u64 P2 ) override;
+	virtual void	_BCL		OnFrame					( void ) override;
+	virtual void				OnRender				( ) override;
+	virtual bool				RenderCarUI3DQuery		( ) override;
+	virtual void				RenderCarUI3D			( ) override;
 
 	virtual shared_str			OpenDemoFile			(const char* demo_file_name) override;
 	virtual void				net_StartPlayDemo		() override;
@@ -414,20 +392,19 @@ public:
 	void						ProcessCompressedUpdate	(NET_Packet& P, u8 const compression_type);
 
 	// Input
-	bool						IsPausedForInput		() const { return LevelDesc.Parallel ? false : Device.Paused(); }
-	virtual	void				IR_OnKeyboardPress		( int btn );
-	virtual void				IR_OnKeyboardRelease	( int btn );
-	virtual void				IR_OnKeyboardHold		( int btn );
-	virtual void				IR_OnMousePress			( int btn );
-	virtual void				IR_OnMouseRelease		( int btn );
-	virtual void				IR_OnMouseHold			( int btn );
-	virtual void				IR_OnMouseMove			( int, int);
-	virtual void				IR_OnMouseStop			( int, int);
-	virtual void				IR_OnMouseWheel			( int direction);
-	virtual void				IR_OnActivate			(void);
-	virtual bool				IR_WantKeyChords		(void);
-	virtual void				IR_OnGyroscopeMove		( Fvector3);
-	virtual void				IR_OnTouchpadMove		( Fvector2);
+	virtual void				IR_OnKeyboardPress		( int btn ) override;
+	virtual void				IR_OnKeyboardRelease	( int btn ) override;
+	virtual void				IR_OnKeyboardHold		( int btn ) override;
+	virtual void				IR_OnMousePress			( int btn ) override;
+	virtual void				IR_OnMouseRelease		( int btn ) override;
+	virtual void				IR_OnMouseHold			( int btn ) override;
+	virtual void				IR_OnMouseMove			( int, int) override;
+	virtual void				IR_OnMouseStop			( int, int) override;
+	virtual void				IR_OnMouseWheel			( int direction) override;
+	virtual void				IR_OnActivate			(void) override;
+	virtual bool				IR_WantKeyChords		(void) override;
+	virtual void				IR_OnGyroscopeMove		( Fvector3) override;
+	virtual void				IR_OnTouchpadMove		( Fvector2) override;
 
 	virtual void				IR_GamepadUpdateStick	(int id, Fvector2 value) override;
 	virtual void				IR_GamepadKeyPress		(int id) override;

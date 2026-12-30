@@ -1,20 +1,37 @@
 #pragma once
 #include "SkeletonX.h"
 
+namespace BodyDentSampling
+{
+	struct Lookup;
+}
+
 struct BodyDentField
 {
 	struct Imprint
 	{
 		IKinematics::BodyDentSpan Span;
+		xr_shared_ptr<const IKinematics::BodyDentPatch> Patch;
+		Fvector Up{};
+		Fvector PatchCenter{};
+		struct Lip;
+		xr_shared_ptr<const Lip> EdgeFlow;
+		bool Constrained = false;
+		bool SamplePatch(const Fvector& Delta, BodyDentSampling::Lookup& Sample, float& Strength, Fvector& Gradient) const;
 		Fvector Center;
 		Fvector Offset;
 		float RadiusSquared;
 		Fvector Axis;
 		float SpreadScale;
+		float BuckleScale = 0.f;
+		float InverseFlowLimit = 0.f;
 		Fvector Waves[3]{};
 		float Phases[3]{};
 
-		void InitWaves(u32 Seed);
+		float Crease = 0.f;
+		Fbox Bounds;
+		void InitWaves(u32 Seed, float Depth);
+		void InitBounds();
 	};
 
 	enum BoneMode : u8
@@ -27,6 +44,7 @@ struct BodyDentField
 
 	IKinematics::BodyDentSettings Settings;
 	xr_vector<BoneMode> BoneModes;
+	void SetDents(const xr_vector<IKinematics::BodyDent>& Values);
 	xr_vector<Imprint> Dents;
 	xr_vector<IKinematics::BodyDentLight> Lights;
 	xr_vector<IKinematics::BodyDentHinge> Hinges;
@@ -64,10 +82,34 @@ struct BodyDentField
 		}
 	}
 
-	template <bool Derivatives>
-	bool Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const;
+	// The derivative of the same shift applies to every UV island at a
+	// position, even when tangents and handedness differ between copies.
+	struct Mapping
+	{
+		Fvector Shift;
+		Fvector Basis[3];
+		bool Affected;
+	};
+
+	template <int Count>
+	bool Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Directions) const;
 	bool Sample(const Fvector& Position, Fvector& Shift) const;
-	bool Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const;
+	bool Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal,
+		xr_vector<Mapping>& Cache, u16 Slot) const;
+};
+
+// Compact position indices, allocated only for meshes with enough repeated
+// vertices. Rigid vertices are never assigned a deformable position.
+struct BodyDentPart
+{
+	CSkeletonX* Mesh = nullptr;
+	Fbox Bounds;
+	xr_vector<u16> Slots;
+	u32 Unique = 0;
+	bool Ready = false;
+	bool Rigid = false;
+
+	void Prepare(const BodyDentField& Field, xrCriticalSection& Mutex);
 };
 
 // Only the draw thread owns these buffers. Picking and physics keep the original mesh.
@@ -78,7 +120,7 @@ struct BodyDentSurface : IRender_Mesh
 	xr_vector<vertBoned3W> Soft3;
 	xr_vector<vertBoned4W> Soft4;
 
-	void Build(CSkeletonX& Mesh, const BodyDentField& Field);
+	void Build(CSkeletonX& Mesh, const BodyDentField& Field, const BodyDentPart* Part, bool InRange);
 };
 
 struct CKinematics::BodyDentState
@@ -90,6 +132,10 @@ struct CKinematics::BodyDentState
 		Fmatrix ModelToParent;
 	};
 
+	// The skeleton owns its children for the lifetime of this state. Read
+	// only immutable bind vertices, never the active render/visibility list.
+	xr_vector<BodyDentPart> BindMeshes;
+	xrCriticalSection LayoutMutex;
 	xr_vector<Pivot> Pivots;
 	xr_vector<Fvector> LocalOffsets;
 	xrCriticalSection Mutex;

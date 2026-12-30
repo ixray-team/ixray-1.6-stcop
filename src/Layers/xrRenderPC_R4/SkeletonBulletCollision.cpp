@@ -559,14 +559,7 @@ struct CKinematics::BulletPose
 		Regions.reserve(Field.Dents.size());
 		for (const auto& Dent : Field.Dents)
 		{
-			const auto& Span = Dent.Span;
-			auto& Box = Regions.emplace_back();
-			Box.min.mad(Dent.Center, Span.Axis, -Span.Back);
-			Box.max = Box.min;
-			Fvector End;
-			End.mad(Dent.Center, Span.Axis, Span.Front);
-			Box.modify(End);
-			Box.grow(std::sqrt(Dent.RadiusSquared) + EPS_L);
+			Regions.push_back(Dent.Bounds);
 		}
 		xr_vector<u8> Visited;
 		for (u16 I = 0; I < Geometry->size(); ++I)

@@ -806,6 +806,41 @@ void	CCylinderGeom::	dbg_draw			( float scale, u32 color, Flags32 flags )const
 	debug_output().DBG_DrawOBB( m, ext, color );
 }
 #endif
+bool PHGeomGetImpactShape(const CODEGeom* Geom, SPhysicsImpactShape& Shape)
+{
+	dGeomID Raw = Geom ? Geom->geometry() : nullptr;
+	if (!Raw)
+	{
+		return false;
+	}
+	const int Type = dGeomGetClass(Raw);
+	if (Type == dBoxClass)
+	{
+		dVector3 Size;
+		dGeomBoxGetLengths(Raw, Size);
+		Shape.HalfSize.set(Size[0] * 0.5f, Size[1] * 0.5f, Size[2] * 0.5f);
+		Shape.Type = SPhysicsImpactShape::Kind::Box;
+	}
+	else if (Type == dSphereClass)
+	{
+		Shape.HalfSize.set(dGeomSphereGetRadius(Raw), 0.f, 0.f);
+		Shape.Type = SPhysicsImpactShape::Kind::Sphere;
+	}
+	else if (Type == dCylinderClassUser)
+	{
+		dReal Radius, Length;
+		dGeomCylinderGetParams(Raw, &Radius, &Length);
+		Shape.HalfSize.set(Radius, Length * 0.5f, 0.f);
+		Shape.Type = SPhysicsImpactShape::Kind::Cylinder;
+	}
+	else
+	{
+		return false;
+	}
+	Geom->get_xform(Shape.Form);
+	return true;
+}
+
 void PHGeomGetXform(const CODEGeom* Geom, Fmatrix& Form)
 {
 	Geom->get_xform(Form);
