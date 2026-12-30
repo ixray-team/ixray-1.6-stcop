@@ -4,6 +4,7 @@
 class CEntityAlive;
 class CBlend;
 struct SGameMtlPair;
+class CFootprints;
 class CStepManager {
 	u8					m_legs_count = {};
 
@@ -21,6 +22,10 @@ class CStepManager {
 						material_sound		():m_last_step_sound_played(u8(-1)), last_mtl_pair(0){}
 		void			play_next			(SGameMtlPair* mtl_pair, CEntityAlive* object, float volume, bool b_hud_mode);
 	} m_step_sound;
+
+	xr_shared_ptr<CFootprints> Footprints;
+	Fvector				LastStridePoint = {};
+	bool				StrideLeft = false;
 
 	u32					m_time_anim_started = {};
 	bool				is_exo = false;
@@ -51,4 +56,6 @@ private:
 			void		load_foot_bones			(CInifile::Sect &data);
 			
 			float		get_blend_time			();
+			void		PlaceFootprint			(ELegType Leg);
+			void		UpdateStride			();
 };
