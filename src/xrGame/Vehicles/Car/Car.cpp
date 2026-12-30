@@ -3152,11 +3152,11 @@ bool CCar::PlayGlassBreakParticles(u32 Pane)
 	if (Bone < Model->LL_BoneCount() && Model->LL_GetBoneVisible(Bone))
 	{
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
-	}
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
-	XFORM().transform_dir(Span);
+	}
 	Position.add(DoorDentOffset(*Model, Bone));
 	XFORM().transform_tiny(Position);
+	XFORM().transform_dir(Span);
 	Span.y = 0.f;
 	Fmatrix Transform;
 	Transform.identity();
