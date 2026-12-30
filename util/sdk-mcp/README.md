@@ -43,7 +43,15 @@ While the server runs, Level Editor shows a green robot icon next to the Git but
 
 Put trusted macro files in the configured directory and call `run_sdk_macro` with their filename. For a smoke test, put `COMMAND_TOGGLE_GRID()` in `smoke.txt` and call the tool with `{"name":"smoke.txt"}`. The result reflects the command handlers' return values. A command that starts a background task can return before the task finishes.
 
-Call `list_sdk_macros` to discover `.json` graphs and `.txt` command lists in the configured directory. Each entry returns the `name` to pass to `run_sdk_macro` and the file's `format`. Listing reads filenames only. Level Editor validates the graph when it runs.
+Use `list_sdk_macros(limit=10, offset=0, query="")` to discover `.json` graphs
+and `.txt` command lists. The optional `query` matches a case-insensitive
+substring of the filename before pagination. The response includes `macros`
+(`name` and `format`), `total` matching files and, when more remain, `nextOffset`.
+Pass that value as `offset` with the same query. Offsets start at zero and the
+limit is 1–20. Invalid bounds return `invalid_page`. Each call reads the current
+directory in filename order, so restart at zero if the directory changes.
+If the name is known, call `run_sdk_macro` directly. Listing reads filenames
+only. Level Editor validates the graph when it runs.
 
 To run a node graph, save it in Macro Editor and copy `editor_macros.json` from the SDK's `$app_data_root$` to the configured macro directory. Call `run_sdk_macro` with `{"name":"editor_macros.json"}`. The response includes `success`, `exit_code`, and a `nodes` array in execution order. Each executed command has an `id`, `command`, `success`, and `result`. Start is the entry point. A failed command (integer result `0`) stops the entire graph, including any remaining branches. Re-entering an already visited node stops execution with an error on that node.
 

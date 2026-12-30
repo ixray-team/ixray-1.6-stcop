@@ -101,11 +101,18 @@ def create_server(editor: Path | None, fsltx: Path | None, macros: Path, timeout
     run_lock = asyncio.Lock()
 
     @server.tool()
-    def list_sdk_macros() -> dict[str, Any]:
-        """List .json graphs and .txt command lists in the configured macro directory."""
+    def list_sdk_macros(limit: int = 10, offset: int = 0, query: str = "") -> dict[str, Any]:
+        """List macros by filename substring (case-insensitive). Pass nextOffset as offset, limit 1–20."""
+        if not 1 <= limit <= 20 or offset < 0:
+            return {"error": "invalid_page"}
+        page_end = offset + limit
+        query = query.casefold()
         formats = {".json": "graph", ".txt": "command_list"}
         entries = []
+        total = 0
         for path in sorted(macros.iterdir(), key=lambda entry: (entry.name.casefold(), entry.name)):
+            if query not in path.name.casefold():
+                continue
             if ":" in path.name or "\\" in path.name:
                 continue
             kind = formats.get(path.suffix.lower())
@@ -114,10 +121,15 @@ def create_server(editor: Path | None, fsltx: Path | None, macros: Path, timeout
             try:
                 resolved = path.resolve(strict=True)
                 if resolved.parent == macros and resolved.is_file():
-                    entries.append({"name": path.name, "format": kind})
+                    if offset <= total < page_end:
+                        entries.append({"name": path.name, "format": kind})
+                    total += 1
             except (OSError, RuntimeError):
                 continue
-        return {"macros": entries}
+        page = {"macros": entries, "total": total}
+        if page_end < total:
+            page["nextOffset"] = page_end
+        return page
 
     @server.tool()
     async def run_sdk_macro(name: str) -> dict[str, Any]:
