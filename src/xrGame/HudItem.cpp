@@ -435,7 +435,7 @@ void CHudItem::OnMoveToRuck(const SInvItemPlace& prev)
 bool CHudItem::SendDeactivateItem(bool Force)
 {
 	if (GetNextState() == eHiding)
-		return false;
+		return true;
 
 	SendHiddenItem();
 
