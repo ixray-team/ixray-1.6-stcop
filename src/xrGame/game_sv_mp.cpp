@@ -191,12 +191,16 @@ bool game_sv_mp::SpawnItem(const char* section, u16 parent)
 		return false;
 	}
 
-	CSE_Abstract* pE = spawn_begin(section);
-	pE->ID_Parent = parent;
-	spawn_end(pE, parent);
+	CSE_Abstract* Item = spawn_begin(section);
+	if (!Item->cast_inventory_item())
+	{
+		F_entity_Destroy(Item);
+		return false;
+	}
 
-	return true;
-};
+	Item->ID_Parent = parent;
+	return spawn_end(Item, m_server->GetServerClient()->ID) != nullptr;
+}
 
 
 bool game_sv_mp::SpawnItemToPos(const char* section, Fvector3 position)

@@ -1969,10 +1969,16 @@ public:
 	virtual void	Info	(TInfo& I){xr_strcpy(I,"valid arguments is [info info_full on off]"); }
 };
 
-class CCC_SpawnToPlayerInventory : public IConsole_Command
+class CCC_SpawnToInventory : public IConsole_Command
 {
 public:
-	explicit CCC_SpawnToPlayerInventory(const char* Name) : IConsole_Command(Name) {}
+	enum class Target
+	{
+		Player,
+		Object
+	};
+
+	CCC_SpawnToInventory(const char* Name, Target Destination) : IConsole_Command(Name), Destination(Destination) {}
 
 	void Execute(const char* Arguments) override
 	{
@@ -1980,7 +1986,7 @@ public:
 		game_sv_freemp* FreeMP = Server && Server->game ? Server->game->cast_game_sv_freemp() : nullptr;
 		if (!FreeMP)
 		{
-			Msg("! sv_spawn_to_player_inv requires a FreeMP server");
+			Msg("! %s requires a FreeMP server", Name());
 			return;
 		}
 
@@ -1988,28 +1994,20 @@ public:
 		exclude_raid_from_args(Arguments, CommandArguments, sizeof(CommandArguments));
 
 		char* Context = nullptr;
-		const char* ClientIdArgument = strtok_s(CommandArguments, " \t", &Context);
-		const char* Section = ClientIdArgument ? strtok_s(nullptr, " \t", &Context) : nullptr;
+		const char* IdArgument = strtok_s(CommandArguments, " \t", &Context);
+		const char* Section = IdArgument ? strtok_s(nullptr, " \t", &Context) : nullptr;
 		if (!Section || strtok_s(nullptr, " \t", &Context))
 		{
 			InvalidSyntax();
 			return;
 		}
 
-		u32 ClientIdValue = 0;
-		const char* ClientIdEnd = ClientIdArgument + xr_strlen(ClientIdArgument);
-		const auto Result = std::from_chars(ClientIdArgument, ClientIdEnd, ClientIdValue);
-		if (Result.ec != std::errc{} || Result.ptr != ClientIdEnd)
+		u32 Id = 0;
+		const char* IdEnd = IdArgument + xr_strlen(IdArgument);
+		const auto Result = std::from_chars(IdArgument, IdEnd, Id);
+		if (Result.ec != std::errc{} || Result.ptr != IdEnd || (Destination == Target::Object && Id > std::numeric_limits<u16>::max()))
 		{
 			InvalidSyntax();
-			return;
-		}
-
-		const auto* Client = static_cast<xrClientData*>(Server->GetClientByID(ClientID(ClientIdValue)));
-		CSE_ActorMP* Actor = Client ? smart_cast<CSE_ActorMP*>(Client->owner) : nullptr;
-		if (!Actor)
-		{
-			Msg("! No FreeMP actor for client %u", ClientIdValue);
 			return;
 		}
 
@@ -2019,13 +2017,41 @@ public:
 			return;
 		}
 
+		if (Destination == Target::Object)
+		{
+			const u16 ObjectId = static_cast<u16>(Id);
+			CObject* Parent = Level().Objects.net_Find(ObjectId);
+			if (!Parent || (!Parent->cast_inventory_owner() && !Parent->cast_inventory_box()))
+			{
+				Msg("! No loaded inventory for object %u", Id);
+				return;
+			}
+
+			if (!FreeMP->SpawnItem(Section, ObjectId))
+			{
+				Msg("! Failed to spawn %s for object %u", Section, Id);
+			}
+			return;
+		}
+
+		const auto* Client = static_cast<xrClientData*>(Server->GetClientByID(ClientID(Id)));
+		CSE_ActorMP* Actor = Client ? smart_cast<CSE_ActorMP*>(Client->owner) : nullptr;
+		if (!Actor)
+		{
+			Msg("! No FreeMP actor for client %u", Id);
+			return;
+		}
+
 		FreeMP->SpawnItemToActor(Actor->ID, Section);
 	}
 
 	void Info(TInfo& Text) override
 	{
-		xr_strcpy(Text, "<client_id> <section>");
+		xr_strcpy(Text, Destination == Target::Object ? "<object_id> <section>" : "<client_id> <section>");
 	}
+
+private:
+	const Target Destination;
 };
 
 class CCC_SpawnOnPosition : public IConsole_Command {
@@ -2204,7 +2230,8 @@ public:
 
 void register_mp_console_commands()
 {
-	CMD1(CCC_SpawnToPlayerInventory, "sv_spawn_to_player_inv");
+	CMD2(CCC_SpawnToInventory, "sv_spawn_to_player_inv", CCC_SpawnToInventory::Target::Player);
+	CMD2(CCC_SpawnToInventory, "sv_spawn_to_obj_with_id", CCC_SpawnToInventory::Target::Object);
 	CMD1(CCC_SpawnOnPosition, "spawn_on_position");
 
 	CMD1(CCC_GiveMoneyToPlayer, "give_money");
