@@ -5,11 +5,20 @@ import ctypes
 import json
 import os
 import struct
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
+
+# Isolated Python (-I) omits the script directory. Import the staged siblings only.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+try:
+    from sdk_validation import register_tools
+finally:
+    sys.path.pop(0)
+
 
 # Editor replies to the WM_COPYDATA request.
 REPLY_ACCEPTED = 1
@@ -96,8 +105,10 @@ async def wait_result(result_path: Path) -> dict[str, Any]:
 
 
 def create_server(editor: Path | None, fsltx: Path | None, macros: Path, timeout: int,
-                  xrai: Path | None = None) -> FastMCP:
+                  xrai: Path | None = None, game_data: Path | None = None) -> FastMCP:
     server = FastMCP("IX-Ray SDK Macros")
+    root = (fsltx.parent if fsltx else (editor.parent.parent if editor else macros.parent)).resolve()
+    register_tools(server, root, game_data)
     run_lock = asyncio.Lock()
 
     @server.tool()
@@ -187,6 +198,7 @@ def main() -> None:
     parser.add_argument("--editor", type=Path, help="Only connect to this LevelEditor.exe")
     parser.add_argument("--fsltx", type=Path, help="Only connect to an editor running with this fs.ltx")
     parser.add_argument("--macros", type=Path, help="Trusted macro directory, defaults to SDK import")
+    parser.add_argument("--game-data", type=Path, help="Loose gamedata for asset_validate (default: SDK gamedata)")
     parser.add_argument("--xrai", type=Path, help="xrLevelBuilder with --headless-ai support")
     parser.add_argument("--timeout", type=int, default=120)
     args = parser.parse_args()
@@ -210,9 +222,12 @@ def main() -> None:
     if xrai is not None and not xrai.is_file():
         parser.error("--xrai must point to an existing compiler")
 
+    game_data = args.game_data.resolve() if args.game_data else None
+    if game_data is not None and not game_data.is_dir():
+        parser.error("--game-data must point to a gamedata directory")
     presence = announce_presence(editor, fsltx, macros)
     try:
-        create_server(editor, fsltx, macros, args.timeout, xrai).run(transport="stdio")
+        create_server(editor, fsltx, macros, args.timeout, xrai, game_data).run(transport="stdio")
     finally:
         if presence is not None:
             presence.unlink(missing_ok=True)
