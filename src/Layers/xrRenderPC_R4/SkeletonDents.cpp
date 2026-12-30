@@ -440,6 +440,18 @@ xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::BodyDentState::UpdateGla
 			{
 				CrushedPanes->resize(Layout.size(), 0);
 			}
+			(*CrushedPanes)[Index] = 1;
+		}
+		PaneDamage[Index] = u8((PaneDamage[Index] & Shot) | (Broken ? Crushed : 0));
+		Changed |= WasBroken != (PaneDamage[Index] != 0);
+	}
+	if (Changed)
+	{
+		PublishGlass(Layout);
+	}
+	return Breaks;
+}
+
 bool CKinematics::GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const
 {
 	if (!GlassPanes || Pane >= GlassPanes->size() || (*GlassPanes)[Pane].Points.empty())
@@ -459,18 +471,6 @@ bool CKinematics::GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const
 		}
 	}
 	return true;
-}
-
-			(*CrushedPanes)[Index] = 1;
-		}
-		PaneDamage[Index] = u8((PaneDamage[Index] & Shot) | (Broken ? Crushed : 0));
-		Changed |= WasBroken != (PaneDamage[Index] != 0);
-	}
-	if (Changed)
-	{
-		PublishGlass(Layout);
-	}
-	return Breaks;
 }
 
 xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes)
