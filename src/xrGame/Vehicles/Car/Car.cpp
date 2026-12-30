@@ -234,7 +234,7 @@ CCar::CCar()
 
 CCar::~CCar(void)
 {
-	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	if (CLevel* LevelPtr = static_cast<CLevel*>(g_pGameLevel); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
 	{
 		LevelPtr->CarUI3DManager->UnregisterCar(this);
 	}
@@ -901,10 +901,10 @@ void CarTraceStats::Publish(CLevel& Owner)
 	const u32 StaticRays = Rays + Take(OtherRays);
 	const u32 StaticBoxes = Boxes + Take(OtherBoxes);
 	string1024 Text;
-	xr_sprintf(Text, "frame=%u viewer=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
+	xr_sprintf(Text, "frame=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
 		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u "
 		"waterSplashRequests=%u skidParticleRequests=%u dentQueries=%u dentTriangles=%u dentShapes=%u dentPatches=%u dentFallbacks=%u",
-		Device.dwFrame, u32(Owner.IsParallel()), Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
+		Device.dwFrame, Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
 		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays,
 		Take(WaterSplashRequests), Take(SkidParticleRequests), Take(DentQueries), Take(DentTriangles), Take(DentShapes),
 		Take(DentPatches), Take(DentFallbacks));
@@ -1046,7 +1046,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 #ifdef IXRAY_TRACE
 	if (Spawned)
 	{
-		static_cast<CLevel&>(OwningLevel()).CarTrace.Register(ID());
+		Level().CarTrace.Register(ID());
 	}
 #endif
 	return Spawned;
@@ -1082,7 +1082,7 @@ void CCar::CarBodySurfaceCallback(bool& do_colide, bool bo1, CPHContact& cphc, S
 #ifdef IXRAY_TRACE
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 	{
-		static_cast<CLevel&>(Car->OwningLevel()).CarTrace.BodyContacts.fetch_add(1, std::memory_order_relaxed);
+		Level().CarTrace.BodyContacts.fetch_add(1, std::memory_order_relaxed);
 	}
 #endif
 
@@ -1848,7 +1848,7 @@ void CCar::BindSuspension(const char* Section, u16 BoneId, IKinematics* K, CInif
 void	CCar::net_Destroy()
 {
 #ifdef IXRAY_TRACE
-	static_cast<CLevel&>(OwningLevel()).CarTrace.Unregister(ID());
+	Level().CarTrace.Unregister(ID());
 #endif
 	UnmountDetector(true);
 
@@ -1858,7 +1858,7 @@ void	CCar::net_Destroy()
 	}
 	VisualLightsReady = false;
 	DashboardNeedleState = NeedleLight::Unbound;
-	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	if (CLevel* LevelPtr = static_cast<CLevel*>(g_pGameLevel); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
 	{
 		LevelPtr->CarUI3DManager->UnregisterCar(this);
 	}
@@ -3152,11 +3152,11 @@ bool CCar::PlayGlassBreakParticles(u32 Pane)
 	if (Bone < Model->LL_BoneCount() && Model->LL_GetBoneVisible(Bone))
 	{
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
-	}
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
-	XFORM().transform_dir(Span);
+	}
 	Position.add(DoorDentOffset(*Model, Bone));
 	XFORM().transform_tiny(Position);
+	XFORM().transform_dir(Span);
 	Span.y = 0.f;
 	Fmatrix Transform;
 	Transform.identity();
@@ -4438,7 +4438,7 @@ void CCar::ReloadUI3D()
 		UI3D.Unload();
 	}
 
-	if (CLevel* LevelPtr = TryLevel(); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
+	if (CLevel* LevelPtr = static_cast<CLevel*>(g_pGameLevel); LevelPtr != nullptr && LevelPtr->CarUI3DManager != nullptr)
 	{
 		LevelPtr->CarUI3DManager->RegisterCar(this);
 	}
@@ -5961,7 +5961,7 @@ void CCar::PhDataUpdate(float step)
 #ifdef IXRAY_TRACE
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 	{
-		static_cast<CLevel&>(OwningLevel()).CarTrace.PhysicsUpdates.fetch_add(1, std::memory_order_relaxed);
+		Level().CarTrace.PhysicsUpdates.fetch_add(1, std::memory_order_relaxed);
 	}
 #endif
 	UpdatePhDataObjects(step);
@@ -6505,7 +6505,7 @@ void CCar::UpdateSleepingWheels(float StepSeconds)
 #ifdef IXRAY_TRACE
 	if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 	{
-		static_cast<CLevel&>(OwningLevel()).CarTrace.SleepingWheelUpdates.fetch_add(1, std::memory_order_relaxed);
+		Level().CarTrace.SleepingWheelUpdates.fetch_add(1, std::memory_order_relaxed);
 	}
 #endif
 	// The first contact on wake reads the previous step's grip and tire heat.
