@@ -301,21 +301,9 @@ void CHudItem::OnStateSwitch(u8 S)
 		break;
 	}
 	case eSprintStart:
-	{
-		PlayHUDMotion(SetCurrentStateAnimation("anm_idle_sprint_start"), EHudMixType::eMixAll, eSprintStart);
-		if (m_eSoundsFlags2.test(ESoundsFlags2::sf_sprint_start))
-		{
-			PlaySound("sndSprintStart", m_object->Position());
-		}
-		break;
-	}
 	case eSprintEnd:
 	{
-		PlayHUDMotion(SetCurrentStateAnimation("anm_idle_sprint_end"), EHudMixType::eMixAll, eSprintEnd);
-		if (m_eSoundsFlags2.test(ESoundsFlags2::sf_sprint_end))
-		{
-			PlaySound("sndSprintEnd", m_object->Position());
-		}
+		PlaySprintTransition(S);
 		break;
 	}
 	case eDeviceSwitch:
@@ -363,6 +351,18 @@ void CHudItem::OnStateSwitch(u8 S)
 	{
 		g_player_hud->UpdateMovementLayers();
 	}
+}
+
+bool CHudItem::PlaySprintTransition(u8 State)
+{
+	const bool Starting = State == eSprintStart;
+	const auto Motion = SetCurrentStateAnimation(Starting ? "anm_idle_sprint_start" : "anm_idle_sprint_end");
+	const u32 Duration = PlayHUDMotion(Motion, EHudMixType::eMixAll, State);
+	if (m_eSoundsFlags2.test(Starting ? ESoundsFlags2::sf_sprint_start : ESoundsFlags2::sf_sprint_end))
+	{
+		PlaySound(Starting ? "sndSprintStart" : "sndSprintEnd", m_object->Position());
+	}
+	return Duration != 0;
 }
 
 void CHudItem::switch2_Bore()
@@ -502,7 +502,7 @@ namespace
 
 void CHudItem::UpdateCL()
 {
-	if (!m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsPending() && HudItemData() && MovingAnimAllowedNow())
+	if (!OnClient() && !m_bSwitchSprint && !cast_custom_device() && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsPending() && HudItemData() && MovingAnimAllowedNow())
 	{
 		if (CActor* Actor = object().H_Parent() ? object().H_Parent()->cast_actor() : nullptr; Actor && (Actor->GetMovementState(eReal) & ACTOR_DEFS::EMoveCommand::mcSprint))
 		{
@@ -542,7 +542,13 @@ void CHudItem::UpdateCL()
 				m_bStopAtEndAnimIsRunning = false;
 				if (GetState() != eHidden)
 				{
-					OnAnimationEnd(m_startedMotionState);
+					const u8 FinishedState = m_startedMotionState;
+					OnAnimationEnd(FinishedState);
+					if ((FinishedState == eSprintStart || FinishedState == eSprintEnd) && OnClient() &&
+						GetState() == eIdle && !m_bStopAtEndAnimIsRunning && HudItemData())
+					{
+						PlayAnimIdle();
+					}
 				}
 			}
 		}
@@ -608,7 +614,8 @@ void CHudItem::on_b_hud_detach()
 
 void CHudItem::on_a_hud_attach()
 {
-	if (m_current_motion_def)
+	const bool RefreshIdle = OnClient() && cast_weapon() && GetState() == eIdle && !IsPending() && !m_bStopAtEndAnimIsRunning;
+	if (m_current_motion_def && !RefreshIdle)
 	{
 		PlayHUDMotion_noCB(m_current_motion, EHudMixType::eNoMix, false);
 	}
@@ -652,6 +659,11 @@ void CHudItem::on_a_hud_attach()
 	m_eBonePartAnimationsFlags.set(EBPAnimsFlags::abpf_idle_empty, HudAnimationExist("anm_bp_idle_empty"));
 	m_eBonePartAnimationsFlags.set(EBPAnimsFlags::abpf_idle_jammed, HudAnimationExist("anm_bp_idle_jammed"));
 	m_eBonePartAnimationsFlags.set(EBPAnimsFlags::abpf_firemode, (HudAnimationExist("anm_bp_firemode_state_auto") || HudAnimationExist("anm_bp_firemode_state_1")));
+
+	if (RefreshIdle)
+	{
+		PlayAnimIdle();
+	}
 
 	if (ScriptUIFunctor.size() && !ScriptWindow)
 	{
@@ -841,19 +853,39 @@ bool CHudItem::TryPlayAnimIdle()
 	{
 		if (CActor* pActor = object().H_Parent() != nullptr ? object().H_Parent()->cast_actor() : nullptr)
 		{
-			u32 state = pActor->GetMovementState(eReal);
-			if (state & ACTOR_DEFS::EMoveCommand::mcSprint)
+			const u32 state = pActor->GetMovementState(eReal);
+			const bool Sprinting = (state & ACTOR_DEFS::EMoveCommand::mcSprint) != 0 && (!OnClient() || pActor->AnyMove());
+			if (Sprinting && GetNextState() == eSprintStart)
 			{
-				if (GetNextState() == eSprintStart)
+				return true;
+			}
+
+			if (m_bSwitchSprint != Sprinting && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
+			{
+				if (!OnClient())
 				{
+					if (Sprinting)
+					{
+						return TryStartSprint();
+					}
+					m_bSwitchSprint = false;
+					SwitchState(eSprintEnd);
 					return true;
 				}
 
-				if (!m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
+				// The client owns the HUD motion, while the server owns the weapon state.
+				if (HudItemData())
 				{
-					return TryStartSprint();
+					m_bSwitchSprint = Sprinting;
+					if (PlaySprintTransition(Sprinting ? eSprintStart : eSprintEnd))
+					{
+						return true;
+					}
 				}
+			}
 
+			if (Sprinting)
+			{
 				if (m_eAnimationsFlags.test(EAnimationsFlags::af_sprint))
 				{
 					PlayAnimIdleSprint();
@@ -861,13 +893,8 @@ bool CHudItem::TryPlayAnimIdle()
 				}
 				return false;
 			}
-			else if (m_bSwitchSprint && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out))
-			{
-				m_bSwitchSprint = false;
-				SwitchState(eSprintEnd);
-				return true;
-			}
-			else if (state & ACTOR_DEFS::EMoveCommand::mcAnyMove)
+
+			if (state & ACTOR_DEFS::EMoveCommand::mcAnyMove)
 			{
 				if (state & ACTOR_DEFS::EMoveCommand::mcCrouch && (HudAnimationExist("anm_idle_moving_crouch_slow") || HudAnimationExist("anm_idle_moving_crouch")))
 				{
@@ -990,21 +1017,23 @@ void CHudItem::PlayAnimDeviceSwitch()
 
 void CHudItem::OnMovementChanged(ACTOR_DEFS::EMoveCommand cmd)
 {
-	if (GetNextState() == eIdle)
+	const bool Client = OnClient();
+	const u8 State = Client ? GetState() : GetNextState();
+	if (State == eIdle)
 	{
-		if (!m_bStopAtEndAnimIsRunning)
+		if (!m_bStopAtEndAnimIsRunning && (!Client || !IsPending()))
 		{
 			PlayAnimIdle();
 			ResetSubStateTime();
 		}
 	}
-	else if (m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsZoomed() && GetNextState() != eHiding)
+	else if (!Client && m_eAnimationsFlags.test(EAnimationsFlags::af_sprint_in_out) && !IsZoomed() && State != eHiding)
 	{
 		if ((cmd & ACTOR_DEFS::EMoveCommand::mcSprint) != 0)
 		{
 			TryStartSprint();
 		}
-		else if ((cmd & ACTOR_DEFS::EMoveCommand::mcSprint) == 0 && GetNextState() == eSprintStart)
+		else if (State == eSprintStart)
 		{
 			m_bSwitchSprint = false;
 			SwitchState(eSprintEnd);

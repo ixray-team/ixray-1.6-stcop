@@ -96,6 +96,7 @@ protected:
 
 	bool Pending = false;
 	virtual void switch2_Bore();
+	bool PlaySprintTransition(u8 State);
 
 public:
 	virtual void				Load				(const char* section);
