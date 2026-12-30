@@ -603,7 +603,7 @@ bool CHudPdaAnimator::InputKeyPress(int cmd)
 				return false;
 			}
 
-			u16 slot = u16(cmd - kWPN_1 + 1);
+			const u16 slot = InventoryWeaponHotkeyToInventorySlot(u16(cmd));
 			PIItem item_from_slot = m_manager->Parent()->inventory().ItemFromSlot(slot);
 			if (item_from_slot != nullptr && !m_manager->Parent()->inventory().IsSlotBlocked(item_from_slot))
 			{
