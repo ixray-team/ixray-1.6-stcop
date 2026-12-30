@@ -75,6 +75,8 @@ public:
 	void SetStartCallback(xr_delegate<void()> callback) { m_start_callback = callback; }
 	void SetEndCallback(xr_delegate<void()> callback) { m_end_callback = callback; }
 
+	virtual CActor* Parent();
+
 	void CallLeftCallback();
 	void CallLeft2Callback();
 	void CallRightCallback();

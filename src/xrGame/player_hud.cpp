@@ -1062,30 +1062,33 @@ u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, EHudMixType bMi
 
 	R_ASSERT2		(m_parent_hud_item, "parent hud item is nullptr");
 	CPhysicItem&	parent_object = m_parent_hud_item->object();
-	//R_ASSERT2		(parent_object, "object has no parent actor");
-	//CObject*		parent_object = static_cast_checked<CObject*>(&m_parent_hud_item->object());
 
-	if (IsGameTypeSingle() && parent_object.H_Parent() == Level().CurrentControlEntity())
+	if (parent_object.H_Parent() && parent_object.H_Parent()->IsMyCamera())
 	{
-		CActor* current_actor = static_cast<CActor*>(Level().CurrentControlEntity());
-		VERIFY(current_actor);
-
-		if (m_attach_place_idx == 1 && g_player_hud->attached_item(0) == nullptr || m_attach_place_idx == 0)
+		if(CActor* current_actor = parent_object.H_Parent()->cast_actor())
 		{
-			string_path ce_path;
-			string_path anm_name;
-			xr_strconcat(anm_name, "camera_effects\\weapon\\", M.name.c_str(), ".anm");
-			if (FS.exist(ce_path, "$game_anims$", anm_name))
+			if (m_attach_place_idx == 1 && g_player_hud->attached_item(0) == nullptr || m_attach_place_idx == 0)
 			{
-				CAnimatorCamEffector* e = new CAnimatorCamEffector();
-				e->SetType(ECamEffectorType(Random.randI(29999, 31999)));
-				e->SetHudAffect(false);
-				e->SetCyclic(false);
-				e->Start(anm_name);
-				current_actor->Cameras().AddCamEffector(e);
+				string_path ce_path;
+				string_path anm_name;
+
+				xr_strconcat(anm_name, "camera_effects\\weapon\\", M.name.c_str(), ".anm");
+
+				if (FS.exist(ce_path, "$game_anims$", anm_name))
+				{
+					CAnimatorCamEffector* e = new CAnimatorCamEffector();
+
+					e->SetType(ECamEffectorType(Random.randI(29999, 31999)));
+					e->SetHudAffect(false);
+					e->SetCyclic(false);
+					e->Start(anm_name);
+
+					current_actor->Cameras().AddCamEffector(e);
+				}
 			}
 		}
 	}
+
 	return ret;
 }
 
@@ -3420,25 +3423,26 @@ u32 animator_item::anim_play(const shared_str& anm_name_b, bool bMixIn, const CM
 
 	IsPlaying = true;
 
-	if (Level().CurrentControlEntity())
+	if (auto* current_actor = m_animator ? m_animator->Parent() : nullptr)
 	{
-		CActor* current_actor = static_cast<CActor*>(Level().CurrentControlEntity());
-		VERIFY(current_actor);
 		string_path ce_path;
 		string_path anm_name;
+
 		xr_strconcat(anm_name, "camera_effects\\weapon\\", M.name.c_str(), ".anm");
-		if (FS.exist(ce_path, "$game_anims$", anm_name)) {
-			CEffectorCam* ec = current_actor->Cameras().GetCamEffector(eCEWeaponAction);
-			if (ec)
-				current_actor->Cameras().RemoveCamEffector(eCEWeaponAction);
+
+		if (FS.exist(ce_path, "$game_anims$", anm_name))
+		{
 			CAnimatorCamEffector* e = new CAnimatorCamEffector();
-			e->SetType(eCEWeaponAction);
+
+			e->SetType(ECamEffectorType(Random.randI(29999, 31999)));
 			e->SetHudAffect(false);
 			e->SetCyclic(false);
 			e->Start(anm_name);
+
 			current_actor->Cameras().AddCamEffector(e);
 		}
 	}
+
 	return ret;
 }
 

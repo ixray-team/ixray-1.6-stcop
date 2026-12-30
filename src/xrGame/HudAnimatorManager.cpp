@@ -122,6 +122,11 @@ bool CHudAnimatorBase::HudAnimationExist(const shared_str& name)
 	return false;
 }
 
+CActor* CHudAnimatorBase::Parent()
+{
+	return m_manager ? m_manager->Parent() : nullptr;
+}
+
 void CHudAnimatorBase::CallLeftCallback()
 {
 	if (m_left_callback)
