@@ -226,17 +226,23 @@ void CActor::StartTalk (CInventoryOwner* talk_partner)
 	CInventoryOwner::StartTalk(talk_partner);
 }
 
-void CActor::NewPdaContact		(CInventoryOwner* pInvOwner)
-{	
-	if(!IsGameTypeSingle()) return;
+void CActor::NewPdaContact(CInventoryOwner* pInvOwner)
+{
+	if (g_dedicated_server || !IsGameTypeSingleCompatible())
+	{
+		return;
+	}
 
 	bool b_alive = !!pInvOwner->cast_game_object()->cast_entity_alive()->g_Alive();
 	const static bool noHUDonMaster = EngineExternal()[EEngineExternalUI::DisableHudRenderingOnMaster];
 	bool renderHUD = noHUDonMaster ? g_SingleGameDifficulty == egdNovice : true;
-	if (renderHUD)
-		CurrentGameUI()->UIMainIngameWnd->AnimateContacts(b_alive);
 
-	Level().MapManager().AddRelationLocation		( pInvOwner );
+	if (renderHUD)
+	{
+		CurrentGameUI()->UIMainIngameWnd->AnimateContacts(b_alive);
+	}
+
+	Level().MapManager().AddRelationLocation(pInvOwner);
 
 	CurrentGameUI()->PdaMenu()->PdaContentsChanged(pda_section::contacts);
 }
