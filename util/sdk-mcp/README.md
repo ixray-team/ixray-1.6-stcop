@@ -61,6 +61,65 @@ Direct editor invocation is available for troubleshooting:
 LevelEditor.exe --run-sdk-macro "D:\SDK\import\smoke.txt" "D:\SDK\result.json" -fsltx "D:\SDK\fs.ltx"
 ```
 
+## Saved scene and asset checks
+
+Two additional MCP tools run entirely in Python without an open editor or a
+protocol change. Pass the saved level directory name without a path or extension.
+They read the text `rawdata/levels/<level>/scene_object.part` and unpacked
+`rawdata/objects/*.object` files under the SDK root. This is the directory
+containing `--fsltx`, otherwise the parent of the editor's bin directory or
+the parent of the macro directory. Use `--game-data /path/to/profile/gamedata`
+to check a specific set of loose game files. The default is `<root>/gamedata`.
+The server uses the location of `--fsltx` only. It does not read aliases
+from that file or infer a game profile from the level name.
+Custom filesystem aliases, archives, unsaved edits, spawn objects and dynamic
+script dependencies are outside these checks.
+
+- `scene_validate(level="example")` checks transforms, exact copies of the
+  same model at the same transform and substantial overlap of oriented bounds.
+  An overlap candidate requires 75% coverage of both projected intervals on
+  each box face normal. Only nearly parallel faces on a thin axis (up to
+  30 cm thick) use a separate 2 mm tolerance for `coplanar_candidate`.
+  Neither result proves triangle intersection or visible flicker.
+  Model paths accept both slash styles. Exact copies are grouped around
+  one matching object, with one finding per additional copy.
+  A filtered check still loads neighbours for comparison. Unavailable
+  models outside the selection are counted in `skippedContextModels` when
+  nonzero and do not produce individual findings. An empty selection
+  skips model loading.
+- `scene_validate(level="example", query="crate", support="floor")` also
+  compares each target's bottom centre with the nearest upward-facing support
+  triangle in the vertical direction. Both filters are case-insensitive
+  substrings of object or model names. Supports are excluded from targets.
+  `hits` counts probes with ground, out of `probed`. A signed `gap` over
+  +0.10 m or below -0.10 m flags a possible floating or buried object.
+  Choose the intended support for raised floors, mounted parts and vegetation.
+- `asset_validate(level="example")` follows static model surfaces to shader
+  names in `shaders.xr`, texture DDS and THM files, active bump pairs including
+  the # map, and LOD colour and normal maps. It checks DDS headers and basic
+  payload sizes, without decoding pixels. DX10 checks cover the first mip
+  of every array slice, cube face or volume for common linear and BC formats.
+  Legacy block checks cover DXT1–5, ATI1/2, BC4U/S and BC5U/S.
+  Unknown FourCC and DX10 formats report `unsupported_dds`,
+  `unsupported_lod` or `unsupported_bump`. Use `query` to narrow the model set.
+  `allThm=true` additionally checks THM references throughout the texture
+  library. Findings without a model can be unrelated to the selected scene.
+  Model references are checked even if the object transform is invalid.
+  File access errors report `unreadable_dds`, `unreadable_lod`, `unreadable_bump`
+  or `unreadable_thm`. A bump finding lists the affected parts (`base` or `#`).
+
+Both tools return counts and a snapshot ID by default. Repeat the same
+level and filters with `snapshot`, `limit=1` through `20`, optional `kind`
+and the previous `nextOffset` as `offset`. For example,
+`scene_validate(level="example", snapshot="<id>", kind="overlap_candidate", limit=3)`.
+`total` follows the kind filter, while `counts` always covers the scan.
+Omit the snapshot to rescan after saving. Only the latest successful scan per
+tool is held in memory. An expired or mismatched ID returns `stale_snapshot`.
+Scans exceeding ten million spatial comparisons or 100,000 findings stop with
+an error instead of returning partial results.
+
+## Editor command reference
+
 For the strict AI pipeline, add `--xrai D:/SDK/bin/xrLevelBuilder.exe` to the MCP server arguments. The compiler must support `--headless-ai`. Set `--timeout` for the expected build duration. Link `Start` → `Build ai map` → `Verify ai map` → `Build ai spawn`. Set the first argument of each command to the level directory name and the second to an absolute output directory. The compiler writes `level.ai` in the configured SDK and writes the spawn and dependent graphs in a new `spawn` subdirectory of the output directory. The same output directory contains `build.log`, `verify.log` and `spawn.log` for the stages that ran.
 
 Each AI node also returns `compiler_exit_code`, `compiler_error_code`, `log_path` and `artifacts`. The compiler exit code and log path are null if unavailable. The error code is null on success and contains the compiler diagnostic when present. The artifact list contains files produced by that stage, including partial output on failure. Verification reads `level.ai` and returns an empty artifact list.
