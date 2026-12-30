@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "SkeletonDents.h"
+#include "../../Include/xrRender/BodyDentSampling.h"
 #include "../../xrCore/math/_random.h"
 #include <algorithm>
 #include <cmath>
+#include <bit>
 
-void BodyDentField::Imprint::InitWaves(u32 Seed)
+void BodyDentField::Imprint::InitWaves(u32 Seed, float Depth)
 {
 	// Keep the pattern constant along the impact axis, through the panel.
 	if (Seed == 0)
@@ -29,6 +31,35 @@ void BodyDentField::Imprint::InitWaves(u32 Seed)
 	CFFxRandom Pattern(Seed, 0);
 	constexpr float Frequencies[] = { 10.f, 19.f, 32.f };
 	float Angle = Pattern.next_float_range(0.f, 2.f * PI);
+	float Alignment = 0.f, Minor = 0.f;
+	if (Patch)
+	{
+		// The minor axis of the pressure footprint is across the crease.
+		// Work in metres, not cells: the grid may be very anisotropic.
+		float XX = 0.f, XY = 0.f, YY = 0.f;
+		const float Cx = PatchCenter.dotproduct(Patch->Right);
+		const float Cy = PatchCenter.dotproduct(Up);
+		for (int I = 0; I < Patch->Count; ++I)
+		{
+			const float X = float(I % Patch->Columns - Patch->Columns / 2) * Patch->StepX - Cx;
+			const float Y = float(I / Patch->Columns - Patch->Rows / 2) * Patch->StepY - Cy;
+			const float Weight = float(Patch->Depth[I]);
+			XX += Weight * X * X;
+			XY += Weight * X * Y;
+			YY += Weight * Y * Y;
+		}
+		if (XX + YY > EPS_S)
+		{
+			Alignment = std::sqrt(_sqr(XX - YY) + 4.f * XY * XY) / (XX + YY);
+			Minor = 0.5f * std::atan2(-2.f * XY, YY - XX);
+			U = Patch->Right;
+			V = Up;
+			// Keep the sign nearest to the seeded wave, even on a mirrored panel.
+			Angle += 0.75f * Alignment * std::remainder(Minor - 0.6f - Angle, PI);
+		}
+	}
+	// A shallow impression stays round. Deep creases have a tighter root.
+	Crease = std::min(Depth * 6.f, 1.f);
 	for (u32 Index = 0; Index < 3; ++Index)
 	{
 		const float Frequency = Frequencies[Index] * Pattern.next_float_range(0.8f, 1.2f);
@@ -36,18 +67,68 @@ void BodyDentField::Imprint::InitWaves(u32 Seed)
 		Waves[Index].mad(V, Frequency * std::sin(Angle));
 		Phases[Index] = Pattern.next_float_range(0.f, 2.f * PI);
 		Angle += Pattern.next_float_range(0.7f, 1.4f);
+		if (Index == 0)
+		{
+			Angle += 0.94f * Alignment * std::remainder(Minor - Angle, PI);
+		}
 	}
 }
 
-template <bool Derivatives>
-bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Tangent, Fvector* Binormal) const
+// The contact field is immutable across render, pose and bullet snapshots.
+// Store the smoothed outward pressure gradient once per broad imprint.
+struct BodyDentField::Imprint::Lip
 {
-	// Evaluate every imprint at the original position, including duplicate vertices
-	// at material boundaries. The falloff and its derivative vanish at the edge.
+	using Grid = IKinematics::BodyDentPatch;
+	float X[Grid::Count];
+	float Y[Grid::Count];
+
+	Lip(const Grid& Patch, float Height)
+	{
+		const float Step = std::min(Patch.StepX, Patch.StepY);
+		const float Scale = Height / std::sqrt(1.f + _sqr(Height / (0.5f * Step)));
+		const auto Read = [&](int Col, int Row)
+		{
+			return Col >= 0 && Col < Grid::Columns && Row >= 0 && Row < Grid::Rows ?
+				float(Patch.Depth[Row * Grid::Columns + Col]) / 255.f : 0.f;
+		};
+		for (int I = 0; I < Grid::Count; ++I)
+		{
+			const int Col = I % Grid::Columns, Row = I / Grid::Columns;
+			// Average the difference across three parallel lines. A lip
+			// follows the bumper contour, even on a flat contact plane.
+			const float TL = Read(Col - 1, Row - 1), TR = Read(Col + 1, Row - 1);
+			const float BL = Read(Col - 1, Row + 1), BR = Read(Col + 1, Row + 1);
+			X[I] = Scale * 0.25f * (TL + BL - TR - BR + 2.f * (Read(Col - 1, Row) - Read(Col + 1, Row)));
+			Y[I] = Scale * 0.25f * (TL + TR - BL - BR + 2.f * (Read(Col, Row - 1) - Read(Col, Row + 1)));
+		}
+	}
+};
+
+bool BodyDentField::Imprint::SamplePatch(const Fvector& Delta, BodyDentSampling::Lookup& Sample, float& Strength, Fvector& Gradient) const
+{
+	if (!Sample.Init(*Patch, Up, Delta))
+	{
+		return false;
+	}
+	float Dx, Dy;
+	Strength = Sample.Interpolate(Patch->Depth, Dx, Dy) / 255.f;
+	if (Strength <= 0.f)
+	{
+		return false;
+	}
+	Gradient.mul(Patch->Right, Dx / (255.f * Patch->StepX));
+	Gradient.mad(Up, Dy / (255.f * Patch->StepY));
+	return true;
+}
+
+template <int Count>
+bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* Directions) const
+{
+	constexpr bool Derivatives = Count != 0;
 	Shift.set(0.f, 0.f, 0.f);
-	Fvector DeltaT(0.f, 0.f, 0.f);
-	Fvector DeltaB(0.f, 0.f, 0.f);
+	Fvector Changes[Count ? Count : 1]{};
 	bool Affected = false;
+	bool HasStops = false;
 	for (const auto& Dent : Dents)
 	{
 		Fvector Delta;
@@ -55,7 +136,21 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 		const auto& Span = Dent.Span;
 		const bool Capsule = Span.Front > 0.f || Span.Back > 0.f;
 		float Along = 0.f;
-		if (Capsule)
+		float Strength = 1.f;
+		Fvector FootprintGradient{};
+		BodyDentSampling::Lookup Footprint;
+		if (Dent.Patch)
+		{
+			const float Z = Delta.dotproduct(Dent.Axis);
+			HasStops |= Dent.Constrained && Z * Z < Dent.RadiusSquared;
+			if (Z * Z >= Dent.RadiusSquared || !Dent.SamplePatch(Delta, Footprint, Strength, FootprintGradient))
+			{
+				continue;
+			}
+			// Depth in the tangent plane is already encoded by the footprint.
+			Delta.mul(Dent.Axis, Z);
+		}
+		else if (Capsule)
 		{
 			Along = Delta.dotproduct(Span.Axis);
 			Delta.mad(Span.Axis, -std::clamp(Along, -Span.Back, Span.Front));
@@ -69,7 +164,6 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 		Affected = true;
 		// Interpolate from full depth at the original hit to the measured
 		// strength of each end. Smoothstep matches the spherical caps at C1.
-		float Strength = 1.f;
 		float Slope = 0.f;
 		const bool Interior = Along > -Span.Back && Along < Span.Front;
 		if (Capsule && Along != 0.f)
@@ -95,44 +189,209 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 			BaseGradient.mul(Delta, -4.f * Weight / Radius2);
 			Gradient = BaseGradient;
 		}
+		float Twist = 0.f;
+		Fvector TwistGradient{};
 		if (Settings.Randomness > 0.f)
 		{
-			// A smooth bind-space pattern keeps UV seams closed. Its envelope
-			// vanishes both at the center and at the edge of the impact.
-			constexpr float Amplitudes[] = { 0.34f, 0.21f, 0.12f };
-			float Noise = 0.f;
-			Fvector NoiseGradient(0.f, 0.f, 0.f);
-			for (u32 Index = 0; Index < 3; ++Index)
-			{
-				const float Phase = Position.dotproduct(Dent.Waves[Index]) + Dent.Phases[Index];
-				const float Scale = Settings.Randomness * Amplitudes[Index];
-				Noise += Scale * std::sin(Phase);
-				if constexpr (Derivatives)
-				{
-					NoiseGradient.mad(Dent.Waves[Index], Scale * std::cos(Phase));
-				}
-			}
-			// Leave ordinary folds linear. Above the knee, approach +/-1
-			// smoothly so the noise alone cannot push metal out of the dent.
-			const float Excess = std::abs(Noise) - 0.75f;
-			if (Excess > 0.f)
-			{
-				const float Attenuation = 1.f / (1.f + 4.f * Excess);
-				Noise = std::copysign(1.f - 0.25f * Attenuation, Noise);
-				if constexpr (Derivatives)
-				{
-					NoiseGradient.mul(Attenuation * Attenuation);
-				}
-			}
-			const float Envelope = Profile * (1.f - Profile);
+			// The long wave bends and modulates the shorter creases. Use the
+			// same three phases for displacement, shear and the analytic normal.
+			const float Phase = Position.dotproduct(Dent.Waves[0]) + Dent.Phases[0];
+			const float Bend = std::sin(Phase);
+			Fvector BendGradient{};
 			if constexpr (Derivatives)
 			{
-				Gradient.mul(1.f + Noise * (1.f - 2.f * Profile));
-				Gradient.mad(NoiseGradient, Envelope);
+				BendGradient.mul(Dent.Waves[0], std::cos(Phase));
 			}
-			Profile += Noise * Envelope;
+			const float Detail = 1.f + 0.32f * Bend;
+			float Noise = 0.34f * Bend;
+			Fvector NoiseGradient{};
+			if constexpr (Derivatives)
+			{
+				NoiseGradient.mul(BendGradient, 0.34f);
+			}
+			for (u32 Index = 1; Index < 3; ++Index)
+			{
+				const float Warp = Index == 1 ? 0.83f : -1.17f;
+				const float Amplitude = Index == 1 ? 0.21f : 0.12f;
+				const float Angle = Position.dotproduct(Dent.Waves[Index]) + Dent.Phases[Index] + Warp * Bend;
+				const float Wave = std::sin(Angle);
+				float Shape = Wave, Slope = 1.f;
+				if (Index == 1 && Dent.Crease > 0.f)
+				{
+					// Rounded absolute value gives a narrow inward ridge without
+					// a discontinuous tangent at the bottom of the crease.
+					const float Root = std::sqrt(Wave * Wave + 0.0144f);
+					Shape += Dent.Crease * (1.65f * (0.66f - Root) - Wave);
+					Slope -= Dent.Crease * (1.f + 1.65f * Wave / Root);
+				}
+				Noise += Amplitude * Detail * Shape;
+				if constexpr (Derivatives)
+				{
+					const float Scale = Amplitude * Detail * Slope * std::cos(Angle);
+					NoiseGradient.mad(Dent.Waves[Index], Scale);
+					NoiseGradient.mad(BendGradient, Scale * Warp + Amplitude * 0.32f * Shape);
+				}
+			}
+			Noise *= Settings.Randomness;
+			if constexpr (Derivatives)
+			{
+				NoiseGradient.mul(Settings.Randomness);
+			}
+			const float Shear = 0.065f * Settings.Randomness;
+			Twist = Shear * Bend;
+			if constexpr (Derivatives)
+			{
+				TwistGradient.mul(BendGradient, Shear);
+			}
+			if (Dent.Constrained)
+			{
+				// Leave room for exaggerated inward folds, but never reverse
+				// the direction of compression at the highest setting.
+				const float Fold = 0.16f * Noise;
+				const float Limit = 1.f / std::sqrt(1.f + Fold * Fold);
+				const float Amount = 1.f + Fold * Limit;
+				if constexpr (Derivatives)
+				{
+					Gradient.mul(Amount);
+					Gradient.mad(NoiseGradient, 0.16f * Base * Limit * Limit * Limit);
+				}
+				Profile *= Amount;
+			}
+			else
+			{
+				const float Excess = std::abs(Noise) - 0.75f;
+				if (Excess > 0.f)
+				{
+					const float Attenuation = 1.f / (1.f + 4.f * Excess);
+					Noise = std::copysign(1.f - 0.25f * Attenuation, Noise);
+					if constexpr (Derivatives)
+					{
+						NoiseGradient.mul(Attenuation * Attenuation);
+					}
+				}
+				// Keep the anchor fixed but fold the edges of a flat local
+				// contact too. Its in-plane falloff lives in the depth grid.
+				const float Coverage = Dent.Patch ? Strength : 1.f;
+				const float Envelope = Base * (1.f - Base * Coverage);
+				if constexpr (Derivatives)
+				{
+					Gradient.mul(1.f + Noise * (1.f - 2.f * Base * Coverage));
+					Gradient.mad(NoiseGradient, Envelope);
+					if (Dent.Patch)
+					{
+						Gradient.mad(FootprintGradient, -Noise * Base * Base);
+					}
+				}
+				Profile += Noise * Envelope;
+			}
 		}
-		if (Settings.Bulge > 0.f || Dent.SpreadScale > 0.f)
+		if (Dent.Patch)
+		{
+			const float Edge = 1.f - Strength;
+			if (Dent.EdgeFlow)
+			{
+				// Fade to zero at the actual footprint boundary. The lip can
+				// rise along the wall without pushing a crest through it.
+				const float Coverage = Strength * (2.f - Strength);
+				const float Amount = Profile * Coverage;
+				const auto Deflect = [&](const float* Values, const Fvector& Direction)
+				{
+					float Dx, Dy;
+					const float Height = Footprint.Interpolate(Values, Dx, Dy);
+					Shift.mad(Direction, Height * Amount);
+					if constexpr (Derivatives)
+					{
+						Fvector Slope;
+						Slope.mul(Gradient, Height * Coverage);
+						Slope.mad(FootprintGradient, 2.f * Edge * Height * Profile);
+						Slope.mad(Dent.Patch->Right, Amount * Dx / Dent.Patch->StepX);
+						Slope.mad(Dent.Up, Amount * Dy / Dent.Patch->StepY);
+						for (int K = 0; K < Count; ++K)
+						{
+							Changes[K].mad(Direction, Slope.dotproduct(Directions[K]));
+						}
+					}
+				};
+				Deflect(Dent.EdgeFlow->X, Dent.Patch->Right);
+				Deflect(Dent.EdgeFlow->Y, Dent.Up);
+			}
+			if (Dent.SpreadScale > 0.f || Dent.BuckleScale > 0.f)
+			{
+				Fvector Radial;
+				Radial.sub(Position, Dent.Center);
+				Radial.sub(Delta);
+				Radial.sub(Dent.PatchCenter);
+				float Drive;
+				Fvector DriveGradient{};
+				if (Dent.Constrained)
+				{
+					// The raised shoulder peaks at Base = 4/5, behind the wall.
+					const float Base2 = Base * Base;
+					const float Gain = Dent.SpreadScale + Dent.BuckleScale * Base2 * Base * (1.f - Base);
+					Drive = Profile * Gain;
+					if constexpr (Derivatives)
+					{
+						const float Slope = Dent.BuckleScale * Base2 * (3.f - 4.f * Base);
+						DriveGradient.mul(Gradient, Gain);
+						DriveGradient.mad(BaseGradient, Profile * Slope);
+					}
+				}
+				else
+				{
+					Drive = Dent.SpreadScale * Base;
+					if constexpr (Derivatives)
+					{
+						DriveGradient.mul(BaseGradient, Dent.SpreadScale);
+					}
+				}
+				// Limit the actual sideways distance, not the gain at the
+				// outer radius. A thin post can still bend the nearby metal.
+				// Apply the coverage ramp last so the outer row stays fixed.
+				const float Coverage = Dent.Constrained ? Strength : Strength * Edge;
+				const float R2 = Radial.square_magnitude();
+				const float Damping = 1.f / Radius2 + _sqr(Drive * Dent.InverseFlowLimit);
+				const float Inv = 1.f / std::sqrt(1.f + R2 * Damping);
+				const float Scale = Drive * Inv * Coverage;
+				Fvector Side, FlowDirection;
+				Side.crossproduct(Dent.Axis, Radial);
+				FlowDirection.mad(Radial, Side, Twist);
+				Shift.mad(FlowDirection, Scale);
+				if constexpr (Derivatives)
+				{
+					Fvector FlowGradient;
+					FlowGradient.mul(DriveGradient, 1.f + R2 / Radius2);
+					FlowGradient.mad(Radial, -Drive * Damping);
+					FlowGradient.mul(Coverage * Inv * Inv * Inv);
+					FlowGradient.mad(FootprintGradient, Drive * Inv * (Dent.Constrained ? 1.f : Edge - Strength));
+					const auto SpreadDerivative = [&](Fvector& Result, const Fvector& Direction)
+					{
+						Result.mad(Direction, Scale);
+						Result.mad(Dent.Axis, -Scale * Direction.dotproduct(Dent.Axis));
+						Fvector Perpendicular;
+						Perpendicular.crossproduct(Dent.Axis, Direction);
+						Result.mad(Perpendicular, Scale * Twist);
+						Result.mad(Side, Scale * TwistGradient.dotproduct(Direction));
+						Result.mad(FlowDirection, FlowGradient.dotproduct(Direction));
+					};
+					for (int K = 0; K < Count; ++K)
+					{
+						SpreadDerivative(Changes[K], Directions[K]);
+					}
+				}
+			}
+			// Local footprints keep the axial rim around the object. A broad
+			// wall instead redirects that ridge into lateral buckling above.
+			const float Bulge = Dent.Constrained ? 0.f : Settings.Bulge;
+			const float Rim = Bulge * Edge * Edge;
+			const float Shape = Strength * (1.f - Rim);
+			if constexpr (Derivatives)
+			{
+				Gradient.mul(Shape);
+				Gradient.mad(FootprintGradient, Profile * (1.f - Rim + 2.f * Bulge * Strength * Edge));
+			}
+			Profile *= Shape;
+		}
+		else if (Settings.Bulge > 0.f || Dent.SpreadScale > 0.f)
 		{
 			// In-plane distance keeps the rim off the back of the panel.
 			Fvector Radial;
@@ -179,8 +438,10 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 						}
 						Result.mad(Radial, Dent.SpreadScale * Derivative);
 					};
-					SpreadDerivative(DeltaT, *Tangent);
-					SpreadDerivative(DeltaB, *Binormal);
+					for (int K = 0; K < Count; ++K)
+					{
+						SpreadDerivative(Changes[K], Directions[K]);
+					}
 				}
 			}
 		}
@@ -196,8 +457,44 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 		Shift.mad(Dent.Offset, Profile);
 		if constexpr (Derivatives)
 		{
-			DeltaT.mad(Dent.Offset, Gradient.dotproduct(*Tangent));
-			DeltaB.mad(Dent.Offset, Gradient.dotproduct(*Binormal));
+			for (int K = 0; K < Count; ++K)
+			{
+				Changes[K].mad(Dent.Offset, Gradient.dotproduct(Directions[K]));
+			}
+		}
+	}
+	if (HasStops)
+	{
+		// Check the final position, even when this vertex missed every depth
+		// sample. Keep the global displacement cap authoritative below.
+		for (const auto& Dent : Dents)
+		{
+			if (!Dent.Constrained)
+			{
+				continue;
+			}
+			Fvector Delta;
+			Delta.sub(Position, Dent.Center);
+			if (_sqr(Delta.dotproduct(Dent.Axis)) >= Dent.RadiusSquared)
+			{
+				continue;
+			}
+			Delta.add(Shift);
+			Fvector Gradient;
+			const float Correction = BodyDentSampling::Press(*Dent.Patch, Dent.Up, Dent.Axis, Delta,
+				0.002f + 0.002f * std::min(Settings.Randomness, 2.f), Gradient);
+			if (Correction > 0.f)
+			{
+				Affected = true;
+				if constexpr (Derivatives)
+				{
+					for (int K = 0; K < Count; ++K)
+					{
+						Changes[K].mad(Dent.Axis, Gradient.dotproduct(Directions[K] + Changes[K]));
+					}
+				}
+				Shift.mad(Dent.Axis, Correction);
+			}
 		}
 	}
 	if (!Affected)
@@ -219,34 +516,70 @@ bool BodyDentField::Evaluate(const Fvector& Position, Fvector& Shift, Fvector* T
 				Delta.mad(Axis, -Delta.dotproduct(Axis));
 				Delta.mul(Scale);
 			};
-			Project(DeltaT);
-			Project(DeltaB);
+			for (int K = 0; K < Count; ++K)
+			{
+				Project(Changes[K]);
+			}
 		}
 		Shift.mul(Scale);
 	}
 	if constexpr (Derivatives)
 	{
-		Tangent->add(DeltaT);
-		Binormal->add(DeltaB);
+		for (int K = 0; K < Count; ++K)
+		{
+			Directions[K].add(Changes[K]);
+		}
 	}
 	return true;
 }
 
 bool BodyDentField::Sample(const Fvector& Position, Fvector& Shift) const
 {
-	return Evaluate<false>(Position, Shift, nullptr, nullptr);
+	return Evaluate<0>(Position, Shift, nullptr);
 }
 
-bool BodyDentField::Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal) const
+bool BodyDentField::Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent, Fvector& Binormal,
+	xr_vector<Mapping>& Cache, u16 Slot) const
 {
-	Fvector Shift;
-	Fvector T = Tangent;
-	Fvector B = Binormal;
-	if (!Evaluate<true>(Position, Shift, &T, &B))
+	Fvector T, B;
+	if (Slot == u16(-1))
 	{
-		return false;
+		Fvector Shift;
+		Fvector Pair[] = { Tangent, Binormal };
+		if (!Evaluate<2>(Position, Shift, Pair))
+		{
+			return false;
+		}
+		Position.add(Shift);
+		T = Pair[0];
+		B = Pair[1];
 	}
-	Position.add(Shift);
+	else
+	{
+		// Slots are assigned in order of first appearance in the bind mesh.
+		if (Slot == Cache.size())
+		{
+			auto& Entry = Cache.emplace_back();
+			Entry.Basis[0].set(1.f, 0.f, 0.f);
+			Entry.Basis[1].set(0.f, 1.f, 0.f);
+			Entry.Basis[2].set(0.f, 0.f, 1.f);
+			Entry.Affected = Evaluate<3>(Position, Entry.Shift, Entry.Basis);
+		}
+		const auto& Entry = Cache[Slot];
+		if (!Entry.Affected)
+		{
+			return false;
+		}
+		Position.add(Entry.Shift);
+		const auto Transform = [&](Fvector& Result, const Fvector& Direction)
+		{
+			Result.mul(Entry.Basis[0], Direction.x);
+			Result.mad(Entry.Basis[1], Direction.y);
+			Result.mad(Entry.Basis[2], Direction.z);
+		};
+		Transform(T, Tangent);
+		Transform(B, Binormal);
+	}
 
 	// Preserve the original handedness of mirrored UV islands.
 	Fvector N, Original;
@@ -265,12 +598,107 @@ bool BodyDentField::Deform(Fvector& Position, Fvector& Normal, Fvector& Tangent,
 	return true;
 }
 
+void BodyDentPart::Prepare(const BodyDentField& Field, xrCriticalSection& Mutex)
+{
+	// A save or a second hit can request the profile before the first draw.
+	// Publish only complete, immutable tables, separately from the pose lock.
+	xrCriticalSectionGuard Guard(Mutex);
+	if (Ready)
+	{
+		return;
+	}
+	const auto Build = [&](auto& Source)
+	{
+		const auto* Vertices = *Source;
+		const u32 Count = Source.size();
+		if (Count < 128 || Count > u16(-1))
+		{
+			return;
+		}
+		// Flat temporary hash table. Compare positions exactly on collisions;
+		// no welding of nearby panels or of the normals at hard edges.
+		const u32 Capacity = std::bit_ceil(Count * 2u);
+		xr_vector<u16> First(Capacity, u16(-1));
+		xr_vector<u16> Index(Count, u16(-1));
+		u32 Next = 0;
+		for (u32 I = 0; I < Count; ++I)
+		{
+			if (Field.IsRigid(Vertices[I]))
+			{
+				continue;
+			}
+			const Fvector P = Vertices[I].P;
+			u32 Hash = std::bit_cast<u32>(P.x) * 73856093u ^ std::bit_cast<u32>(P.y) * 19349663u ^ std::bit_cast<u32>(P.z) * 83492791u;
+			Hash ^= Hash >> 16;
+			u32 Bucket = Hash & (Capacity - 1);
+			while (First[Bucket] != u16(-1) && !(Vertices[First[Bucket]].P == P))
+			{
+				Bucket = (Bucket + 1) & (Capacity - 1);
+			}
+			if (First[Bucket] == u16(-1))
+			{
+				First[Bucket] = u16(I);
+				Index[I] = u16(Next++);
+			}
+			else
+			{
+				Index[I] = Index[First[Bucket]];
+			}
+		}
+		// Three basis derivatives cost more than two tangent derivatives.
+		// Keep the direct path on meshes with few duplicated positions.
+		if (!Next)
+		{
+			Rigid = true;
+		}
+		else if (Next * 4 <= Count * 3)
+		{
+			Unique = Next;
+			Slots.swap(Index);
+		}
+	};
+	if (*Mesh->Vertices1W)
+	{
+		Build(Mesh->Vertices1W);
+	}
+	else if (*Mesh->Vertices2W)
+	{
+		Build(Mesh->Vertices2W);
+	}
+	else if (*Mesh->Vertices3W)
+	{
+		Build(Mesh->Vertices3W);
+	}
+	else if (*Mesh->Vertices4W)
+	{
+		Build(Mesh->Vertices4W);
+	}
+	Ready = true;
+}
+
 void CKinematics::BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls)
 {
 	BodyDamage = xr_make_shared<BodyDentState>();
 	BodyDamage->Pending.Settings = Settings;
 	auto& Field = BodyDamage->Current;
 	Field.Settings = Settings;
+	for (const auto& Group : { &children, &children_invisible })
+	{
+		for (auto* Child : *Group)
+		{
+			auto& Part = BodyDamage->BindMeshes.emplace_back();
+			Part.Mesh = static_cast<CSkeletonX*>(Child);
+			Part.Bounds = Part.Mesh->getVisData().box;
+			if (Part.Bounds.is_valid() && _valid(Part.Bounds.min) && _valid(Part.Bounds.max) && Part.Bounds.getradius() > EPS_S)
+			{
+				Part.Bounds.grow(0.002f);
+			}
+			else
+			{
+				Part.Bounds.invalidate();
+			}
+		}
+	}
 	const u16 Count = LL_BoneCount();
 	Field.BoneModes.resize(Count, BodyDentField::Deformable);
 	for (const auto& Wheel : Wheels)
@@ -352,6 +780,27 @@ bool CKinematics::GetGlassPaneSize(u32 Pane, Fvector& Size) const
 		return false;
 	}
 	(*GlassPanes)[Pane].Box.getsize(Size);
+	return true;
+}
+
+bool CKinematics::GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const
+{
+	if (!GlassPanes || Pane >= GlassPanes->size() || (*GlassPanes)[Pane].Points.empty())
+	{
+		return false;
+	}
+	const auto& Glass = (*GlassPanes)[Pane];
+	Glass.Box.getcenter(Center);
+	Bone = Glass.Points.front().Bone;
+	if (BodyDamage)
+	{
+		xrCriticalSectionGuard Guard(BodyDamage->Mutex);
+		Fvector Shift;
+		if (BodyDamage->Pending.Sample(Center, Shift))
+		{
+			Center.add(Shift);
+		}
+	}
 	return true;
 }
 
@@ -452,25 +901,250 @@ xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::BodyDentState::UpdateGla
 	return Breaks;
 }
 
-bool CKinematics::GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const
+bool CKinematics::GetBodyDentProfile(const BodyDent& Impact, const BodyDentPatch& Patch, const xr_vector<BodyDent>& Previous, BodyDentProfile& Profile) const
 {
-	if (!GlassPanes || Pane >= GlassPanes->size() || (*GlassPanes)[Pane].Points.empty())
+	if (!BodyDamage || !(Impact.Offset.square_magnitude() > 0.f && Patch.StepX > 0.f && Patch.StepY > 0.f))
 	{
 		return false;
 	}
-	const auto& Glass = (*GlassPanes)[Pane];
-	Glass.Box.getcenter(Center);
-	Bone = Glass.Points.front().Bone;
-	if (BodyDamage)
+	// The snapshot can include hits not published to Pending yet (save during
+	// cooldown, or several windows closing together). Rebuild just the CPU field.
+	BodyDentField Field;
+	Field.Settings = BodyDamage->Current.Settings;
+	Field.SetDents(Previous);
+	const auto& MeshField = BodyDamage->Current;
+	Fvector Axis = Impact.Offset;
+	Axis.normalize();
+	Fvector Up;
+	Up.crossproduct(Axis, Patch.Right);
+	const float Radius = Impact.Radius * Field.Settings.RadiusFactor;
+	BodyDentSampling::Projection Surface(Profile, Radius);
+	xr_vector<BodyDentSampling::Vertex> Projected;
+	const auto Collect = [&](const BodyDentPart& Part, CSkeletonX& Mesh, auto& Source)
 	{
-		xrCriticalSectionGuard Guard(BodyDamage->Mutex);
-		Fvector Shift;
-		if (BodyDamage->Pending.Sample(Center, Shift))
+		const auto* Vertices = *Source;
+		const u32 Count = Source.size();
+		const bool Cached = !Part.Slots.empty();
+		Projected.resize(Cached ? Part.Unique : Count);
+		u32 Next = 0;
+		for (u32 I = 0; I < Count; ++I)
 		{
-			Center.add(Shift);
+			const auto& Vertex = Vertices[I];
+			const u32 Index = Cached ? Part.Slots[I] : I;
+			if (Cached && Index != Next)
+			{
+				continue;
+			}
+			++Next;
+			auto& P = Projected[Index];
+			P.Rest = flt_max;
+			if (!Cached && MeshField.IsRigid(Vertex))
+			{
+				continue;
+			}
+			Fvector Delta;
+			Delta.sub(Vertex.P, Impact.Center);
+			const float Rest = Delta.dotproduct(Axis);
+			Fvector Shift;
+			if (!Field.Dents.empty() && Field.Sample(Vertex.P, Shift))
+			{
+				Delta.add(Shift);
+			}
+			if (!_valid(Delta))
+			{
+				continue;
+			}
+			P.Rest = Rest;
+			P.Current = Delta.dotproduct(Axis);
+			P.X = Delta.dotproduct(Patch.Right) / Patch.StepX + float(BodyDentPatch::Columns / 2);
+			P.Y = Delta.dotproduct(Up) / Patch.StepY + float(BodyDentPatch::Rows / 2);
+			Surface.Point(P);
+		}
+		// Same full-detail index window as the CPU bullet mesh. A long
+		// bumper may have no vertices at all in the middle of its face.
+		if (!*Mesh.m_Indices)
+		{
+			return;
+		}
+		const u32 Start = Mesh.BulletIndexStart();
+		const u32 Indices = Mesh.BulletIndexCount();
+		if (Start > Mesh.m_Indices.size() || Indices > Mesh.m_Indices.size() - Start)
+		{
+			return;
+		}
+		const u32 Base = Mesh.BulletVertexStart();
+		for (u32 I = 0; I + 2 < Indices; I += 3)
+		{
+			const u32 A = Base + Mesh.m_Indices[Start + I];
+			const u32 B = Base + Mesh.m_Indices[Start + I + 1];
+			const u32 C = Base + Mesh.m_Indices[Start + I + 2];
+			if (A < Count && B < Count && C < Count)
+			{
+				if (Cached)
+				{
+					const u16 X = Part.Slots[A], Y = Part.Slots[B], Z = Part.Slots[C];
+					if (X != u16(-1) && Y != u16(-1) && Z != u16(-1))
+					{
+						Surface.Triangle(Projected[X], Projected[Y], Projected[Z]);
+					}
+				}
+				else
+				{
+					Surface.Triangle(Projected[A], Projected[B], Projected[C]);
+				}
+			}
+		}
+	};
+	for (auto& Part : BodyDamage->BindMeshes)
+	{
+		// Projection::Record uses *rest* depth, even after previous hits.
+		// Reject whole meshes only, keeping triangles crossing the slab.
+		if (Part.Bounds.is_valid())
+		{
+			Fvector Center, Half;
+			Part.Bounds.getcenter(Center);
+			Part.Bounds.getradius(Half);
+			const float Extent = std::abs(Axis.x) * Half.x + std::abs(Axis.y) * Half.y + std::abs(Axis.z) * Half.z;
+			if (std::abs((Center - Impact.Center).dotproduct(Axis)) > Radius + Extent)
+			{
+				continue;
+			}
+		}
+		Part.Prepare(MeshField, BodyDamage->LayoutMutex);
+		if (Part.Rigid)
+		{
+			continue;
+		}
+		auto* Mesh = Part.Mesh;
+		if (*Mesh->Vertices1W)
+		{
+			Collect(Part, *Mesh, Mesh->Vertices1W);
+		}
+		else if (*Mesh->Vertices2W)
+		{
+			Collect(Part, *Mesh, Mesh->Vertices2W);
+		}
+		else if (*Mesh->Vertices3W)
+		{
+			Collect(Part, *Mesh, Mesh->Vertices3W);
+		}
+		else if (*Mesh->Vertices4W)
+		{
+			Collect(Part, *Mesh, Mesh->Vertices4W);
 		}
 	}
-	return true;
+	return Surface.HasSamples();
+}
+
+void BodyDentField::Imprint::InitBounds()
+{
+	const float Radius = std::sqrt(RadiusSquared);
+	if (!Patch)
+	{
+		Bounds.min.mad(Center, Span.Axis, -Span.Back);
+		Bounds.max = Bounds.min;
+		Fvector End;
+		End.mad(Center, Span.Axis, Span.Front);
+		Bounds.modify(End);
+		Bounds.grow(Radius + EPS_L);
+		return;
+	}
+	// The zero extension of bilinear interpolation reaches one extra cell.
+	Bounds.invalidate();
+	for (int I = 0; I < Patch->Count; ++I)
+	{
+		if (Patch->Depth[I] || Patch->Stop[I] > 0.f)
+		{
+			Fvector Point;
+			Point.mad(Center, Patch->Right, float(I % Patch->Columns - Patch->Columns / 2) * Patch->StepX);
+			Point.mad(Up, float(I / Patch->Columns - Patch->Rows / 2) * Patch->StepY);
+			Bounds.modify(Point);
+		}
+	}
+	for (int K = 0; K < 3; ++K)
+	{
+		const float Extent = std::abs(Patch->Right[K]) * Patch->StepX +
+			std::abs(Up[K]) * Patch->StepY + std::abs(Axis[K]) * Radius + EPS_L;
+		Bounds.min[K] -= Extent;
+		Bounds.max[K] += Extent;
+	}
+}
+
+void BodyDentField::SetDents(const xr_vector<IKinematics::BodyDent>& Values)
+{
+	Dents.clear();
+	for (const auto& Dent : Values)
+	{
+		const float Depth = Dent.Offset.magnitude();
+		const float Radius = Dent.Radius * Settings.RadiusFactor;
+		if (!(Depth > 0.f && Radius > 0.f))
+		{
+			continue;
+		}
+		auto& Output = Dents.emplace_back();
+		Output.Center = Dent.Center;
+		Output.Offset = Dent.Offset;
+		Output.RadiusSquared = Radius * Radius;
+		Output.Axis.mul(Dent.Offset, 1.f / Depth);
+		Output.Span = Dent.Span;
+		Output.Patch = Dent.Patch;
+		if (Dent.Patch)
+		{
+			Output.Constrained = Dent.Patch->HasStop();
+			Output.Up.crossproduct(Output.Axis, Dent.Patch->Right);
+			float X = 0.f, Y = 0.f, Total = 0.f;
+			for (int I = 0; I < Dent.Patch->Count; ++I)
+			{
+				const float Amount = float(Dent.Patch->Depth[I]);
+				X += float(I % Dent.Patch->Columns - Dent.Patch->Columns / 2) * Amount;
+				Y += float(I / Dent.Patch->Columns - Dent.Patch->Rows / 2) * Amount;
+				Total += Amount;
+			}
+			if (Total > 0.f)
+			{
+				Output.PatchCenter.mul(Dent.Patch->Right, X * Dent.Patch->StepX / Total);
+				Output.PatchCenter.mad(Output.Up, Y * Dent.Patch->StepY / Total);
+			}
+		}
+		Output.InitBounds();
+		if (Dent.Patch)
+		{
+			const float Step = std::min(Dent.Patch->StepX, Dent.Patch->StepY);
+			const float MaxTwist = 0.065f * Settings.Randomness;
+			Output.InverseFlowLimit = std::sqrt(1.f + MaxTwist * MaxTwist) / ((Output.Constrained ? 0.85f : 0.62f) * Step);
+		}
+		if (Output.Constrained)
+		{
+			// Normalize the shoulder at Base = 4/5. Limit sideways motion
+			// to a fraction of a cell even when both controls are at maximum.
+			constexpr float ShoulderPeakInverse = 3125.f / 256.f;
+			Output.SpreadScale = Settings.Spread * Depth / Radius;
+			Output.BuckleScale = 0.42f * Settings.Bulge * ShoulderPeakInverse * Depth / Radius;
+			if (Settings.Bulge > 0.f)
+			{
+				Output.EdgeFlow = xr_make_shared<Imprint::Lip>(*Dent.Patch, 0.62f * Settings.Bulge * Depth);
+			}
+		}
+		else
+		{
+			// Normalize r * (1-r^2)^2 at its peak r = 1/sqrt(5).
+			constexpr float SpreadPeakInverse = 3.4938562f;
+			Output.SpreadScale = Settings.Spread * SpreadPeakInverse * Depth / Radius;
+		}
+		if (Settings.Randomness > 0.f)
+		{
+			Output.InitWaves(Dent.Seed, Depth);
+			if (Output.Constrained)
+			{
+				// Wide impacts bend long bumper panels. Keep the larger folds
+				// coherent across adjacent triangles and duplicated UV seams.
+				for (auto& Wave : Output.Waves)
+				{
+					Wave.mul(0.55f);
+				}
+			}
+		}
+	}
 }
 
 xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes)
@@ -481,29 +1155,7 @@ xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::SetBodyDents(const xr_ve
 	}
 	xrCriticalSectionGuard Guard(BodyDamage->Mutex);
 	const auto& Settings = BodyDamage->Pending.Settings;
-	BodyDamage->Pending.Dents.clear();
-	for (const auto& Dent : Dents)
-	{
-		const float Depth = Dent.Offset.magnitude();
-		const float Radius = Dent.Radius * Settings.RadiusFactor;
-		if (!(Depth > 0.f && Radius > 0.f))
-		{
-			continue;
-		}
-		auto& Output = BodyDamage->Pending.Dents.emplace_back();
-		Output.Center = Dent.Center;
-		Output.Offset = Dent.Offset;
-		Output.RadiusSquared = Radius * Radius;
-		Output.Axis.mul(Dent.Offset, 1.f / Depth);
-		Output.Span = Dent.Span;
-		// Normalize r * (1-r^2)^2 at its peak r = 1/sqrt(5).
-		constexpr float SpreadPeakInverse = 3.4938562f;
-		Output.SpreadScale = Settings.Spread * SpreadPeakInverse * Depth / Radius;
-		if (Settings.Randomness > 0.f)
-		{
-			Output.InitWaves(Dent.Seed);
-		}
-	}
+	BodyDamage->Pending.SetDents(Dents);
 	auto& Pending = BodyDamage->Pending;
 	Pending.Hinges.clear();
 	for (auto& Hinge : Hinges)
@@ -655,7 +1307,30 @@ BodyDentSurface* CKinematics::BodyDentState::GetSurface(CSkeletonX& Mesh)
 	if (!Entry)
 	{
 		Entry = xr_make_unique<BodyDentSurface>();
-		Entry->Build(Mesh, Current);
+		BodyDentPart* Part = nullptr;
+		if (Mesh.ChildIDX < BindMeshes.size() && BindMeshes[Mesh.ChildIDX].Mesh == &Mesh)
+		{
+			Part = &BindMeshes[Mesh.ChildIDX];
+		}
+		else
+		{
+			for (auto& Candidate : BindMeshes)
+			{
+				if (Candidate.Mesh == &Mesh)
+				{
+					Part = &Candidate;
+					break;
+				}
+			}
+		}
+		const bool InRange = !Current.Dents.empty() && (!Part || !Part->Bounds.is_valid() || std::any_of(Current.Dents.begin(), Current.Dents.end(),
+			[&](const BodyDentField::Imprint& Dent) { return Dent.Bounds.intersectAABB(Part->Bounds); }));
+		if (InRange && Part)
+		{
+			Part->Prepare(Current, LayoutMutex);
+		}
+		// Broken light/glass masks still apply outside all dent bounds.
+		Entry->Build(Mesh, Current, Part, InRange && (!Part || !Part->Rigid));
 	}
 	// Keep the empty entry as a negative cache, but let unaffected software
 	// meshes reuse their ordinary vertex stream.

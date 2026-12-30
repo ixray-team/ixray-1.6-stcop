@@ -481,6 +481,16 @@ class CPHContact;
 struct SGameMtl;
 XRPHYSICS_API void	StaticEnvironmentCB ( bool& do_colide, bool bo1, CPHContact& contact, SGameMtl* material_1, SGameMtl* material_2 );
 
+// Immutable world-space shape at contact time. Cylinder axis is local Y.
+struct SPhysicsImpactShape
+{
+	enum class Kind : u8 { Box, Sphere, Cylinder };
+	Kind Type = Kind::Box;
+	Fmatrix Form;
+	Fvector HalfSize; // Sphere/cylinder radius in X, cylinder half length in Y.
+};
+XRPHYSICS_API bool PHGeomGetImpactShape(const CODEGeom* Geom, SPhysicsImpactShape& Shape);
+
 // Operations on an opaque geom handle (CPhysicsElement::geometry, CPhysicsShell::get_GeomByID).
 XRPHYSICS_API void	PHGeomGetXform					(const CODEGeom* Geom, Fmatrix& Form);
 XRPHYSICS_API void	PHGeomSetBoneId					(CODEGeom* Geom, u16 BoneId);

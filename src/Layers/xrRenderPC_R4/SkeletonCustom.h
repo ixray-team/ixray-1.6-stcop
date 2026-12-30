@@ -201,10 +201,11 @@ public:
 	bool TraceBullet(const Fmatrix& World, const Fvector& Start, const Fvector& Direction, float Range, u32 PreviousPane, bool Continuing, SkeletonBulletHit& Hit) override;
 	void AddBulletMark(const Fmatrix* World, IWallMarkArray* Marks, const SkeletonBulletHit& Hit, float Size) override;
 	void ProjectBulletMark(const Fmatrix* World, ref_shader& Shader, const SkeletonBulletHit& Hit, float Size);
+	bool GetBodyDentProfile(const BodyDent& Impact, const BodyDentPatch& Patch, const xr_vector<BodyDent>& Previous, BodyDentProfile& Profile) const override;
 	void BindBodyDents(const BodyDentSettings& Settings, const xr_vector<BodyDentWheel>& Wheels, const xr_vector<u16>& Controls) override;
 	bool GetGlassPaneSize(u32 Pane, Fvector& Size) const override;
-	xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) override;
 	bool GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const override;
+	xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) override;
 	// Reserve a separate skinning mode in both the material and vertex shader caches.
 	static constexpr int TireSkinningFlag = 8;
 	static void SyncTireDeformation();

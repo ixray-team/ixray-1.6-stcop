@@ -620,8 +620,8 @@ public:
 	xr_shared_ptr<BodyContactBuffer> DentContacts;
 	void ClearBodyDents();
 	bool WantsPointImpact(u16 Bone) const override;
-	void OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind) override;
-	bool FindBodyImpact(u16 Bone, const Fvector& Direction, const Fvector& Position, Fvector& Center, Fvector& Inward);
+	void OnBodyContact(ALife::_OBJECT_ID Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind, const CPHContact* Contact, bool First) override;
+	bool FindBodyImpact(u16 Bone, const Fvector& Direction, const Fvector& Position, Fvector& Center, Fvector& Inward, Fmatrix* ContactToBind = nullptr);
 	void FlushBodyContacts(bool Repairing = false);
 	xr_vector<IKinematics::BodyDent> SnapshotBodyDents();
 	void SaveBodyDents(NET_Packet& Packet);

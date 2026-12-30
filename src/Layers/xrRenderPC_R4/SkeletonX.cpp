@@ -950,7 +950,7 @@ namespace
 
 	template <typename Packed, typename Vertex, size_t Size>
 	void BuildDentSurface(BodyDentSurface& Surface, CSkeletonX& Mesh, const BodyDentField& Field,
-		ref_smem<Vertex>& Source, xr_vector<Vertex>& Soft, RHIInputElementDesc (&Declaration)[Size])
+		ref_smem<Vertex>& Source, xr_vector<Vertex>& Soft, RHIInputElementDesc (&Declaration)[Size], const BodyDentPart* Part, bool InRange)
 	{
 		// Read immutable bind vertices. On the first affected vertex pack the
 		// unchanged prefix, then stream directly into the upload buffer.
@@ -966,14 +966,22 @@ namespace
 		}
 		MaskBrokenParts(Surface, Mesh, Field, *Source);
 		// A rigid part can still carry a luminous overlay.
-		const u32 VertexCount = Field.Dents.empty() || (BoneCount && ProtectedBones == BoneCount) ? 0 : Mesh.vCount;
+		const u32 VertexCount = !InRange || (BoneCount && ProtectedBones == BoneCount) ? 0 : Mesh.vCount;
+		const bool Cached = VertexCount && Part && !Part->Slots.empty() && VertexCount <= Part->Slots.size();
+		xr_vector<BodyDentField::Mapping> Cache;
+		if (Cached)
+		{
+			Cache.reserve(Part->Unique);
+		}
 		const bool CheckWeights = ProtectedBones != 0 || BoneCount == 0;
 		const bool Software = Mesh.RenderMode == CSkeletonX::RM_SKINNING_SOFT;
 		xr_vector<Packed> Vertices;
 		for (u32 Index = 0; Index < VertexCount; ++Index)
 		{
 			Vertex V = Source[Index];
-			const bool Affected = (!CheckWeights || !Field.IsRigid(V)) && Field.Deform(V.P, V.N, V.T, V.B);
+			const u16 Slot = Cached ? Part->Slots[Index] : u16(-1);
+			const bool Deformable = Cached ? Slot != u16(-1) : (!CheckWeights || !Field.IsRigid(V));
+			const bool Affected = Deformable && Field.Deform(V.P, V.N, V.T, V.B, Cache, Slot);
 			if (Software)
 			{
 				if (Affected)
@@ -1020,23 +1028,23 @@ namespace
 	}
 }
 
-void BodyDentSurface::Build(CSkeletonX& Mesh, const BodyDentField& Field)
+void BodyDentSurface::Build(CSkeletonX& Mesh, const BodyDentField& Field, const BodyDentPart* Part, bool InRange)
 {
 	if (*Mesh.Vertices1W)
 	{
-		BuildDentSurface<vertHW_1W>(*this, Mesh, Field, Mesh.Vertices1W, Soft1, dwDecl_1W);
+		BuildDentSurface<vertHW_1W>(*this, Mesh, Field, Mesh.Vertices1W, Soft1, dwDecl_1W, Part, InRange);
 	}
 	else if (*Mesh.Vertices2W)
 	{
-		BuildDentSurface<vertHW_2W>(*this, Mesh, Field, Mesh.Vertices2W, Soft2, dwDecl_2W);
+		BuildDentSurface<vertHW_2W>(*this, Mesh, Field, Mesh.Vertices2W, Soft2, dwDecl_2W, Part, InRange);
 	}
 	else if (*Mesh.Vertices3W)
 	{
-		BuildDentSurface<vertHW_3W>(*this, Mesh, Field, Mesh.Vertices3W, Soft3, dwDecl_3W);
+		BuildDentSurface<vertHW_3W>(*this, Mesh, Field, Mesh.Vertices3W, Soft3, dwDecl_3W, Part, InRange);
 	}
 	else if (*Mesh.Vertices4W)
 	{
-		BuildDentSurface<vertHW_4W>(*this, Mesh, Field, Mesh.Vertices4W, Soft4, dwDecl_4W);
+		BuildDentSurface<vertHW_4W>(*this, Mesh, Field, Mesh.Vertices4W, Soft4, dwDecl_4W, Part, InRange);
 	}
 }
 

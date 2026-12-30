@@ -275,6 +275,31 @@ void CODEGeom::get_Box(Fmatrix& Form, Fvector& Size) const
 	Form.c = Center;
 }
 
+bool PHGeomGetImpactShape(const CODEGeom* Geom, SPhysicsImpactShape& Shape)
+{
+	if (!Geom)
+	{
+		return false;
+	}
+	switch (Geom->Type)
+	{
+	case EB3GeomType::Box:
+		Shape.Type = SPhysicsImpactShape::Kind::Box;
+		break;
+	case EB3GeomType::Cylinder:
+		Shape.Type = SPhysicsImpactShape::Kind::Cylinder;
+		break;
+	case EB3GeomType::Sphere:
+		Shape.Type = SPhysicsImpactShape::Kind::Sphere;
+		break;
+	default:
+		return false;
+	}
+	Geom->GetGlobalForm(Shape.Form);
+	Shape.HalfSize = Geom->HalfSize;
+	return true;
+}
+
 void PHGeomGetXform(const CODEGeom* Geom, Fmatrix& Form)
 {
 	Geom->GetGlobalForm(Form);

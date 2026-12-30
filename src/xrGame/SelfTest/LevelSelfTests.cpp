@@ -1868,6 +1868,131 @@ namespace SelfTestDetail
 	};
 }
 
+SELFTEST(vehicle_body_wall_effects, true)
+{
+	constexpr const char* Fixture = "dynamics\\vehicles\\volga\\veh_gaz24_u_01";
+	string_path Path;
+	if (!FS.exist(Path, _game_meshes_, Fixture, ".ogf"))
+	{
+		Msg("* [selftest] vehicle_body_wall_effects skipped (Car Pack GAZ-24 unavailable)");
+		return true;
+	}
+	SELFTEST_CHECK(::Render, "wall deformation requires a renderer");
+	SelfTestDetail::VehicleModelGuard Guard{ ::Render->model_Create(Fixture) };
+	IKinematics* Model = Guard.Visual ? Guard.Visual->dcast_PKinematics() : nullptr;
+	SELFTEST_CHECK(Model, "the GAZ-24 must have a skeleton");
+
+	// Probe the R4 field on a 7 cm straight impact, away from the lamps
+	// and glass. The central strip is fully supported, including its lip.
+	using Grid = IKinematics::BodyDentPatch;
+	auto Patch = xr_make_shared<Grid>();
+	Patch->Right.set(1.f, 0.f, 0.f);
+	Patch->StepX = Patch->StepY = 0.1f;
+	for (int I = 0; I < Grid::Count; ++I)
+	{
+		Patch->Stop[I] = 70;
+		Patch->Depth[I] = std::abs(I / Grid::Columns - Grid::Rows / 2) <= 2 ? 255 : 0;
+	}
+	IKinematics::BodyDent Dent;
+	Dent.Patch = Patch;
+	Dent.Center.set(0.f, 0.f, 20.f);
+	Dent.Radius = 1.f;
+	Dent.Offset.set(0.f, 0.f, 0.07f);
+	const auto Sample = [&](float Randomness, float Spread, float Bulge, float MaxOffset = 0.2f)
+	{
+		IKinematics::BodyDentSettings Settings;
+		Settings.Randomness = Randomness;
+		Settings.Spread = Spread;
+		Settings.Bulge = Bulge;
+		Settings.MaxOffset = MaxOffset;
+		Model->BindBodyDents(Settings, {}, {});
+		xr_vector<IKinematics::BodyDentHinge> Hinges;
+		xr_vector<IKinematics::BodyDentLight> Points;
+		for (int X = -8; X <= 8; ++X)
+		{
+			Points.push_back({ 0, Fvector(float(X) * 0.1f, 0.f, 20.f), 0.f });
+		}
+		Points.push_back({ 0, Fvector(0.f, 0.2f, 20.f), 0.f });
+		Points.push_back({ 0, Fvector(0.f, -0.2f, 20.f), 0.f });
+		Points.push_back({ 0, Fvector(0.6f, 0.f, 20.32f), 0.f });
+		for (int I = 0; I <= 10; ++I)
+		{
+			Points.push_back({ 0, Fvector(0.8f + 0.01f * float(I), 0.f, 20.f), 0.f });
+		}
+		Model->SetBodyDents({ Dent }, Points, Hinges);
+		return Points;
+	};
+	const auto Smooth = Sample(0.f, 0.f, 0.f);
+	const auto Light = Sample(1.f, 0.f, 0.f);
+	const auto Strong = Sample(4.f, 0.f, 0.f);
+	float Small = 0.f, Large = 0.f;
+	for (int I = 0; I < 17; ++I)
+	{
+		SELFTEST_CHECK(Smooth[I].Shift.similar(Dent.Offset, EPS_L), "zero controls must keep the original smooth wall");
+		SELFTEST_CHECK(Strong[I].Shift.z >= 0.0639f, "folds must not let the nose protrude through the wall");
+		Small = std::max(Small, Light[I].Shift.z - Smooth[I].Shift.z);
+		Large = std::max(Large, Strong[I].Shift.z - Smooth[I].Shift.z);
+	}
+	SELFTEST_CHECK(Small > 0.001f && Large > 2.f * Small, "randomness must deepen folds even at full pressure");
+	const auto Spread = Sample(0.f, 2.f, 0.f);
+	SELFTEST_CHECK(Spread[0].Shift.x < -0.01f && Spread[16].Shift.x > 0.01f, "a flat panel must spread along the wall");
+	const auto Lip = Sample(0.f, 0.f, 2.f);
+	SELFTEST_CHECK(Lip[17].Shift.y > 0.01f && Lip[18].Shift.y < -0.01f && Lip[19].Shift.x > 0.01f,
+		"bulge must lift both edges and displace the shoulder behind the face");
+	Dent.Seed = 307;
+	using Controls = IKinematics::BodyDentSettings;
+	const auto NormalFolds = Sample(4.f, 0.f, 0.f);
+	const auto TestFolds = Sample(Controls::MaxRandomness, 0.f, 0.f);
+	float Extra = 0.f;
+	for (size_t I = 0; I < 17; ++I)
+	{
+		Extra = std::max(Extra, TestFolds[I].Shift.z - NormalFolds[I].Shift.z);
+	}
+	SELFTEST_CHECK(Extra > 0.001f, "the extended range must exaggerate inward creases");
+	const auto Limited = Sample(Controls::MaxRandomness, Controls::MaxSpread, Controls::MaxBulge, 0.05f);
+	const auto Repeated = Sample(Controls::MaxRandomness, Controls::MaxSpread, Controls::MaxBulge, 0.05f);
+	for (size_t I = 0; I < Limited.size(); ++I)
+	{
+		SELFTEST_CHECK(_valid(Limited[I].Shift) && Limited[I].Shift.magnitude() <= 0.0501f &&
+			Limited[I].Shift.similar(Repeated[I].Shift, EPS_S), "the same seed must reproduce a capped deformation");
+	}
+	// A fully compressed node on a narrow post has no lateral wall effect.
+	auto Post = xr_make_shared<Grid>(*Patch);
+	std::fill_n(Post->Stop, Grid::Count, u16(0));
+	std::fill_n(Post->Depth, Grid::Count, u8(0));
+	Post->Depth[Grid::Count / 2] = 255;
+	Dent.Patch = Post;
+	const auto Narrow = Sample(4.f, 2.f, 2.f);
+	SELFTEST_CHECK(Narrow[8].Shift.similar(Dent.Offset, EPS_L) && fis_zero(Narrow[5].Shift.square_magnitude()) &&
+		fis_zero(Narrow[11].Shift.square_magnitude()), "a post strike must stay local with maximum effects");
+
+	// Separated contacts used to push a vertex at x=0.87 past x=0.90.
+	// Keep the anchor fixed and let the rim fold even when axial depth is zero.
+	auto Pair = xr_make_shared<Grid>();
+	Pair->Right = Post->Right;
+	Pair->StepX = Pair->StepY = 0.1f;
+	Pair->Depth[Grid::Count / 2 - 8] = Pair->Depth[Grid::Count / 2 + 8] = 255;
+	Dent.Patch = Pair;
+	Dent.Offset.z = 0.2f;
+	const auto Flat = Sample(0.f, 0.f, 0.f);
+	const auto Ripple = Sample(Controls::MaxRandomness, 0.f, 0.f);
+	const auto Distorted = Sample(Controls::MaxRandomness, Controls::MaxSpread, Controls::MaxBulge);
+	float Last = -flt_max;
+	float Relief = 0.f;
+	for (size_t I = 20; I < Distorted.size(); ++I)
+	{
+		const auto& Point = Distorted[I];
+		const float X = Point.Center.x + Point.Shift.x;
+		SELFTEST_CHECK(_valid(Point.Shift) && Point.Shift.magnitude() <= 0.2001f && X > Last,
+			"the outer edge must stay ordered under extreme lateral flow");
+		Last = X;
+		Relief = std::max(Relief, std::abs(Ripple[I].Shift.z - Flat[I].Shift.z));
+	}
+	SELFTEST_CHECK(Relief > 0.001f && Ripple[20].Shift.similar(Dent.Offset, EPS_L) &&
+		Distorted.back().Shift.square_magnitude() < EPS_S, "a local strike must crease between the anchor and the untouched edge");
+	return true;
+}
+
 SELFTEST(vehicle_window_aim, true)
 {
 	constexpr const char* Fixture = "dynamics\\vehicles\\uaz\\veh_uaz_van_u_01";
@@ -1924,6 +2049,8 @@ SELFTEST(vehicle_window_aim, true)
 	SELFTEST_CHECK(std::abs(Aim(Camera, TargetRange) - 1.41f) < 0.02f, "repair must restore the near pane");
 	return true;
 }
+
+bool ValidateBodyWallSeriesForTest(IKinematics& Model);
 
 SELFTEST(vehicle_bullet_collision, true)
 {
@@ -2012,6 +2139,7 @@ SELFTEST(vehicle_bullet_collision, true)
 	IKinematics::BodyDentSettings Settings;
 	Settings.GlassLimit = 0.04f;
 	Model->BindBodyDents(Settings, {}, {});
+	SELFTEST_CHECK(ValidateBodyWallSeriesForTest(*Model), "alternating corner impacts must press both bumpers without widening post strikes");
 	Glass.Bind(*Model, 0.5f);
 	xr_vector<IKinematics::BodyDentLight> Lights;
 	xr_vector<IKinematics::BodyDentHinge> Hinges;
@@ -2019,6 +2147,36 @@ SELFTEST(vehicle_bullet_collision, true)
 	Dent.Center = First.Point;
 	Dent.Offset.set(0.1f, 0.f, 0.f);
 	Dent.Radius = 1.f;
+	// Offset the footprint origin beyond the old spherical bullet update
+	// region. The whole near pane must move and its hit distance must follow.
+	{
+		auto Grid = xr_make_shared<IKinematics::BodyDentPatch>();
+		Grid->Right.set(0.f, 0.f, 1.f);
+		Grid->StepX = 0.32f;
+		Grid->StepY = 0.2f;
+		std::fill_n(Grid->Depth, Grid->Count, u8(255));
+		auto Flat = Dent;
+		Flat.Center.z -= 1.5f;
+		Flat.Patch = Grid;
+		Flat.Offset.set(0.025f, 0.f, 0.f);
+		IKinematics::BodyDentProfile Before, After;
+		SELFTEST_CHECK(Model->GetBodyDentProfile(Flat, *Grid, {}, Before) &&
+			Model->GetBodyDentProfile(Flat, *Grid, { Flat }, After), "a wall must sample deformable vertices");
+		bool Moved = false;
+		for (int I = 0; I < Grid->Count; ++I)
+		{
+			Moved |= Before.Current[I] != flt_max && After.Current[I] != flt_max && After.Current[I] > Before.Current[I] + 0.01f;
+		}
+		SELFTEST_CHECK(Moved, "the next stroke must observe the damaged contour");
+		SELFTEST_CHECK(Model->SetBodyDents({ Flat }, Lights, Hinges).empty(), "a shallow wall dent must leave the glass intact");
+		SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane && Other.Distance > First.Distance + 0.01f,
+			"bullet refit must cover the far end of a broad dent");
+		Flat.Offset = Dent.Offset;
+		SELFTEST_CHECK(!Model->SetBodyDents({ Flat }, Lights, Hinges).empty() && Trace(Start, 6.f, Other) && Other.Pane == Second.Pane,
+			"the area dent must crush the near pane only");
+		SELFTEST_CHECK(Model->SetBodyDents({}, Lights, Hinges).empty() && Trace(Start, 6.f, Other) && Other.Pane == First.Pane,
+			"repair must silently restore the original surface");
+	}
 	IKinematics::BodyDent Opposite = Dent;
 	Opposite.Center = Second.Point;
 	Opposite.Offset.invert();
@@ -2099,6 +2257,13 @@ SELFTEST(vehicle_bullet_collision, true)
 	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == First.Pane && Other.Point.similar(First.Point, EPS_L), "moving a dent must restore the previous region");
 	Model->SetBodyDents({}, Lights, Hinges);
 	return true;
+}
+
+bool ValidateBodyImpactSurfacesForTest();
+
+SELFTEST(vehicle_body_impact_surfaces, true)
+{
+	return ValidateBodyImpactSurfacesForTest();
 }
 
 bool ValidateBodyDentsForTest();

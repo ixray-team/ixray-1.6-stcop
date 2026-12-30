@@ -5,6 +5,12 @@
 #include "../xrEngine/bone.h"
 #include "../xrPhysics/PhysicsShell.h"
 #include "Hit.h"
+#ifdef IXRAY_UNIT_TEST
+#include "xrMessages.h"
+#endif
+#include "../Include/xrRender/BodyDentSampling.h"
+#include "CarImpactSurface.h"
+#include <array>
 #include "../xrCore/Save/SaveInterface.h"
 #include "../xrCore/math/_random.h"
 #include <algorithm>
@@ -16,7 +22,9 @@ namespace CarDeformation
 	using Dent = IKinematics::BodyDent;
 	constexpr u32 LegacyMagic = 0x444E5431; // DNT1
 	constexpr u32 SeedMagic = 0x444E5432; // DNT2
-	constexpr u32 SaveMagic = 0x444E5433; // DNT3, includes capsule spans
+	constexpr u32 CapsuleMagic = 0x444E5433;
+	constexpr u32 PatchMagic = 0x444E5434; // DNT4: 21 x 15 depth samples
+	constexpr u32 SaveMagic = 0x444E5435; // DNT5: additional mask for finite wall limits
 	constexpr u8 Limit = 8;
 	constexpr float MinContactWeight = 0.1f;
 	constexpr float MaxRadius = 2.4f;
@@ -42,15 +50,18 @@ namespace CarDeformation
 
 		u32 Started = 0;
 		u32 Seed = 0;
-		u16 Source = 0;
+		// GE_HIT carries a full object ID, including 0xffffffff for level geometry.
+		ALife::_OBJECT_ID Source = ALife::INVALID_OBJECT_ID;
 		u16 Bone = 0;
 		Fvector Position;
 		Fvector Center;
 		Fvector Inward;
 		float Power = 0.f;
-		Sample Samples[8]{};
+		std::array<Sample, 8> Samples{};
 		u8 Count = 0;
 		Fvector Size{};
+		Fvector ModelCenter{};
+		ImpactGeometry Geometry;
 		bool VisualOnly = false;
 		float AvailableHealth = 1.f;
 		bool Confirmed = false;
@@ -88,18 +99,21 @@ namespace CarDeformation
 			{
 				return;
 			}
-			const ContactWindow Previous = *this;
+			const Fvector OldCenter = Center, OldNormal = Inward;
+			const float OldPower = Power;
+			const auto OldSamples = Samples;
+			const u8 OldCount = Count;
 			Center = Point;
 			Inward = Normal;
 			Power = Strength;
 			Count = 0;
-			Collect(Previous.Center, Previous.Inward, Previous.Power);
-			for (u8 Index = 0; Index < Previous.Count; ++Index)
+			Collect(OldCenter, OldNormal, OldPower);
+			for (u8 Index = 0; Index < OldCount; ++Index)
 			{
-				const auto& Item = Previous.Samples[Index];
+				const auto& Item = OldSamples[Index];
 				Fvector OldPoint;
-				OldPoint.add(Previous.Center, Item.Delta);
-				Collect(OldPoint, Item.Normal, Item.Weight * Previous.Power);
+				OldPoint.add(OldCenter, Item.Delta);
+				Collect(OldPoint, Item.Normal, Item.Weight * OldPower);
 			}
 		}
 
@@ -230,6 +244,23 @@ namespace CarDeformation
 	bool Valid(const Dent& Value)
 	{
 		const auto& Span = Value.Span;
+		if (Value.Patch)
+		{
+			const auto& Grid = *Value.Patch;
+			if (Span.Back != 0.f || Span.Front != 0.f || !_valid(Grid.Right) ||
+				!fsimilar(Grid.Right.square_magnitude(), 1.f, EPS_L) || !_valid(Value.Offset) ||
+				!(Value.Offset.square_magnitude() > 0.f) || std::abs(Value.Offset.dotproduct(Grid.Right)) > EPS_L * Value.Offset.magnitude() ||
+				!(Grid.StepX >= 0.025f && Grid.StepX <= MaxStoredReach / (Patch::Columns - 1) + EPS) ||
+				!(Grid.StepY >= 0.025f && Grid.StepY <= MaxStoredReach / (Patch::Rows - 1) + EPS) ||
+				std::any_of(std::begin(Grid.Stop), std::end(Grid.Stop), [&](float Stop)
+				{
+					return !(Stop >= 0.f) || Stop > Value.Radius * MaxDepthRatio * 1000.f + 1.f;
+				}) ||
+				!std::any_of(std::begin(Grid.Depth), std::end(Grid.Depth), [](u8 Depth) { return Depth != 0; }))
+			{
+				return false;
+			}
+		}
 		const auto ValidEnd = [](float Reach, float Weight)
 		{
 			return (Reach == 0.f || (Reach >= 0.1f && Reach <= MaxStoredReach + EPS)) && Weight >= 0.f && Weight <= 1.f;
@@ -241,49 +272,83 @@ namespace CarDeformation
 			Value.Offset.square_magnitude() <= _sqr(MaxDepthRatio * Value.Radius) + EPS;
 	}
 
-	float DepthLimit(float Radius, const IKinematics::BodyDentSettings& Settings)
+	float DepthLimit(float Radius, const IKinematics::BodyDentSettings& Settings, bool Footprint = false)
 	{
-		// Keep a margin against a local inversion of a single imprint. For
-		// d = depth / width, bound the slope terms by A*d + B*d*d <= 1.
-		// A covers the base, folds and rim. B covers the coupling of lateral
-		// spread to the wave gradients, whose frequencies are in radians/m.
+		// Budget the base stroke independently from the exaggerated effects.
+		// Beyond the normal range, shrinking the stroke would cancel out the
+		// controls. The field limits lateral flow and total displacement.
 		const float Width = Radius * Settings.RadiusFactor;
-		const float Noise = std::min(1.f, 0.67f * Settings.Randomness);
-		const float A = std::max(1.6f + 0.6f * Noise + Settings.Spread, 3.8f * Settings.Bulge + 1.4f * Settings.Spread);
-		const float B = 5.5f * Width * Settings.Spread * Settings.Randomness;
+		const float Folds = std::min(Settings.Randomness, 4.f);
+		// Patch flow is independently limited by the cell spacing. The
+		// spherical fallback needs a larger allowance for its free rim.
+		const float Spread = std::min(Settings.Spread, Footprint ? 0.5f : 2.f);
+		const float Rim = std::min(Settings.Bulge, Footprint ? 0.5f : 2.f);
+		const float Noise = std::min(1.f, 0.67f * Folds);
+		const float A = std::max(1.6f + 0.6f * Noise + Spread, 3.8f * Rim + 1.4f * Spread);
+		const float B = 6.f * Width * Spread * Folds;
 		const float Ratio = 2.f / (A + std::sqrt(A * A + 4.f * B));
 		const float Depth = std::min(MaxDepthRatio * std::min(Radius, Width), Ratio * Width);
 		// Store the limited depth so even a partial repair takes effect immediately.
 		return Settings.MaxOffset > 0.f ? std::min(Depth, Settings.MaxOffset) : Depth;
 	}
 
-	Dent* Add(xr_vector<Dent>& Dents, const Fvector& Center, const Fvector& Inward, float Loss, float Factor,
-		const IKinematics::BodyDentSettings& Settings = IKinematics::BodyDentSettings{}, u32 Seed = 0)
+	bool InitDent(Dent& Impact, const Fvector& Center, const Fvector& Inward, float Loss, float Factor,
+		const IKinematics::BodyDentSettings& Settings, bool Footprint = false)
 	{
 		// Limit the base slope independently of the visible folds.
 		const float Strength = std::min(Loss * Factor, 2.f);
 		const float Radius = std::min(0.65f + 1.25f * std::sqrt(Strength), MaxRadius);
-		const float Depth = std::min(0.85f * Strength, DepthLimit(Radius, Settings));
+		const float Depth = std::min(0.85f * Strength, DepthLimit(Radius, Settings, Footprint));
 		if (!(Depth > EPS))
 		{
-			return nullptr;
+			return false;
 		}
 
-		Dent Impact;
 		Impact.Center = Center;
 		Impact.Offset.mul(Inward, Depth);
 		Impact.Radius = Radius;
-		if (!Valid(Impact))
+		return Valid(Impact);
+	}
+
+	Dent* StoreDent(xr_vector<Dent>& Dents, Dent& Impact, u32 Seed)
+	{
+		// New imprints get a private pattern. Merging and repairing an existing
+		// dent keep its seed, without consuming the gameplay random sequence.
+		Impact.Seed = Seed ? Seed : NextSeed();
+		if (Dents.size() < Limit)
+		{
+			Dents.push_back(Impact);
+			return &Dents.back();
+		}
+
+		auto Weakest = std::min_element(Dents.begin(), Dents.end(), [](const Dent& A, const Dent& B)
+		{
+			return A.Offset.square_magnitude() < B.Offset.square_magnitude();
+		});
+		if (Weakest->Offset.square_magnitude() < Impact.Offset.square_magnitude())
+		{
+			*Weakest = Impact;
+			return &*Weakest;
+		}
+		return nullptr;
+	}
+
+	Dent* Add(xr_vector<Dent>& Dents, const Fvector& Center, const Fvector& Inward, float Loss, float Factor,
+		const IKinematics::BodyDentSettings& Settings = IKinematics::BodyDentSettings{}, u32 Seed = 0)
+	{
+		Dent Impact;
+		if (!InitDent(Impact, Center, Inward, Loss, Factor, Settings))
 		{
 			return nullptr;
 		}
-
+		const float Depth = Impact.Offset.magnitude();
+		const float Radius = Impact.Radius;
 		Dent* Closest = nullptr;
 		float BestDistance = flt_max;
 		for (Dent& Existing : Dents)
 		{
 			const float Distance = Existing.Center.distance_to_sqr(Center);
-			if (Distance < BestDistance && Distance < _sqr(0.45f * Settings.RadiusFactor * std::min(Radius, Existing.Radius)) &&
+			if (!Existing.Patch && Distance < BestDistance && Distance < _sqr(0.45f * Settings.RadiusFactor * std::min(Radius, Existing.Radius)) &&
 				Existing.Offset.dotproduct(Inward) > 0.7f * Existing.Offset.magnitude())
 			{
 				BestDistance = Distance;
@@ -310,35 +375,224 @@ namespace CarDeformation
 			return Closest;
 		}
 
-		// New imprints get a private pattern. Merging and repairing an existing
-		// dent keep its seed, without consuming the gameplay random sequence.
-		Impact.Seed = Seed ? Seed : NextSeed();
-		if (Dents.size() < Limit)
-		{
-			Dents.push_back(Impact);
-			return &Dents.back();
-		}
+		return StoreDent(Dents, Impact, Seed);
+	}
 
-		auto Weakest = std::min_element(Dents.begin(), Dents.end(), [](const Dent& A, const Dent& B)
+	// Re-sample the later impact in the first wall's frame. Ordinary local
+	// patches retain their strict original merge rules and never acquire a stop.
+	bool ReprojectWall(const Dent& Existing, const Dent& Impact, float Cosine, float LimitDepth, Patch& Result)
+	{
+		const auto& From = *Impact.Patch;
+		const auto& To = *Existing.Patch;
+		Fvector Axis = Existing.Offset, Incoming = Impact.Offset;
+		Axis.normalize();
+		Incoming.normalize();
+		Fvector Up, IncomingUp, Origin;
+		Up.crossproduct(Axis, To.Right);
+		IncomingUp.crossproduct(Incoming, From.Right);
+		Origin.sub(Existing.Center, Impact.Center);
+		if (std::abs(Origin.dotproduct(Axis)) > 0.25f)
 		{
-			return A.Offset.square_magnitude() < B.Offset.square_magnitude();
-		});
-		if (Weakest->Offset.square_magnitude() < Impact.Offset.square_magnitude())
-		{
-			*Weakest = Impact;
-			return &*Weakest;
+			return false;
 		}
-		return nullptr;
+		int Overlap = 0, OldCount = 0, NewCount = 0;
+		for (int I = 0; I < Patch::Count; ++I)
+		{
+			OldCount += To.Stop[I] != 0;
+			Fvector Delta = Origin;
+			Delta.mad(To.Right, float(I % Patch::Columns - Patch::Columns / 2) * To.StepX);
+			Delta.mad(Up, float(I / Patch::Columns - Patch::Rows / 2) * To.StepY);
+			BodyDentSampling::Lookup Sample;
+			if (!Sample.Init(From, IncomingUp, Delta))
+			{
+				continue;
+			}
+			float Dx, Dy;
+			const float Weight = Sample.Interpolate(From.Depth, Dx, Dy);
+			Result.Depth[I] = u8(std::clamp(Weight * Cosine, 0.f, 255.f) + 0.5f);
+			const float Coverage = Sample.Interpolate(From.Stop, Dx, Dy, true);
+			if (Coverage < 0.5f)
+			{
+				continue;
+			}
+			const float Target = Sample.Interpolate(From.Stop, Dx, Dy) * 0.001f / Coverage;
+			const float Height = (Target - Delta.dotproduct(Incoming)) / Cosine;
+			Result.Stop[I] = std::clamp(Height, 0.f, LimitDepth) * 1000.f;
+			NewCount += Result.Stop[I] != 0;
+			Overlap += To.Stop[I] != 0 && Result.Stop[I] != 0;
+		}
+		return Overlap > 0 && 2 * Overlap >= std::max(OldCount, NewCount);
+	}
+
+	bool StorePatch(xr_vector<Dent>& Dents, Dent& Impact, const IKinematics::BodyDentSettings& Settings, bool* Merged = nullptr)
+	{
+		const bool Broad = Impact.Patch->HasStop();
+		const float Added = Impact.Offset.magnitude();
+		for (Dent& Existing : Dents)
+		{
+			if (!Existing.Patch || Existing.Patch->HasStop() != Broad)
+			{
+				continue;
+			}
+			const float Old = Existing.Offset.magnitude();
+			if (!(Old > EPS && Added > EPS))
+			{
+				continue;
+			}
+			const float Cosine = Existing.Offset.dotproduct(Impact.Offset) / (Old * Added);
+			const float Radius = std::max(Existing.Radius, Impact.Radius);
+			const float LimitDepth = DepthLimit(Radius, Settings, true);
+			Patch Aligned;
+			if (Broad)
+			{
+				// Up to five degrees. Reprojection also handles the two
+				// tangential axes trading places on nearly square vehicles.
+				if (Cosine < 0.9962f || !ReprojectWall(Existing, Impact, Cosine, LimitDepth, Aligned))
+				{
+					continue;
+				}
+			}
+			else if (Cosine < 0.99999f || Existing.Center.distance_to_sqr(Impact.Center) > 0.0025f ||
+				Existing.Patch->Right.dotproduct(Impact.Patch->Right) < 0.99999f ||
+				!fsimilar(Existing.Patch->StepX, Impact.Patch->StepX, 0.001f) ||
+				!fsimilar(Existing.Patch->StepY, Impact.Patch->StepY, 0.001f))
+			{
+				continue;
+			}
+			const Patch& Incoming = Broad ? Aligned : *Impact.Patch;
+			float Depths[Patch::Count];
+			float Peak = 0.f;
+			for (int I = 0; I < Patch::Count; ++I)
+			{
+				Depths[I] = std::min(LimitDepth, (Old * Existing.Patch->Depth[I] + Added * Incoming.Depth[I]) / 255.f);
+				Peak = std::max(Peak, Depths[I]);
+			}
+			if (Peak <= EPS)
+			{
+				return false;
+			}
+			auto Combined = xr_make_shared<Patch>(*Existing.Patch);
+			for (int I = 0; I < Patch::Count; ++I)
+			{
+				Combined->Depth[I] = u8(255.f * Depths[I] / Peak + 0.5f);
+				// Absolute plane distances are limits, not additive impulses.
+				Combined->Stop[I] = std::max(Combined->Stop[I], Incoming.Stop[I]);
+			}
+			if (Merged)
+			{
+				*Merged = true;
+			}
+			Existing.Patch = Combined;
+			Existing.Offset.mul(Peak / Old);
+			Existing.Radius = Radius;
+			return true;
+		}
+		return StoreDent(Dents, Impact, Impact.Seed) != nullptr;
+	}
+
+	bool BuildPatch(Dent& Impact, const ContactWindow& Window, const xr_vector<Dent>& Previous,
+		IKinematics& Model, CLevel& Context, ImpactScratch& Scratch, const IKinematics::BodyDentSettings& Settings)
+	{
+		const auto& Geometry = Window.Geometry;
+		Scratch.Info = {};
+		const float Depth = Impact.Offset.magnitude();
+		Scratch.Info.Stroke = Depth;
+		ImpactPlane Plane;
+		if ((!Geometry.Static && Geometry.Shapes.empty()) || !Plane.Init(Window.Center, Window.Inward, Window.ModelCenter, Window.Size))
+		{
+			return false;
+		}
+#ifdef IXRAY_TRACE
+		const bool Recording = g_TraceRecorder.HasChannel(Trace::ChannelCpu);
+		if (Recording)
+		{
+			auto& Stats = Context.CarTrace;
+			if (Geometry.Static)
+			{
+				Stats.DentQueries.fetch_add(1, std::memory_order_relaxed);
+				Stats.OtherBoxes.fetch_add(1, std::memory_order_relaxed);
+			}
+			else
+			{
+				Stats.DentShapes.fetch_add(u32(Geometry.Shapes.size()), std::memory_order_relaxed);
+			}
+		}
+#endif
+		if (Geometry.Static && !Plane.GatherStatic(Context.ObjectSpace, Geometry, Depth + Geometry.Tolerance * 2.f + 0.1f, Scratch))
+		{
+			return false;
+		}
+#ifdef IXRAY_TRACE
+		if (Recording && Geometry.Static)
+		{
+			Context.CarTrace.DentTriangles.fetch_add(u32(Scratch.Triangles.size()), std::memory_order_relaxed);
+		}
+#endif
+		if (!Plane.SampleObstacle(Geometry, Window.Center, Depth, Scratch))
+		{
+			return false;
+		}
+		// The anchor may have shifted by half a cell to capture a narrow post.
+		Impact.Center = Plane.Center;
+		if (!Model.GetBodyDentProfile(Impact, Plane.Grid, Previous, Scratch.Profile))
+		{
+			Scratch.Info.Result = "no_profile";
+			return false;
+		}
+		if (!Plane.Crush(Scratch, Depth, DepthLimit(Impact.Radius, Settings, true)))
+		{
+			return false;
+		}
+		Impact.Center = Plane.Center;
+		Impact.Patch = xr_make_shared<Patch>(Plane.Grid);
+		Impact.Seed = Window.Seed;
+		if (!Valid(Impact))
+		{
+			Scratch.Info.Result = "invalid_patch";
+			return false;
+		}
+		return true;
 	}
 
 	bool ApplyContact(xr_vector<Dent>& Dents, const ContactWindow& Window, float Maximum, float Immunity, float Factor,
-		const IKinematics::BodyDentSettings& Settings)
+		const IKinematics::BodyDentSettings& Settings, IKinematics* Model = nullptr, CLevel* Context = nullptr, ImpactScratch* Scratch = nullptr)
 	{
 		if (!(Window.Power > 0.f && Maximum > 0.f) || !(Window.VisualOnly || (Window.Received && Window.Confirmed)))
 		{
 			return false;
 		}
 		const float Loss = std::min(Window.Power * Immunity / Maximum, Window.AvailableHealth);
+		if (Model && Context && Scratch)
+		{
+			Dent Impact;
+			if (!InitDent(Impact, Window.Center, Window.Inward, Loss, Factor, Settings, true))
+			{
+				return false;
+			}
+#ifdef IXRAY_TRACE
+			CTraceScope Scope("Car.DentSurface");
+#endif
+			const bool Built = BuildPatch(Impact, Window, Dents, *Model, *Context, *Scratch, Settings);
+			bool Merged = false;
+			const bool Stored = Built && StorePatch(Dents, Impact, Settings, &Merged);
+#ifdef IXRAY_TRACE
+			if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+			{
+				auto& Stats = Context->CarTrace;
+				(Built ? Stats.DentPatches : Stats.DentFallbacks).fetch_add(1, std::memory_order_relaxed);
+				const auto& Info = Scratch->Info;
+				string512 Text;
+				xr_sprintf(Text, "source=%u bone=%u result=%s support=%s covered=%d samples=%d constrained=%d first=%.4f stroke=%.4f merged=%u stored=%u",
+					u32(Window.Source), u32(Window.Bone), Info.Result, Info.Support, Info.Covered, Info.Samples, Info.Pressed,
+					Info.First, Info.Stroke, u32(Merged), u32(Stored));
+				g_TraceRecorder.ScopeText(Text);
+			}
+#endif
+			if (Built)
+			{
+				return Stored;
+			}
+		}
 		auto* Value = Add(Dents, Window.Center, Window.Inward, Loss, Factor, Settings, Window.Seed);
 		if (!Value)
 		{
@@ -346,6 +600,21 @@ namespace CarDeformation
 		}
 		Window.Extend(*Value, Settings.RadiusFactor);
 		return true;
+	}
+
+	void ScaleDent(Dent& Value, float Factor)
+	{
+		Value.Offset.mul(Factor);
+		if (Value.Patch && Value.Patch->HasStop())
+		{
+			// Saved snapshots can still reference the old field.
+			auto Grid = xr_make_shared<Patch>(*Value.Patch);
+			for (auto& Height : Grid->Stop)
+			{
+				Height *= Factor;
+			}
+			Value.Patch = Grid;
+		}
 	}
 
 	void Repair(xr_vector<Dent>& Dents, float Previous, float Health, float Maximum)
@@ -358,7 +627,7 @@ namespace CarDeformation
 		const float Remaining = (Maximum - Health) / (Maximum - Previous);
 		for (Dent& Value : Dents)
 		{
-			Value.Offset.mul(Remaining);
+			ScaleDent(Value, Remaining);
 		}
 	}
 
@@ -385,6 +654,8 @@ struct CCar::BodyContactBuffer
 	xrCriticalSection Mutex;
 	xr_atomic_bool Active = false;
 	xr_vector<CarDeformation::ContactWindow> Windows;
+	Fvector ModelCenter{};
+	CarDeformation::ImpactScratch Scratch;
 
 	Fvector Size{};
 
@@ -408,7 +679,7 @@ bool CCar::WantsPointImpact(u16 Bone) const
 	return DentContacts && m_wheels_map.find(Bone) == m_wheels_map.end();
 }
 
-void CCar::OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind)
+void CCar::OnBodyContact(ALife::_OBJECT_ID Source, u16 Bone, float Power, const Fvector& Direction, const Fvector& Position, u32 Started, ContactKind Kind, const CPHContact* Contact, bool First)
 {
 	if (!WantsPointImpact(Bone) || (Power <= 0.f && Kind != ContactKind::Primary))
 	{
@@ -438,7 +709,8 @@ void CCar::OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direc
 	}
 
 	Fvector Point, Normal;
-	if (!FindBodyImpact(Bone, Direction, Position, Point, Normal))
+	Fmatrix ContactToBind;
+	if (!FindBodyImpact(Bone, Direction, Position, Point, Normal, &ContactToBind))
 	{
 		return;
 	}
@@ -460,6 +732,7 @@ void CCar::OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direc
 			Windows.erase(Windows.begin());
 		}
 		Current = &Windows.emplace_back();
+		Current->ModelCenter = DentContacts->ModelCenter;
 		Current->Size = DentContacts->Size;
 		Current->Seed = CarDeformation::NextSeed();
 		if (GetMaxHealth() > 0.f)
@@ -477,7 +750,12 @@ void CCar::OnBodyContact(u16 Source, u16 Bone, float Power, const Fvector& Direc
 		Current->Bone = Bone;
 		Current->Position = Position;
 	}
+	const float OldPower = Current->Power;
 	Current->Observe(Point, Normal, Power);
+	if (Current->Power > OldPower)
+	{
+		Current->Geometry.Capture(Contact, First, ContactToBind, Point, Current->Size);
+	}
 	DentContacts->Active = true;
 }
 
@@ -595,7 +873,7 @@ void CCar::FlushBodyContacts(bool Repairing)
 	{
 		return;
 	}
-	bool Changed = false;
+	xr_vector<CarDeformation::ContactWindow> ReadyWindows;
 	{
 		xrCriticalSectionGuard Guard(DentContacts->Mutex);
 		auto& Windows = DentContacts->Windows;
@@ -606,8 +884,7 @@ void CCar::FlushBodyContacts(bool Repairing)
 			const bool Ready = It->VisualOnly || It->Received;
 			if (Ready && (Age >= Duration || Repairing))
 			{
-				Changed |= CarDeformation::ApplyContact(BodyDents, *It, GetMaxHealth(), GetHitImmunity(ALife::eHitTypeStrike),
-					BodyDeformationFactor, DentSettings);
+				ReadyWindows.push_back(std::move(*It));
 				It = Windows.erase(It);
 			}
 			else if (!Ready && Age >= Duration && Age - Duration >= 1000)
@@ -620,6 +897,13 @@ void CCar::FlushBodyContacts(bool Repairing)
 			}
 		}
 		DentContacts->Active = !Windows.empty();
+	}
+	// Static queries and mesh projection must not run under the callback lock.
+	bool Changed = false;
+	for (const auto& Window : ReadyWindows)
+	{
+		Changed |= CarDeformation::ApplyContact(BodyDents, Window, GetMaxHealth(), GetHitImmunity(ALife::eHitTypeStrike),
+			BodyDeformationFactor, DentSettings, PKinematics(Visual()), &static_cast<CLevel&>(OwningLevel()), &DentContacts->Scratch);
 	}
 	if (Changed && Visual())
 	{
@@ -656,6 +940,7 @@ void CCar::BindBodyDents(IKinematics& Model)
 	Fbox Box = Model.dcast_RenderVisual()->getVisData().box;
 	if (Box.is_valid() && _valid(Box.min) && _valid(Box.max))
 	{
+		Box.getcenter(DentContacts->ModelCenter);
 		Box.getsize(DentContacts->Size);
 		DentContacts->Size.add(0.1f);
 	}
@@ -664,10 +949,10 @@ void CCar::BindBodyDents(IKinematics& Model)
 	{
 		// A save can predate the limits, or the vehicle section may have changed.
 		const float Depth = Dent.Offset.magnitude();
-		const float Maximum = CarDeformation::DepthLimit(Dent.Radius, DentSettings);
+		const float Maximum = CarDeformation::DepthLimit(Dent.Radius, DentSettings, Dent.Patch != nullptr);
 		if (Depth > Maximum)
 		{
-			Dent.Offset.mul(Maximum / Depth);
+			CarDeformation::ScaleDent(Dent, Maximum / Depth);
 		}
 	}
 
@@ -736,7 +1021,7 @@ void CCar::BindBodyDents(IKinematics& Model)
 	}
 }
 
-bool CCar::FindBodyImpact(u16 Bone, const Fvector& ContactDirection, const Fvector& ContactPosition, Fvector& Center, Fvector& Inward)
+bool CCar::FindBodyImpact(u16 Bone, const Fvector& ContactDirection, const Fvector& ContactPosition, Fvector& Center, Fvector& Inward, Fmatrix* ContactToBind)
 {
 	if (Bone == BI_NONE || !m_pPhysicsShell || !Visual())
 	{
@@ -777,6 +1062,10 @@ bool CCar::FindBodyImpact(u16 Bone, const Fvector& ContactDirection, const Fvect
 	Element->GetGlobalTransformDynamic(&ElementWorld);
 	BindToWorld.mul_43(ElementWorld, Model->LL_GetData(Element->m_SelfID).m2b_transform);
 	WorldToBind.invert(BindToWorld);
+	if (ContactToBind)
+	{
+		*ContactToBind = WorldToBind;
+	}
 	WorldToBind.transform_tiny(Center, Point);
 	WorldToBind.transform_dir(Inward, Direction);
 	return _valid(Center) && _valid(Inward) && safe_normalize(Inward);
@@ -829,10 +1118,24 @@ void CCar::UpdateBodyDents(const SHit* Impact)
 	}
 	else
 	{
-		// Network or scripted strike without local contact data.
+		if (!Collision || Current >= Previous)
+		{
+			return;
+		}
+		// Remote or scripted hits may legitimately have no local contact.
+		// Count this path separately from a failed obstacle projection.
+#ifdef IXRAY_TRACE
+		CTraceScope Scope("Car.DentUnmatched");
+		if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
+		{
+			string128 Text;
+			xr_sprintf(Text, "car=%u source=%u bone=%u pending=%u", u32(ID()), u32(Impact->weaponID),
+				u32(Impact->boneID), u32(DentContacts && DentContacts->Active));
+			g_TraceRecorder.ScopeText(Text);
+		}
+#endif
 		Fvector Center, Inward;
-		if (!Collision || Current >= Previous ||
-			!FindBodyImpact(Impact->boneID, Impact->dir, Impact->p_in_bone_space, Center, Inward) ||
+		if (!FindBodyImpact(Impact->boneID, Impact->dir, Impact->p_in_bone_space, Center, Inward) ||
 			!CarDeformation::Add(BodyDents, Center, Inward, (Previous - Current) / Maximum, BodyDeformationFactor, DentSettings))
 		{
 			return;
@@ -846,14 +1149,49 @@ void CCar::UpdateBodyDents(const SHit* Impact)
 
 namespace CarDeformation
 {
+	u8 PatchMask(const xr_vector<Dent>& Dents, bool StopsOnly = false)
+	{
+		static_assert(Limit <= 8 && Patch::Columns == 21 && Patch::Rows == 15);
+		u8 Mask = 0;
+		for (size_t I = 0; I < Dents.size(); ++I)
+		{
+			if (Dents[I].Patch && (!StopsOnly || Dents[I].Patch->HasStop()))
+			{
+				Mask |= u8(1u << I);
+			}
+		}
+		return Mask;
+	}
+
+	using PackedStops = std::array<u16, Patch::Count>;
+	static_assert(sizeof(PackedStops) == 630); // DNT5 wire size.
+
+	void PackStops(const Patch& Grid, PackedStops& Packed)
+	{
+		for (int I = 0; I < Patch::Count; ++I)
+		{
+			Packed[I] = u16(Grid.Stop[I] + 0.5f);
+		}
+	}
+
 	void WriteDents(NET_Packet& Packet, const xr_vector<Dent>& BodyDents)
 	{
 		if (BodyDents.empty())
 		{
 			return;
 		}
-		Packet.w_u32(SaveMagic);
+		const u8 Mask = PatchMask(BodyDents);
+		const u8 Stops = PatchMask(BodyDents, true);
+		Packet.w_u32(Stops ? SaveMagic : Mask ? PatchMagic : CapsuleMagic);
 		Packet.w_u8(u8(BodyDents.size()));
+		if (Mask)
+		{
+			Packet.w_u8(Mask);
+		}
+		if (Stops)
+		{
+			Packet.w_u8(Stops);
+		}
 		for (const auto& Value : BodyDents)
 		{
 			Packet.w_vec3(Value.Center);
@@ -865,6 +1203,19 @@ namespace CarDeformation
 			Packet.w_float(Value.Span.Front);
 			Packet.w_float(Value.Span.BackWeight);
 			Packet.w_float(Value.Span.FrontWeight);
+			if (Value.Patch)
+			{
+				Packet.w_vec3(Value.Patch->Right);
+				Packet.w_float(Value.Patch->StepX);
+				Packet.w_float(Value.Patch->StepY);
+				Packet.w(Value.Patch->Depth, Patch::Count);
+				if (Value.Patch->HasStop())
+				{
+					PackedStops Packed;
+					PackStops(*Value.Patch, Packed);
+					Packet.w(Packed.data(), sizeof(Packed));
+				}
+			}
 		}
 	}
 
@@ -877,14 +1228,34 @@ namespace CarDeformation
 			return;
 		}
 		const u32 Magic = Packet.r_u32();
-		if (Magic != SaveMagic && Magic != SeedMagic && Magic != LegacyMagic)
+		if (Magic != SaveMagic && Magic != PatchMagic && Magic != CapsuleMagic && Magic != SeedMagic && Magic != LegacyMagic)
 		{
 			Packet.seek(Start);
 			return;
 		}
 		const u8 Count = Packet.r_u8();
-		const size_t RecordSize = (Magic == SaveMagic ? 14 : 7) * sizeof(float) + (Magic != LegacyMagic ? sizeof(u32) : 0);
-		if (Count == 0 || Count > Limit || Packet.elapsed() < intptr_t(Count * RecordSize))
+		const bool Patches = Magic == SaveMagic || Magic == PatchMagic;
+		const bool Capsules = Patches || Magic == CapsuleMagic;
+		const size_t RecordSize = (Capsules ? 14 : 7) * sizeof(float) + (Magic != LegacyMagic ? sizeof(u32) : 0);
+		const u8 Mask = Patches && Packet.elapsed() > 0 ? Packet.r_u8() : 0;
+		const u8 Stops = Magic == SaveMagic && Packet.elapsed() > 0 ? Packet.r_u8() : 0;
+		size_t Required = Count * RecordSize;
+		for (u8 Bits = Mask; Bits; Bits >>= 1)
+		{
+			if (Bits & 1)
+			{
+				Required += 5 * sizeof(float) + Patch::Count;
+			}
+		}
+		for (u8 Bits = Stops; Bits; Bits >>= 1)
+		{
+			if (Bits & 1)
+			{
+				Required += sizeof(PackedStops);
+			}
+		}
+		if (Count == 0 || Count > Limit || (Mask >> Count) || (Patches && !Mask) ||
+			(Magic == SaveMagic && !Stops) || (Stops & ~Mask) || Packet.elapsed() < intptr_t(Required))
 		{
 			Packet.seek(Start);
 			return;
@@ -899,13 +1270,28 @@ namespace CarDeformation
 			{
 				Value.Seed = Packet.r_u32();
 			}
-			if (Magic == SaveMagic)
+			if (Capsules)
 			{
 				Packet.r_fvector3(Value.Span.Axis);
 				Value.Span.Back = Packet.r_float();
 				Value.Span.Front = Packet.r_float();
 				Value.Span.BackWeight = Packet.r_float();
 				Value.Span.FrontWeight = Packet.r_float();
+			}
+			if (Mask & (1u << Index))
+			{
+				auto Grid = xr_make_shared<Patch>();
+				Packet.r_fvector3(Grid->Right);
+				Grid->StepX = Packet.r_float();
+				Grid->StepY = Packet.r_float();
+				Packet.r(Grid->Depth, Patch::Count);
+				if (Stops & (1u << Index))
+				{
+					PackedStops Packed;
+					Packet.r(Packed.data(), sizeof(Packed));
+					std::copy(Packed.begin(), Packed.end(), Grid->Stop);
+				}
+				Value.Patch = Grid;
 			}
 			if (Enabled && Valid(Value))
 			{
@@ -923,11 +1309,16 @@ xr_vector<IKinematics::BodyDent> CCar::SnapshotBodyDents()
 	{
 		// Saving must not close the live contact window or consume the
 		// break sound. The same seed is used when the impact finishes.
-		xrCriticalSectionGuard Guard(DentContacts->Mutex);
-		for (const auto& Window : DentContacts->Windows)
+		xr_vector<CarDeformation::ContactWindow> Windows;
+		{
+			xrCriticalSectionGuard Guard(DentContacts->Mutex);
+			Windows = DentContacts->Windows;
+		}
+		CarDeformation::ImpactScratch Scratch;
+		for (const auto& Window : Windows)
 		{
 			CarDeformation::ApplyContact(Snapshot, Window, GetMaxHealth(), GetHitImmunity(ALife::eHitTypeStrike),
-				BodyDeformationFactor, DentSettings);
+				BodyDeformationFactor, DentSettings, PKinematics(Visual()), &static_cast<CLevel&>(OwningLevel()), &Scratch);
 		}
 	}
 	return Snapshot;
@@ -954,9 +1345,13 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 			return;
 		}
 	}
-	const bool Capsules = Object.IsSave() || Object.HasChunk("CCar::body_dents_v3");
+	u8 Mask = CarDeformation::PatchMask(Snapshot);
+	u8 Stops = CarDeformation::PatchMask(Snapshot, true);
+	const bool Planes = Object.IsSave() ? Stops != 0 : Object.HasChunk("CCar::body_dents_v5");
+	const bool Patches = Planes || (Object.IsSave() ? Mask != 0 : Object.HasChunk("CCar::body_dents_v4"));
+	const bool Capsules = Patches || Object.IsSave() || Object.HasChunk("CCar::body_dents_v3");
 	const bool Seeded = Capsules || Object.HasChunk("CCar::body_dents_v2");
-	const char* Chunk = Capsules ? "CCar::body_dents_v3" : (Seeded ? "CCar::body_dents_v2" : "CCar::body_dents");
+	const char* Chunk = Planes ? "CCar::body_dents_v5" : Patches ? "CCar::body_dents_v4" : Capsules ? "CCar::body_dents_v3" : (Seeded ? "CCar::body_dents_v2" : "CCar::body_dents");
 	BEGIN_CHUNK(Object, Chunk)
 	{
 		u8 Count = u8(Snapshot.size());
@@ -964,6 +1359,22 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 		if (Count > CarDeformation::Limit)
 		{
 			return;
+		}
+		if (Patches)
+		{
+			Object << Mask;
+			if (!Mask || (Mask >> Count))
+			{
+				return;
+			}
+		}
+		if (Planes)
+		{
+			Object << Stops;
+			if (!Stops || (Stops & ~Mask))
+			{
+				return;
+			}
 		}
 		for (u8 Index = 0; Index < Count; ++Index)
 		{
@@ -984,6 +1395,39 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 				Object << Span.Axis.x << Span.Axis.y << Span.Axis.z;
 				Object << Span.Back << Span.Front << Span.BackWeight << Span.FrontWeight;
 			}
+			if (Mask & (1u << Index))
+			{
+				IKinematics::BodyDentPatch Grid;
+				if (Object.IsSave())
+				{
+					Grid = *Dent.Patch;
+				}
+				Object << Grid.Right.x << Grid.Right.y << Grid.Right.z << Grid.StepX << Grid.StepY;
+				for (auto& Depth : Grid.Depth)
+				{
+					Object << Depth;
+				}
+				if (Stops & (1u << Index))
+				{
+					CarDeformation::PackedStops Packed{};
+					if (Object.IsSave())
+					{
+						CarDeformation::PackStops(Grid, Packed);
+					}
+					for (auto& Height : Packed)
+					{
+						Object << Height;
+					}
+					if (!Object.IsSave())
+					{
+						std::copy(Packed.begin(), Packed.end(), Grid.Stop);
+					}
+				}
+				if (!Object.IsSave())
+				{
+					Dent.Patch = xr_make_shared<IKinematics::BodyDentPatch>(Grid);
+				}
+			}
 			if (!Object.IsSave() && BodyDeformationFactor > 0.f && CarDeformation::Valid(Dent))
 			{
 				BodyDents.push_back(Dent);
@@ -993,6 +1437,409 @@ void CCar::SerializeBodyDents(ISaveObject& Object)
 }
 
 #ifdef IXRAY_UNIT_TEST
+// Probe the final R4 displacement at bumper vertices using the same sampler
+// as the lights. Keep the synthetic bumper away from the fixture's glass.
+bool ValidateBodyWallSeriesForTest(IKinematics& Model)
+{
+	using namespace CarDeformation;
+	const Fvector Size(2.f, 1.4f, 4.f);
+	constexpr float Stroke = 0.08f;
+	xr_vector<IKinematics::BodyDentHinge> Hinges;
+	xr_vector<IKinematics::BodyDentLight> Probes;
+	for (float End : { -1.f, 1.f })
+	{
+		const Fvector Origin(0.f, 0.f, End * 50.f);
+		Probes.clear();
+		for (int I = -10; I <= 10; ++I)
+		{
+			Probes.push_back({ 0, Fvector(float(I) * 0.1f, 0.f, Origin.z), 0.f });
+		}
+		xr_vector<Dent> Stored;
+		for (int Hit = 0; Hit < 4; ++Hit)
+		{
+			const float Side = Hit % 2 == 0 ? -1.f : 1.f;
+			const Fvector Corner(Side, 0.f, Origin.z);
+			Fvector Axis(-Side * 0.02f, 0.f, End);
+			Axis.normalize();
+			ImpactPlane Plane;
+			ImpactScratch Scratch;
+			ImpactGeometry Wall;
+			Wall.Static = true;
+			Wall.Tolerance = 0.1f;
+			if (!Plane.Init(Corner, Axis, Origin, Size))
+			{
+				return false;
+			}
+			const Fvector L = Plane.Center - Plane.Grid.Right * 2.f, R = Plane.Center + Plane.Grid.Right * 2.f;
+			const Fvector Up(0.f, 1.f, 0.f);
+			if (!Scratch.Triangles.emplace_back().Init(L - Up, R - Up, R + Up, Axis) ||
+				!Scratch.Triangles.emplace_back().Init(L - Up, L + Up, R + Up, Axis) ||
+				!Plane.SampleObstacle(Wall, Corner, Stroke, Scratch))
+			{
+				return false;
+			}
+			const Fvector Reference = Plane.Center;
+			BodyDentSampling::Projection Surface(Scratch.Profile, 1.f);
+			for (const auto& Probe : Probes)
+			{
+				const Fvector Rest = Probe.Center - Reference;
+				const Fvector Current = Rest + Probe.Shift;
+				Surface.Point({ Current.dotproduct(Plane.Grid.Right) / Plane.Grid.StepX + 10.f, 7.f,
+					Rest.dotproduct(Axis), Current.dotproduct(Axis) });
+			}
+			if (!Plane.Crush(Scratch, Stroke, 0.55f) || !Plane.Grid.HasStop())
+			{
+				return false;
+			}
+			// Deliberately omit the ordinary depth at the very center. A
+			// check of the grid alone would miss this regression in the field.
+			Plane.Grid.Depth[Patch::Count / 2] = 0;
+			Dent Value;
+			Value.Offset.mul(Axis, Stroke);
+			Value.Center = Plane.Center;
+			Value.Radius = 1.f;
+			Value.Patch = xr_make_shared<Patch>(Plane.Grid);
+			Value.Seed = 7;
+			if (!Valid(Value) || !StorePatch(Stored, Value, {}) || Stored.size() != 1 ||
+				!Model.SetBodyDents(Stored, Probes, Hinges).empty())
+			{
+				return false;
+			}
+			for (const auto& Probe : Probes)
+			{
+				const float Final = (Probe.Center - Reference + Probe.Shift).dotproduct(Axis);
+				if (!_valid(Final) || Final < Scratch.Info.First + Stroke - 0.009f)
+				{
+					return false;
+				}
+			}
+		}
+		if (Probes[10].Shift.z * End < 0.14f)
+		{
+			return false;
+		}
+		// Isolate a post strike at the same location. The shoulders must stay put.
+		auto Local = xr_make_shared<Patch>();
+		Local->StepX = Local->StepY = 0.1f;
+		Local->Right.set(1.f, 0.f, 0.f);
+		Local->Depth[Patch::Count / 2] = 255;
+		Dent Pole;
+		Pole.Center = Origin;
+		Pole.Offset.set(0.f, 0.f, Stroke * End);
+		Pole.Radius = 1.f;
+		Pole.Patch = Local;
+		Model.SetBodyDents({ Pole }, Probes, Hinges);
+		if (!fsimilar(Probes[10].Shift.z * End, Stroke) || !fis_zero(Probes[7].Shift.square_magnitude()) ||
+			!fis_zero(Probes[13].Shift.square_magnitude()))
+		{
+			return false;
+		}
+	}
+	Model.SetBodyDents({}, Probes, Hinges);
+	return true;
+}
+
+bool ValidateBodyImpactSurfacesForTest()
+{
+	using namespace CarDeformation;
+	const Fvector Center(0.f, 0.f, 0.f), Axis(0.f, 0.f, 1.f);
+	const Fvector Size(2.f, 1.4f, 4.f);
+	const Fvector Left(-1.f, 0.f, 0.f), Right(1.f, 0.f, 0.f);
+	constexpr int Mid = Patch::Count / 2;
+	constexpr int A = Mid - Patch::Columns / 2, B = Mid + Patch::Columns / 2;
+	ImpactGeometry Wall;
+	Wall.Static = true;
+	Wall.Tolerance = 0.1f;
+	ImpactScratch Scratch;
+	// Two finite triangles, with opposite winding and an interior seam.
+	const Fvector P(-2.f, -1.f, 0.f), Q(2.f, -1.f, 0.f), R(2.f, 1.f, 0.f), S(-2.f, 1.f, 0.f);
+	ImpactTriangle Degenerate;
+	if (!Scratch.Triangles.emplace_back().Init(P, Q, R, Axis) || !Scratch.Triangles.emplace_back().Init(P, S, R, Axis) ||
+		Degenerate.Init(P, Q, Q, Axis) || Degenerate.Init(P, Q, R, Fvector(0.f, 1.f, 0.f)))
+	{
+		return false;
+	}
+	ImpactPlane Plane;
+	if (!Plane.Init(Left, Axis, Center, Size) || !Plane.SampleObstacle(Wall, Left, 0.2f, Scratch))
+	{
+		return false;
+	}
+	for (int I = 0; I < Patch::Count; ++I)
+	{
+		if (!fis_zero(Scratch.Surface[I]))
+		{
+			return false;
+		}
+		Scratch.Profile.Rest[I] = Scratch.Profile.Current[I] = 0.f;
+	}
+	// The visually protruding center must take the next stroke, even when
+	// the rigid collision reports only the already recessed left corner.
+	Scratch.Profile.Current[A] = Scratch.Profile.Current[B] = 0.15f;
+	if (!Plane.Crush(Scratch, 0.2f, 0.55f) || Plane.Grid.Depth[A] != 64 || Plane.Grid.Depth[Mid] != 255 || Plane.Grid.Depth[B] != 64 ||
+		Plane.Grid.Stop[A] != 200 || Plane.Grid.Stop[Mid] != 200 || Plane.Grid.Stop[B] != 200 || Scratch.Info.Pressed != Patch::Count)
+	{
+		return false;
+	}
+	// Compare bounded rasterization with an exhaustive sample on a ramp
+	// crossing the grid border and a small near face over the wall seam.
+	ImpactScratch Mixed;
+	Mixed.Triangles = Scratch.Triangles;
+	if (!Mixed.Triangles.emplace_back().Init(Fvector(-1.3f, -0.5f, 0.02f),
+			Fvector(-0.15f, 0.3f, 0.07f), Fvector(-0.1f, -0.4f, 0.01f), Axis) ||
+		!Mixed.Triangles.emplace_back().Init(Fvector(-0.03f, -0.02f, 0.05f),
+			Fvector(0.f, 0.04f, 0.05f), Fvector(0.03f, -0.02f, 0.05f), Axis))
+	{
+		return false;
+	}
+	ImpactPlane TestPlane;
+	if (!TestPlane.Init(Right, Axis, Center, Size) || !TestPlane.SampleObstacle(Wall, Right, 0.2f, Mixed) ||
+		TestPlane.Wall.Left != 0 || TestPlane.Wall.Right != Patch::Columns - 1)
+	{
+		return false;
+	}
+	for (int I = 0; I < Patch::Count; ++I)
+	{
+		float Expected = -flt_max;
+		for (const auto& Tri : Mixed.Triangles)
+		{
+			float Z;
+			if (Tri.Height(TestPlane.Sample(I), Axis, Z))
+			{
+				Expected = std::max(Expected, Z);
+			}
+		}
+		if (!fsimilar(Expected, Mixed.Surface[I], EPS_L))
+		{
+			return false;
+		}
+	}
+	// Two layers project to one cell. The front layer changed after a dent.
+	// An interior sample on a large triangle must survive either winding.
+	IKinematics::BodyDentProfile Profile;
+	BodyDentSampling::Projection Projection(Profile, 1.f);
+	Projection.Point({ 10.f, 7.f, 0.f, 0.15f });
+	Projection.Point({ 10.f, 7.f, 0.05f, 0.05f });
+	if (!Projection.HasSamples() || !fsimilar(Profile.Rest[Mid], 0.05f) || !fsimilar(Profile.Current[Mid], 0.05f))
+	{
+		return false;
+	}
+	const BodyDentSampling::Vertex T0{ 2.f, 3.f, 0.f, 0.f }, T1{ 18.f, 3.f, 0.f, 0.f }, T2{ 10.f, 11.f, 0.02f, 0.06f };
+	Projection.Triangle(T0, T0, T1);
+	Projection.Triangle(T0, T1, T2);
+	Projection.Triangle(T2, T1, T0);
+	if (!fsimilar(Profile.Rest[Mid], 0.01f) || !fsimilar(Profile.Current[Mid], 0.03f) || Profile.Current[A] != flt_max)
+	{
+		return false;
+	}
+	Fvector Gradient;
+	const float Press = BodyDentSampling::Press(Plane.Grid, Plane.Up, Axis, Center, 0.004f, Gradient);
+	if (!(Press > 0.195f && Press < 0.2f) || !_valid(Gradient) ||
+		BodyDentSampling::Press(Plane.Grid, Plane.Up, Axis, Fvector(0.f, 0.f, 0.23f), 0.004f, Gradient) != 0.f)
+	{
+		return false;
+	}
+	ImpactPlane Angled;
+	if (!Angled.Init(Right, Axis, Center, Size) || !Angled.SampleObstacle(Wall, Right, 0.15f, Scratch))
+	{
+		return false;
+	}
+	for (int I = 0; I < Patch::Count; ++I)
+	{
+		// 30 degrees from a straight impact, 0.15 m stroke.
+		Scratch.Profile.Current[I] = (Angled.Sample(I).x + 1.f) * 0.5f;
+	}
+	if (!Angled.Crush(Scratch, 0.15f, 0.55f) || Angled.Grid.Depth[A] != 255 || Angled.Grid.Depth[A + 2] == 0 ||
+		Angled.Grid.Depth[A + 4] != 0 || Angled.Grid.Depth[Mid] != 0 || Angled.Grid.Depth[B] != 0)
+	{
+		return false;
+	}
+	// A gap in a compound body must not fill like the face of its bounding box.
+	ImpactGeometry Pair;
+	Pair.Tolerance = 0.1f;
+	Shape Part;
+	Part.Form.identity();
+	Part.Form.c.set(-0.9f, 0.f, -0.5f);
+	Part.HalfSize.set(0.15f, 0.4f, 0.5f);
+	Pair.Shapes.push_back(Part);
+	Part.Form.c.x = 0.9f;
+	Pair.Shapes.push_back(Part);
+	ImpactPlane Split;
+	if (!Split.Init(Left, Axis, Center, Size) || !Split.SampleObstacle(Pair, Left, 0.2f, Scratch) ||
+		Split.Wall.Right >= 0 || !fis_zero(Scratch.Surface[A]) || !fis_zero(Scratch.Surface[B]) ||
+		Scratch.Surface[Mid] != -flt_max || Scratch.Surface[A + Patch::Columns * 6] != -flt_max)
+	{
+		return false;
+	}
+	// Even a full-size adjacent part must not upgrade the narrow hit.
+	Shape Wide;
+	Wide.Form.identity();
+	Wide.Form.c.set(0.f, 0.f, -0.5f);
+	Wide.HalfSize.set(1.1f, 0.8f, 0.5f);
+	Pair.Shapes.push_back(Wide);
+	if (!Split.SampleObstacle(Pair, Left, 0.2f, Scratch) || Split.Wall.Right >= 0)
+	{
+		return false;
+	}
+	Pair.Shapes = { Wide };
+	if (!Split.SampleObstacle(Pair, Left, 0.2f, Scratch) || Split.Wall.Right != Patch::Columns - 1 ||
+		!Split.Crush(Scratch, 0.2f, 0.55f) || !Split.Grid.HasStop())
+	{
+		return false;
+	}
+	// A static wall ending at the middle of the bumper has a finite edge.
+	ImpactScratch Edge;
+	const Fvector Base(0.f, -1.f, 0.f), Top(0.f, 1.f, 0.f);
+	if (!Edge.Triangles.emplace_back().Init(P, Base, Top, Axis) || !Edge.Triangles.emplace_back().Init(P, Top, S, Axis))
+	{
+		return false;
+	}
+	std::fill_n(Edge.Profile.Rest, Patch::Count, 0.f);
+	std::fill_n(Edge.Profile.Current, Patch::Count, 0.f);
+	ImpactPlane Half;
+	if (!Half.Init(Left, Axis, Center, Size) || !Half.SampleObstacle(Wall, Left, 0.2f, Edge) ||
+		!Half.Crush(Edge, 0.2f, 0.55f) || Half.Grid.Stop[Mid] != 200 || Half.Grid.Stop[Mid + 1] || Half.Grid.Depth[B] ||
+		BodyDentSampling::Press(Half.Grid, Half.Up, Axis, Fvector(0.06f, 0.f, 0.f), 0.004f, Gradient) != 0.f)
+	{
+		return false;
+	}
+	ImpactGeometry Pole;
+	Pole.Tolerance = 0.08f;
+	Part.Form.c.set(0.05f, 0.f, -0.02f);
+	Part.Type = Shape::Kind::Cylinder;
+	Part.HalfSize.set(0.02f, 0.8f, 0.f);
+	Pole.Shapes.push_back(Part);
+	// A wide face just behind the end of the stroke still lies inside
+	// the sampling slab. It cannot replace this 4 cm pole at the anchor.
+	Wide.Form.c.z = -0.65f;
+	Pole.Shapes.push_back(Wide);
+	std::fill_n(Scratch.Profile.Current, Patch::Count, 0.f);
+	ImpactPlane Narrow;
+	const Fvector Tip(0.05f, 0.f, 0.f);
+	if (!Narrow.Init(Tip, Axis, Center, Size) || !Narrow.SampleObstacle(Pole, Tip, 0.1f, Scratch) ||
+		(!fis_zero(Scratch.Surface[Mid]) && !fis_zero(Scratch.Surface[Mid + 1])) || Narrow.Wall.Right >= 0 ||
+		!Narrow.Crush(Scratch, 0.1f, 0.55f) || Narrow.Grid.HasStop() || Narrow.Grid.Depth[A] || Narrow.Grid.Depth[B] ||
+		Narrow.Grid.Depth[Mid - 1] || Narrow.Grid.Depth[Mid + 2] || Narrow.Grid.Depth[Mid] + Narrow.Grid.Depth[Mid + 1] != 255)
+	{
+		return false;
+	}
+	Part.Form.c.set(0.f, 0.f, -0.5f);
+	Part.HalfSize.set(0.5f, 0.8f, 0.f);
+	Part.Type = Shape::Kind::Cylinder;
+	float Height = 0.f;
+	const Fvector Curve(0.3f, 0.f, 0.f), Up(0.f, 1.f, 0.f);
+	if (!ShapeHeight(Part, Curve, Axis, Height) || !fsimilar(Height, -0.1f) ||
+		!ShapeHeight(Part, Part.Form.c, Up, Height) || !fsimilar(Height, 0.8f) ||
+		ShapeHeight(Part, Up, Axis, Height) || ShapeHeight(Part, Right, Up, Height))
+	{
+		return false;
+	}
+	Part.Type = Shape::Kind::Sphere;
+	if (!ShapeHeight(Part, Curve, Axis, Height) || !fsimilar(Height, -0.1f) || ShapeHeight(Part, Right, Axis, Height))
+	{
+		return false;
+	}
+	Wide.Form.c.z = -0.5f;
+	Pole.Shapes = { Part, Wide };
+	if (!Narrow.Init(Center, Axis, Center, Size) || !Narrow.SampleObstacle(Pole, Center, 0.1f, Scratch) || Narrow.Wall.Right >= 0)
+	{
+		return false;
+	}
+	Dent First;
+	First.Center = Center;
+	First.Offset.mul(Axis, 0.2f);
+	First.Radius = 1.f;
+	First.Seed = 5;
+	First.Patch = xr_make_shared<Patch>(Plane.Grid);
+	xr_vector<Dent> Stored;
+	if (!Valid(First) || !StorePatch(Stored, First, {}))
+	{
+		return false;
+	}
+	const auto Original = Stored;
+	auto Later = xr_make_shared<Patch>(*First.Patch);
+	std::fill_n(Later->Stop, Patch::Count, u16(400));
+	Dent Second = First;
+	Second.Patch = Later;
+	if (!StorePatch(Stored, Second, {}) || Stored.size() != 1 || !fsimilar(Stored.front().Offset.z, 0.4f) ||
+		Stored.front().Patch->Stop[Mid] != 400 || Original.front().Patch->Stop[Mid] != 200 ||
+		!fsimilar(Original.front().Offset.z, 0.2f) || Stored.front().Patch == Original.front().Patch)
+	{
+		return false;
+	}
+	// Each step is less than half a millimetre. Rounding each one would
+	// leave the stop fixed while the rest of the panel recovers.
+	auto Gradual = Stored;
+	for (int I = 0; I < 100; ++I)
+	{
+		Repair(Gradual, float(I), float(I + 1), 1000.f);
+	}
+	if (!fsimilar(Gradual.front().Patch->Stop[Mid], 360.f, 0.01f) ||
+		!fsimilar(Gradual.front().Offset.z, 0.36f, EPS_L))
+	{
+		return false;
+	}
+	Repair(Stored, 0.5f, 0.75f, 1.f);
+	if (!fsimilar(Stored.front().Offset.z, 0.2f) || Stored.front().Patch->Stop[Mid] != 200 || Later->Stop[Mid] != 400 ||
+		!Add(Stored, Center, Axis, 0.1f, 1.f) || Stored.size() != 2)
+	{
+		return false;
+	}
+	NET_Packet Packet;
+	WriteDents(Packet, Stored);
+	const auto Bytes = Packet.B.data.size();
+	Packet.w_u32(0x12345678);
+	xr_vector<Dent> Loaded;
+	IReader Truncated(Packet.B.data.data(), Bytes - 1);
+	ReadDents(Truncated, Loaded, true);
+	if (!Loaded.empty() || Truncated.tell() != 0)
+	{
+		return false;
+	}
+	IReader Reader(Packet.B.data.data(), Packet.B.data.size());
+	ReadDents(Reader, Loaded, true);
+	if (Loaded.size() != 2 || !Loaded.front().Patch || Loaded.back().Patch || Reader.tell() != intptr_t(Bytes) ||
+		Reader.r_u32() != 0x12345678 || !fsimilar(Loaded.front().Offset.z, 0.2f) ||
+		Loaded.front().Patch->Depth[Mid] != 255 || Loaded.front().Patch->Depth[A] != 64 || Loaded.front().Patch->Stop[Mid] != 200)
+	{
+		return false;
+	}
+	// A local footprint must keep the DNT4 format and a separate slot.
+	Dent Local = First;
+	auto Legacy = xr_make_shared<Patch>(*First.Patch);
+	std::fill_n(Legacy->Stop, Patch::Count, u16(0));
+	Local.Patch = Legacy;
+	if (!StorePatch(Stored, Local, {}) || Stored.size() != 3 || Stored.back().Patch->HasStop())
+	{
+		return false;
+	}
+	NET_Packet Previous;
+	WriteDents(Previous, { Local });
+	IReader Older(Previous.B.data.data(), Previous.B.data.size());
+	if (Older.r_u32() != PatchMagic)
+	{
+		return false;
+	}
+	Older.seek(0);
+	xr_vector<Dent> Converted;
+	ReadDents(Older, Converted, true);
+	if (Converted.size() != 1 || !Converted.front().Patch || Converted.front().Patch->HasStop() ||
+		Converted.front().Patch->Depth[Mid] != 255 || Older.elapsed() != 0)
+	{
+		return false;
+	}
+	auto Invalid = xr_make_shared<Patch>(*First.Patch);
+	First.Patch = Invalid;
+	Invalid->StepX = 0.f;
+	if (Valid(First))
+	{
+		return false;
+	}
+	Invalid->StepX = 0.1f;
+	Invalid->Right = Axis;
+	Repair(Loaded, 0.75f, 1.f, 1.f);
+	return !Valid(First) && Loaded.empty();
+}
+
 bool ValidateBodyDentsForTest()
 {
 	using namespace CarDeformation;
@@ -1116,6 +1963,14 @@ bool ValidateBodyDentsForTest()
 	Extreme.Bulge = 2.f;
 	Extreme.Spread = 2.f;
 	const float PeakDepth = DepthLimit(1.f, Extreme);
+	const float PatchDepth = DepthLimit(1.f, Extreme, true);
+	Extreme.Randomness = IKinematics::BodyDentSettings::MaxRandomness;
+	Extreme.Bulge = IKinematics::BodyDentSettings::MaxBulge;
+	Extreme.Spread = IKinematics::BodyDentSettings::MaxSpread;
+	if (!fsimilar(PatchDepth, DepthLimit(1.f, Extreme, true)))
+	{
+		return false;
+	}
 	if (!(PeakDepth > 0.f && PeakDepth < NarrowDepth && NarrowDepth < MaxDepthRatio * Extreme.RadiusFactor))
 	{
 		return false;
@@ -1196,20 +2051,31 @@ bool ValidateBodyDentsForTest()
 	Window.Center = Dents.front().Center;
 	Window.Inward = Inward;
 	Window.Power = 10.f;
-	Window.Source = 42;
 	Window.Bone = 5;
-	SHit Event;
-	Event.weaponID = 42;
-	Event.boneID = 5;
-	Event.p_in_bone_space = Window.Position;
-	if (!Window.Matches(Event))
+	Window.Position.set(-0.9f, 0.3f, 2.2f);
+	// A static hit is attributed to the car but retains INVALID_OBJECT_ID
+	// in the weapon slot. High object IDs must not alias their low 16 bits.
+	for (const ALife::_OBJECT_ID Source : { ALife::INVALID_OBJECT_ID, ALife::_OBJECT_ID(42), ALife::_OBJECT_ID(0x1002a) })
 	{
-		return false;
-	}
-	Event.weaponID = 43;
-	if (Window.Matches(Event))
-	{
-		return false;
+		Window.Source = Source;
+		SHit Sent(Window.Power, Inward, nullptr, Window.Bone, Window.Position, 0.f, ALife::eHitTypeStrike, 0.f, false);
+		Sent.PACKET_TYPE = GE_HIT;
+		Sent.DestID = 7;
+		Sent.whoID = Source == ALife::INVALID_OBJECT_ID ? Sent.DestID : Source;
+		Sent.weaponID = Source;
+		NET_Packet Packet;
+		Sent.Write_Packet(Packet);
+		SHit Event;
+		Event.Read_Packet(Packet);
+		if (Event.weaponID != Source || !Window.Matches(Event))
+		{
+			return false;
+		}
+		Event.weaponID = Source ^ 0x10000u;
+		if (Window.Matches(Event))
+		{
+			return false;
+		}
 	}
 	Fvector Upper, Lower;
 	Upper.add(Window.Center, Fvector(0.f, 1.8f, 0.f));

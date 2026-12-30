@@ -40,10 +40,10 @@ void CPHCollisionDamageReceiver::Init()
 
 void CPHCollisionDamageReceiver::CollisionHit(ALife::_OBJECT_ID source_id,u16 bone_id,float power,const Fvector& dir,Fvector &pos )
 {
-	CollisionHitWithPointPower(source_id, bone_id, power, dir, pos, power);
+	CollisionHitWithPointPower(source_id, bone_id, power, dir, pos, power, nullptr, false);
 }
 
-void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID source_id, u16 bone_id, float power, const Fvector& dir, Fvector& pos, float PointPower)
+void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID source_id, u16 bone_id, float power, const Fvector& dir, Fvector& pos, float PointPower, const CPHContact* Contact, bool First)
 {
 	// Only bones registered from [collision_damage] may send a hit or start the
 	// cooldown. A stray callback for any other bone is ignored here.
@@ -61,7 +61,7 @@ void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID so
 		// moving away. Never send GE_HIT or start the damage timer here.
 		if (PointPower > 0.f && CollisionHitStartsCooldown(bone_id, PointPower))
 		{
-			OnBodyContact(source_id, bone_id, PointPower, dir, pos, Device.dwTimeGlobal, ContactKind::VisualOnly);
+			OnBodyContact(source_id, bone_id, PointPower, dir, pos, Device.dwTimeGlobal, ContactKind::VisualOnly, Contact, First);
 		}
 		return;
 	}
@@ -74,7 +74,7 @@ void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID so
 	{
 		if(m_last_hit_time!=0 && Now-m_last_hit_time<u32(m_hit_cooldown*1000.f))
 		{
-			OnBodyContact(source_id, bone_id, PointPower, dir, pos, m_last_hit_time, ContactKind::Secondary);
+			OnBodyContact(source_id, bone_id, PointPower, dir, pos, m_last_hit_time, ContactKind::Secondary, Contact, First);
 			return;
 		}
 	}
@@ -90,9 +90,9 @@ void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID so
 	// A hit must have a valid source entity: the single-player server drops
 	// GE_HIT events whose source cannot be resolved (static level geometry,
 	// water, etc.). Attribute such hits to the car itself; the weapon field
-	// still carries the original source for diagnostics.
+	// keeps the original source for matching the car's local contact.
 	HS.whoID			= (source_id == ALife::INVALID_OBJECT_ID && ph->cast_car()) ? ph->ID() : source_id;
-	HS.weaponID			= source_id;				//	P.w_u16		(source_id);
+	HS.weaponID			= source_id;
 	HS.dir				= dir;						//	P.w_dir		(dir);
 	HS.power			= power;					//	P.w_float	(power);
 	HS.boneID			= s16(bone_id);				//	P.w_s16		(s16(bone_id));
@@ -103,7 +103,7 @@ void CPHCollisionDamageReceiver::CollisionHitWithPointPower(ALife::_OBJECT_ID so
 
 	if (StartsCooldown)
 	{
-		OnBodyContact(source_id, bone_id, PointPower, dir, pos, Now, ContactKind::Primary);
+		OnBodyContact(source_id, bone_id, PointPower, dir, pos, Now, ContactKind::Primary, Contact, First);
 	}
 	ph->u_EventSend(P);
 

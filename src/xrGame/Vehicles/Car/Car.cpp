@@ -604,9 +604,9 @@ void CCar::Load(const char* section)
 		DentSettings.GlassLimit = ReadDentSetting("body_deformation_glass_limit", 0.f, 0.f, flt_max);
 		DentSettings.MaxOffset = ReadDentSetting("body_deformation_max_offset", 0.f, 0.f, flt_max);
 		DentSettings.RadiusFactor = ReadDentSetting("body_deformation_radius_factor", 1.f, 0.1f, 4.f);
-		DentSettings.Randomness = ReadDentSetting("body_deformation_randomness", 0.f, 0.f, 4.f);
-		DentSettings.Bulge = ReadDentSetting("body_deformation_bulge", 0.f, 0.f, 2.f);
-		DentSettings.Spread = ReadDentSetting("body_deformation_spread", 0.f, 0.f, 2.f);
+		DentSettings.Randomness = ReadDentSetting("body_deformation_randomness", 0.f, 0.f, IKinematics::BodyDentSettings::MaxRandomness);
+		DentSettings.Bulge = ReadDentSetting("body_deformation_bulge", 0.f, 0.f, IKinematics::BodyDentSettings::MaxBulge);
+		DentSettings.Spread = ReadDentSetting("body_deformation_spread", 0.f, 0.f, IKinematics::BodyDentSettings::MaxSpread);
 	}
 	SpatialComponent->type |= ESPATIAL_TYPE::VISIBLEFORAI;
 	SpatialComponent->type |= ESPATIAL_TYPE::REACTTOSOUND;
@@ -900,13 +900,14 @@ void CarTraceStats::Publish(CLevel& Owner)
 	const u32 Boxes = Take(WaterBoxes);
 	const u32 StaticRays = Rays + Take(OtherRays);
 	const u32 StaticBoxes = Boxes + Take(OtherBoxes);
-	string512 Text;
+	string1024 Text;
 	xr_sprintf(Text, "frame=%u viewer=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
 		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u "
-		"waterSplashRequests=%u skidParticleRequests=%u",
+		"waterSplashRequests=%u skidParticleRequests=%u dentQueries=%u dentTriangles=%u dentShapes=%u dentPatches=%u dentFallbacks=%u",
 		Device.dwFrame, u32(Owner.IsParallel()), Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
 		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays,
-		Take(WaterSplashRequests), Take(SkidParticleRequests));
+		Take(WaterSplashRequests), Take(SkidParticleRequests), Take(DentQueries), Take(DentTriangles), Take(DentShapes),
+		Take(DentPatches), Take(DentFallbacks));
 	g_TraceRecorder.ScopeText(Text);
 	Recording = true;
 }
