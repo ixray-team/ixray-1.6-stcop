@@ -292,8 +292,7 @@ void	CKinematics::Load(const char* N, IReader *data, u32 dwFlags)
 		}
 	}
 
-	// reset update_callback
-	Update_Callback	= nullptr;
+	Callback(nullptr, nullptr);
 	// reset update frame
 	wm_frame		= u32(-1);
 
@@ -407,8 +406,8 @@ void CKinematics::CalculateBones_Invalidate	()
 void CKinematics::Spawn			()
 {
 #if RENDER == R_R4
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	WorldPoseFrame = u32(-1);
-	PrimaryPending = false;
 	PoseCallbacks = {};
 	WorldPose.reset();
 	NextWorldPose.reset();
@@ -418,7 +417,7 @@ void CKinematics::Spawn			()
 	// bones
 	for (u32 i=0; i<bones->size(); i++)
 		bone_instances[i].construct();
-	Update_Callback				= nullptr;
+	SetCallbackBinding(nullptr, nullptr);
 	CalculateBones_Invalidate	();
 	// wallmarks
 	ClearWallmarks				();

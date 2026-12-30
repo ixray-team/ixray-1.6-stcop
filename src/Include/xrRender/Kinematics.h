@@ -121,6 +121,30 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 
 	virtual void SetWorldPoseCallbacks(const WorldPoseCallbacks&) {}
 	virtual WorldPoseCallbacks GetWorldPoseCallbacks() const { return {}; }
+
+	// Game-side callback edits use the same recursive lock as pose calculation.
+	class CallbackGuard
+	{
+	public:
+		explicit CallbackGuard(IKinematics* Bones)
+		{
+			if (auto* Lock = Bones ? Bones->GetCallbackLock() : nullptr)
+			{
+				Guard.emplace(*Lock);
+			}
+		}
+
+		CallbackGuard(const CallbackGuard&) = delete;
+		CallbackGuard& operator=(const CallbackGuard&) = delete;
+
+		bool OwnsLock() const { return Guard.has_value(); }
+
+	private:
+		xr_optional<xrCriticalSectionGuard> Guard;
+	};
+
+private:
+	virtual xrCriticalSection* GetCallbackLock() { return nullptr; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

@@ -105,6 +105,7 @@ void CAttachmentOwner::attach(CInventoryItem* inventory_item)
 		CGameObject* game_object = cast_game_object();
 		VERIFY(game_object && game_object->Visual());
 
+		IKinematics::CallbackGuard Guard(PKinematics(game_object->Visual()));
 		if (m_attached_objects.empty())
 		{
 			game_object->add_visual_callback(AttachmentCallback);
@@ -120,6 +121,8 @@ void CAttachmentOwner::attach(CInventoryItem* inventory_item)
 
 void CAttachmentOwner::detach(CInventoryItem* inventory_item)
 {
+	auto* Owner = cast_game_object();
+	IKinematics::CallbackGuard Guard(Owner ? PKinematics(Owner->Visual()) : nullptr);
 	xr_vector<CAttachableItem*>::iterator I = m_attached_objects.begin();
 	xr_vector<CAttachableItem*>::iterator E = m_attached_objects.end();
 	for (; I != E; ++I)
@@ -132,9 +135,8 @@ void CAttachmentOwner::detach(CInventoryItem* inventory_item)
 
 			if (m_attached_objects.empty())
 			{
-				CGameObject* game_object = cast_game_object();
-				VERIFY(game_object && game_object->Visual());
-				game_object->remove_visual_callback(AttachmentCallback);
+				VERIFY(Owner && Owner->Visual());
+				Owner->remove_visual_callback(AttachmentCallback);
 
 				inventory_item->object().setVisible(false);
 			}
@@ -182,6 +184,7 @@ void CAttachmentOwner::reattach_items()
 	CGameObject* game_object = cast_game_object();
 	VERIFY(game_object && game_object->Visual());
 
+	IKinematics::CallbackGuard Guard(PKinematics(game_object->Visual()));
 	for (CAttachableItem* attachable_item : m_attached_objects)
 	{
 		attachable_item->set_bone_id(PKinematics(game_object->Visual())->LL_BoneID(attachable_item->bone_name()));

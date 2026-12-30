@@ -89,35 +89,46 @@ void CObject::cNameVisual_set	(shared_str N)
 	if (*N && *NameVisual)
 		if (N==NameVisual)		return;
 
-	// replace model
+	auto* Previous = renderable.visual;
+	auto* OldBones = PKinematics(Previous);
+	IRenderVisual* Next = nullptr;
 	if (*N && N[0])
 	{
-		IRenderVisual* old_v = renderable.visual;
 		NameVisual = N;
-		renderable.visual = Render->model_Create(*N);
+		Next = Render->model_Create(*N);
+	}
+	else
+	{
+		NameVisual = 0;
+	}
 
-		if (IKinematics* new_k = renderable.visual ? renderable.visual->dcast_PKinematics() : nullptr)
+	{
+		// Finish any running callback before changing the owner's visual.
+		// The new skeleton is still private until the binding is complete.
+		IKinematics::CallbackGuard Guard(OldBones);
+		if (auto* NewBones = PKinematics(Next))
 		{
-			new_k->SetParentObjectId(ID());
-
-			if (IKinematics* old_k = old_v ? old_v->dcast_PKinematics() : nullptr)
+			NewBones->SetParentObjectId(ID());
+			if (OldBones)
 			{
-				new_k->SetUpdateCallback(old_k->GetUpdateCallback());
-				new_k->SetUpdateCallbackParam(old_k->GetUpdateCallbackParam());
-				new_k->SetWorldPoseCallbacks(old_k->GetWorldPoseCallbacks());
-				old_k->SetParentObjectId(ALife::_OBJECT_ID(-1));
+				NewBones->Callback(OldBones->GetUpdateCallback(), OldBones->GetUpdateCallbackParam());
+				NewBones->SetWorldPoseCallbacks(OldBones->GetWorldPoseCallbacks());
 			}
 		}
-
-		if (old_v)
+		if (OldBones)
 		{
-			::Render->model_Delete(old_v);
+			if (Guard.OwnsLock())
+			{
+				OldBones->Callback(nullptr, nullptr);
+			}
+			OldBones->SetParentObjectId(ALife::_OBJECT_ID(-1));
 		}
-	} 
-	else 
+		renderable.visual = Next;
+	}
+
+	if (Previous)
 	{
-		::Render->model_Delete(renderable.visual);
-		NameVisual				= 0;
+		::Render->model_Delete(Previous);
 	}
 	OnChangeVisual();
 }

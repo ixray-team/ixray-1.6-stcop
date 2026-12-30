@@ -144,8 +144,9 @@ void CKinematics::PublishWorldRenderPose(bool MatricesReady)
 
 void CKinematics::FinishWorldRenderPose()
 {
-	// Only a real animation update can produce side effects. A game update
-	// earlier in this frame may already have run the full callback.
+	// Keep the owner and its callback list stable through dispatch. Changing
+	// the binding cancels work scheduled for the previous registration.
+	xrCriticalSectionGuard Guard(UCalc_Mutex);
 	if (std::exchange(PrimaryPending, false) && Update_Callback && Update_Callback == PoseCallbacks.Full && PoseCallbacks.Primary)
 	{
 		PROF_EVENT("Render.WorldBones.PostPoseCallbacks");
@@ -293,6 +294,11 @@ void CKinematics::CalculateBonesImpl(bool bForceExact, [[maybe_unused]] bool Pub
 	{
 		PrimaryPending = PoseCallbacks.Primary != nullptr;
 		Callback = PoseCallbacks.Pose;
+	}
+	else
+	{
+		// A full recalculation supersedes the pending post-pose update.
+		PrimaryPending = false;
 	}
 #endif
 	if (Callback)

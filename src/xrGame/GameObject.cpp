@@ -90,7 +90,16 @@ void CGameObject::Load(const char* section)
 
 void CGameObject::reinit()
 {
-	m_visual_callback.clear();
+	{
+		auto* Bones = PKinematics(Visual());
+		IKinematics::CallbackGuard Guard(Bones);
+		if (Bones && !m_visual_callback.empty())
+		{
+			Bones->Callback(nullptr, nullptr);
+			Bones->SetWorldPoseCallbacks({});
+		}
+		m_visual_callback.clear();
+	}
 	ai_location().reinit();
 
 	// clear callbacks	
@@ -882,6 +891,7 @@ static void UpdatePoseCallbackPolicy(CGameObject& Object)
 
 void CGameObject::add_visual_callback		(visual_callback *callback)
 {
+	IKinematics::CallbackGuard Guard(PKinematics(Visual()));
 	VERIFY						(PKinematics(Visual()));
 	CALLBACK_VECTOR_IT			I = std::find(visual_callbacks().begin(),visual_callbacks().end(),callback);
 	VERIFY						(I == visual_callbacks().end());
@@ -896,6 +906,7 @@ void CGameObject::add_visual_callback		(visual_callback *callback)
 
 void CGameObject::remove_visual_callback	(visual_callback *callback)
 {
+	IKinematics::CallbackGuard Guard(PKinematics(Visual()));
 	CALLBACK_VECTOR_IT			I = std::find(m_visual_callback.begin(),m_visual_callback.end(),callback);
 	VERIFY						(I != m_visual_callback.end());
 	m_visual_callback.erase(I);

@@ -122,7 +122,7 @@ protected:
 	u32							UCalc_Time				;
 	s32							UCalc_Visibox			;
 	u32							Visibox_frame = 0;
-	xrCriticalSection			UCalc_Mutex;
+	mutable xrCriticalSection	UCalc_Mutex;
 	xrCriticalSection			UCalc_Mutex2;
 
 	VisMask						visimask;
@@ -137,9 +137,19 @@ protected:
 	void						Visibility_Update		()	;
 
     void						LL_Validate				();
-public:
-	UpdateCallback				Update_Callback;
-	void*						Update_Callback_Param;
+private:
+	UpdateCallback Update_Callback = nullptr;
+	void* Update_Callback_Param = nullptr;
+
+	void SetCallbackBinding(UpdateCallback Function, void* Param)
+	{
+#if RENDER == R_R4
+		PrimaryPending = false;
+#endif
+		Update_Callback = Function;
+		Update_Callback_Param = Param;
+	}
+
 public:
 	// wallmarks
 	void						AddWallmark			(const Fmatrix* parent, const Fvector3& start, const Fvector3& dir, ref_shader shader, float size);
@@ -351,15 +361,58 @@ public:
 	virtual void					CalculateBones				(bool bForceExact	=	false);		// Recalculate skeleton
 	void CalculateBonesImpl(bool ForceExact, bool PublishingPose, const Fmatrix* Local = nullptr, bool TracksReady = false);
 	void							CalculateBones_Invalidate	();
-	void							Callback					(UpdateCallback C, void* Param)		{	Update_Callback	= C; Update_Callback_Param	= Param;	}
+	void Callback(UpdateCallback Function, void* Param) override
+	{
+		CallbackGuard Guard(this);
+		SetCallbackBinding(Function, Param);
+	}
 
-	//	Callback: data manipulation
-	virtual void					SetUpdateCallback(UpdateCallback pCallback) {Update_Callback = pCallback;}
+	void SetUpdateCallback(UpdateCallback Function) override
+	{
+		CallbackGuard Guard(this);
+		SetCallbackBinding(Function, Update_Callback_Param);
+	}
+
+	void SetUpdateCallbackParam(void* Param) override
+	{
+		CallbackGuard Guard(this);
+		SetCallbackBinding(Update_Callback, Param);
+	}
+
+	UpdateCallback GetUpdateCallback() override
+	{
+		CallbackGuard Guard(this);
+		return Update_Callback;
+	}
+
+	void* GetUpdateCallbackParam() override
+	{
+		CallbackGuard Guard(this);
+		return Update_Callback_Param;
+	}
+
 #if RENDER == R_R4
 	bool HasCurrentPose();
-	void SetWorldPoseCallbacks(const WorldPoseCallbacks& Callbacks) override { PoseCallbacks = Callbacks; }
-	WorldPoseCallbacks GetWorldPoseCallbacks() const override { return PoseCallbacks; }
-	bool CanPublishWorldRenderPose() const { return !Update_Callback || Update_Callback == PoseCallbacks.Full; }
+
+	void SetWorldPoseCallbacks(const WorldPoseCallbacks& Callbacks) override
+	{
+		xrCriticalSectionGuard Guard(UCalc_Mutex);
+		PrimaryPending = false;
+		PoseCallbacks = Callbacks;
+	}
+
+	WorldPoseCallbacks GetWorldPoseCallbacks() const override
+	{
+		xrCriticalSectionGuard Guard(UCalc_Mutex);
+		return PoseCallbacks;
+	}
+
+	bool CanPublishWorldRenderPose() const
+	{
+		xrCriticalSectionGuard Guard(UCalc_Mutex);
+		return !Update_Callback || Update_Callback == PoseCallbacks.Full;
+	}
+
 	struct RenderPose
 	{
 		void BuildPalette();
@@ -392,6 +445,7 @@ public:
 		return vis;
 	}
 private:
+	xrCriticalSection* GetCallbackLock() override { return &UCalc_Mutex; }
 	bool HasPoseCallbacks() const;
 	void CaptureWorldRenderPose();
 	WorldPoseCallbacks PoseCallbacks;
@@ -404,11 +458,6 @@ private:
 	u8 RenderHistoryIndex = 0;
 public:
 #endif
-	virtual void					SetUpdateCallbackParam(void* pCallbackParam) {Update_Callback_Param = pCallbackParam;}
-
-	virtual UpdateCallback			GetUpdateCallback() { return Update_Callback;}
-	virtual void*					GetUpdateCallbackParam() { return Update_Callback_Param;}
-
 	// debug
 #ifdef DEBUG_DRAW
 	void							DebugRender			(Fmatrix& XFORM);

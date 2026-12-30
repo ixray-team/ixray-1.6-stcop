@@ -24,6 +24,7 @@
 #include "../xrScripts/script_callback_ex.h"
 #include "ActorHelmet.h"
 #include "antigas_filter.h"
+#include "../Include/xrRender/Kinematics.h"
 
 CInventoryOwner::CInventoryOwner()
 {
@@ -380,13 +381,25 @@ void CInventoryOwner::CollectInventoryShadowVisuals(const IRenderable::ShadowVis
 			Item->object().CollectShadowVisuals(Submit);
 		}
 	}
-	for (auto* Attachment : attached_objects())
+
+	// Submit may calculate another skeleton. Release the owner lock first.
+	xr_vector<std::pair<IRenderVisual*, Fmatrix>> Attachments;
 	{
-		auto& Object = Attachment->object();
-		if (Object.Visual() && !Object.getDestroy())
+		auto* Owner = cast_game_object();
+		IKinematics::CallbackGuard Guard(Owner ? PKinematics(Owner->Visual()) : nullptr);
+		Attachments.reserve(attached_objects().size());
+		for (auto* Attachment : attached_objects())
 		{
-			Submit(Object.Visual(), Object.XFORM());
+			auto& Object = Attachment->object();
+			if (Object.Visual() && !Object.getDestroy())
+			{
+				Attachments.emplace_back(Object.Visual(), Object.XFORM());
+			}
 		}
+	}
+	for (const auto& [Visual, Transform] : Attachments)
+	{
+		Submit(Visual, Transform);
 	}
 }
 

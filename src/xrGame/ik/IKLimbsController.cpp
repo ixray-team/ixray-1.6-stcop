@@ -57,14 +57,14 @@ void TIKLimbsController::BeginComponent(IECSOwner* Owner)
 		LimbSetup();
 	}
 
+	_pose_extrapolation.init(O->XFORM());
+	IKinematics::CallbackGuard Guard(K);
 	bool already_has_callbacks = !O->visual_callbacks().empty();
 	O->add_visual_callback(IKVisualCallback);
 	if (already_has_callbacks)
 	{
 		std::swap(*(O->visual_callbacks().begin()), *(O->visual_callbacks().end() - 1));
 	}
-
-	_pose_extrapolation.init(O->XFORM());
 }
 
 void TIKLimbsController::LimbSetup()
