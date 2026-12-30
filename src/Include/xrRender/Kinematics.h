@@ -335,6 +335,8 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	};
 	virtual xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) { return {}; }
 	virtual bool GetGlassPaneSize(u32 Pane, Fvector& Size) const { return false; }
+	// Bind-space pane center with body deformation, before bone/world transforms.
+	virtual bool GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const { return false; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

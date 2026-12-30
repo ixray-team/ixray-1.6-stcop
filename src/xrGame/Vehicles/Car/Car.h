@@ -2364,7 +2364,7 @@ public:
 	bool					UsesBulletMesh() const { return BulletVisualCollision; }
 	bool DamageBulletGlass(u32 Pane, float Power);
 	static ref_sound* PickGlassBreakSound();
-	bool PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position);
+	bool PlayGlassBreakParticles(u32 Pane);
 	bool					IgnoresPersonalWeaponCarCollision() const { return PersonalWeaponIgnoreCarCollision; }
 	bool					PersonalWeaponPoseWanted	() const;
 	bool HasSurgeProtection() const { return SurgeProtection; }

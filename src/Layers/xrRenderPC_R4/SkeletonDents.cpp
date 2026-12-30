@@ -440,6 +440,27 @@ xr_vector<IKinematics::BodyDentGlassBreak> CKinematics::BodyDentState::UpdateGla
 			{
 				CrushedPanes->resize(Layout.size(), 0);
 			}
+bool CKinematics::GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const
+{
+	if (!GlassPanes || Pane >= GlassPanes->size() || (*GlassPanes)[Pane].Points.empty())
+	{
+		return false;
+	}
+	const auto& Glass = (*GlassPanes)[Pane];
+	Glass.Box.getcenter(Center);
+	Bone = Glass.Points.front().Bone;
+	if (BodyDamage)
+	{
+		xrCriticalSectionGuard Guard(BodyDamage->Mutex);
+		Fvector Shift;
+		if (BodyDamage->Pending.Sample(Center, Shift))
+		{
+			Center.add(Shift);
+		}
+	}
+	return true;
+}
+
 			(*CrushedPanes)[Index] = 1;
 		}
 		PaneDamage[Index] = u8((PaneDamage[Index] & Shot) | (Broken ? Crushed : 0));

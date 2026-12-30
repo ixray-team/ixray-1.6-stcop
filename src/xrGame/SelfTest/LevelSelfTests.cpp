@@ -1956,6 +1956,11 @@ SELFTEST(vehicle_bullet_collision, true)
 	Fvector PaneSize;
 	SELFTEST_CHECK(Model->GetGlassPaneSize(First.Pane, PaneSize) && PaneSize.y > 0.f && PaneSize.z > PaneSize.x, "side glass must supply the emitter span");
 	SELFTEST_CHECK(!Model->GetGlassPaneSize(u32(-1), PaneSize), "invalid glass cannot supply an emitter");
+	Fvector PaneCenter;
+	u16 PaneBone = BI_NONE;
+	SELFTEST_CHECK(Model->GetGlassPaneCenter(First.Pane, PaneCenter, PaneBone) && PaneBone < Model->LL_BoneCount() && std::abs(PaneCenter.x) > 0.5f,
+		"side glass must supply its bind-space center and mount");
+	SELFTEST_CHECK(!Model->GetGlassPaneCenter(u32(-1), PaneCenter, PaneBone), "invalid glass cannot supply an emitter center");
 	SELFTEST_CHECK(std::abs(First.Distance - 1.9013f) < 0.02f && First.Normal.dotproduct(Direction) < -0.9f, "near glass position and normal");
 	SELFTEST_CHECK(Model->TraceBullet(Fidentity, First.Point, Direction, 4.f, First.Pane, true, Second) &&
 		Second.Glass && Second.Pane != First.Pane && Second.Distance > 2.f, "the same pane must not block twice");
@@ -1970,6 +1975,10 @@ SELFTEST(vehicle_bullet_collision, true)
 	SELFTEST_CHECK(!Glass.Hit(*Model, u32(-1), 1.f) && !Glass.Hit(*Model, First.Pane, 0.f) && !Glass.Damaged(), "invalid hits must not consume durability");
 	SELFTEST_CHECK(!Glass.Hit(*Model, First.Pane, 0.25f) && Glass.Damaged() && Trace(Start, 6.f, Other) && Other.Pane == First.Pane, "a partial hit must leave the pane in the trace");
 	SELFTEST_CHECK(Glass.Hit(*Model, First.Pane, 0.25f) && !Glass.Hit(*Model, First.Pane, 1.f), "the threshold must fire exactly once");
+	Fvector BrokenCenter;
+	u16 BrokenBone = BI_NONE;
+	SELFTEST_CHECK(Model->GetGlassPaneCenter(First.Pane, BrokenCenter, BrokenBone) && BrokenCenter.similar(PaneCenter) && BrokenBone == PaneBone,
+		"hiding a broken pane must preserve its emitter center and mount");
 	SELFTEST_CHECK(Trace(Start, 6.f, Other) && Other.Pane == Second.Pane && !Glass.Hit(*Model, Second.Pane, 0.25f), "the opposite pane has independent durability");
 
 	NET_Packet Packet;
