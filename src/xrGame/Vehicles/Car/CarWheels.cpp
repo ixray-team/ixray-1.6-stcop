@@ -585,7 +585,7 @@ void  CCar::SWheel::WheellCollisionCallback(bool& do_colide,bool bo1,CPHContact&
 		const auto* Params = static_cast<const SWheelCollisionParams*>(cphc.GetCallbackData(bo1));
 		if (Params && Params->pwheel && Params->pwheel->car)
 		{
-			auto& Owner = static_cast<CLevel&>(Params->pwheel->car->OwningLevel());
+			auto& Owner = Level();
 			Owner.CarTrace.WheelContacts.fetch_add(1, std::memory_order_relaxed);
 		}
 	}
@@ -1178,7 +1178,7 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 #ifdef IXRAY_TRACE
 					if (g_TraceRecorder.HasChannel(Trace::ChannelCpu))
 					{
-						static_cast<CLevel&>(car->OwningLevel()).CarTrace.SkidParticleRequests.fetch_add(1, std::memory_order_relaxed);
+						Level().CarTrace.SkidParticleRequests.fetch_add(1, std::memory_order_relaxed);
 					}
 #endif
 				}
@@ -1224,9 +1224,10 @@ void CCar::SWheel::Play(Fvector c_pos, u16 m1_id, u16 m2_id, bool tire_fulleffec
 
 void CCar::SWheel::Neutral()
 {
-	// Neutral means no drive or brake torque on this wheel. Clearing it here
-	// lets the brake effects stop in the same frame the brakes are released.
+	// Neutral clears drive/service-brake requests but retains axle friction.
+	// Brake effects stop in the same frame the brakes are released.
 	BrakeTorque = 0.f;
+	EngineTorque = 0.f;
 	ApplyDriveAxisVelTorque(0.f, car->m_axle_friction);
 }
 float CCar::SWheel::GetDriveAngleRate()
@@ -1537,6 +1538,17 @@ namespace CarTrackSteering
 		return std::abs(Delta) <= Change + EPS ? Target : Current + std::copysign(Change, Delta);
 	}
 
+	float PivotEntry(float Steering, float Target, float ForwardSpeed, float PivotSpeed)
+	{
+		// Blend in the existing command only for a turn already in progress.
+		// A stationary vehicle with preselected steering still ramps from zero.
+		if (Steering * Target <= 0.f || PivotSpeed <= EPS)
+		{
+			return 0.f;
+		}
+		return Steering * std::min(1.f, std::abs(ForwardSpeed) / PivotSpeed);
+	}
+
 	float DriveTorque(float BaseTorque, float Side, float SteeringBrake)
 	{
 		// Transfer the inside share to the outside, independently of gear direction.
@@ -1594,6 +1606,18 @@ bool ValidateTrackSteeringForTest()
 	for (const int Frequency : { 50, 100, 150 })
 	{
 		const float Step = 1.f / float(Frequency);
+		for (const float Side : { -1.f, 1.f })
+		{
+			const float Held = Side * 0.75f;
+			const float Entry = PivotEntry(Held, Side, 5.f, 1.f);
+			if (Entry != Held || PivotEntry(Held, Side, -5.f, 1.f) != Held ||
+				PivotEntry(Held, Side, 0.f, 1.f) != 0.f || PivotEntry(Held, -Side, 5.f, 1.f) != 0.f ||
+				Advance(Entry, Side, Step, 1.5f) * Side < std::abs(Held))
+			{
+				Msg("! [selftest] track pivot entry hz=%d side=%g", Frequency, Side);
+				return false;
+			}
+		}
 		float Input = 0.f;
 		for (int I = 0; I < Frequency / 5; ++I)
 		{
@@ -1681,10 +1705,49 @@ void CCar::AdvanceTrackSteering(float Step)
 	TrackSteering = CarTrackSteering::Advance(TrackSteering, Target, Step, m_steering_speed);
 }
 
+bool CCar::IsTrackPivot() const
+{
+	return TrackDrive && TrackPivotSpeed > EPS && m_steering_speed > 0.f && fwp && bkp &&
+		b_engine_on && !b_starting && !brp && e_state_steer != idle;
+}
+
+void CCar::PrepareTrackPivot(float Step)
+{
+	if (!IsTrackPivot())
+	{
+		TrackPivotInput = 0.f;
+		return;
+	}
+
+	const float Target = e_state_steer == right ? 1.f : -1.f;
+	const float ForwardSpeed = GetVelocity().dotproduct(XFORM().k);
+	if (!fwpbkp)
+	{
+		TrackPivotInput = CarTrackSteering::PivotEntry(TrackSteering, Target, ForwardSpeed, TrackPivotSpeed);
+	}
+	TrackPivotInput = CarTrackSteering::Advance(TrackPivotInput, Target, Step, m_steering_speed);
+	Clutch();
+	e_state_drive = drive;
+	b_burnout = false;
+	// Avoid a downshift at road speed. Use the same low ratio for torque
+	// and RPM as for the belt speed limit once counter-rotation begins.
+	if (std::abs(ForwardSpeed) <= TrackPivotSpeed)
+	{
+		if (CurrentTransmission() != 1)
+		{
+			Transmission(1, CurrentTransmission() == 0 ? ETransmissionStage::SwitchUp : ETransmissionStage::SwitchDown);
+		}
+		if (b_cvt_transmission)
+		{
+			m_current_gear_ratio = m_gear_ratious[1][0];
+		}
+	}
+}
+
 float CCar::TrackBrakeInput() const
 {
 	// Service braking retains steering, but the handbrake and burnout take priority.
-	if (!TrackDrive || !b_engine_on || b_starting || brp || fwpbkp || (fwp && bkp))
+	if (!TrackDrive || !b_engine_on || b_starting || brp || fwpbkp || (fwp && bkp && !IsPedalCoast()))
 	{
 		return 0.f;
 	}
@@ -1771,6 +1834,13 @@ void CCar::SWheelDrive::Init()
 }
 void CCar::SWheelDrive::Drive()
 {
+	// A shift between physics steps must not replace the signed belt target
+	// while the drive axis still has the pivot brake torque.
+	if (pwheel->car->IsTrackPivot())
+	{
+		return;
+	}
+
 	// The starter has not finished: do not write the drive target. UpdatePower
 	// restores it right after engine_sound_start_dellay if a direction is held.
 	if (pwheel->car->b_starting)
@@ -2099,6 +2169,12 @@ void CCar::SWheelBreak::Load(LPCSTR section)
 	// already scaled by Init() as the configured torque.
 	break_torque_base		=		ini->read_if_exists<float>("car_definition", "break_torque", break_torque_base)	;
 	hand_break_torque_base	=		ini->read_if_exists<float>("car_definition","hand_break_torque",break_torque_base)	;
+	// Common wheel settings override the vehicle defaults independently.
+	if (ini->section_exist("wheels_params"))
+	{
+		break_torque_base = ini->read_if_exists<float>("wheels_params", "break_torque", break_torque_base);
+		hand_break_torque_base = ini->read_if_exists<float>("wheels_params", "hand_break_torque", hand_break_torque_base);
+	}
 	if(ini->section_exist(section))
 	{	
 		break_torque_base				=ini->read_if_exists<float>(section,"break_torque",break_torque_base);
