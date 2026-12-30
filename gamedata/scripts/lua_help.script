@@ -5932,6 +5932,11 @@ C++ class game_object
 	function belt_count();
 	function get_actor_max_weight();
 	function set_actor_max_weight(float);
+	function get_weapon_spread_modifier();
+	function set_weapon_spread_modifier(char const *, float);
+	function get_weapon_recoil_modifier();
+	function set_weapon_recoil_modifier(char const *, float);
+	function clear_weapon_modifiers(char const *);
 	function get_actor_max_walk_weight();
 	function set_actor_max_walk_weight(float);
 	function get_additional_max_weight();

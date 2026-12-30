@@ -501,6 +501,64 @@ void CScriptGameObject::SetActorMaxWeight(float max_weight)
 	}
 }
 
+float CScriptGameObject::GetWeaponSpreadModifier() const
+{
+	if (CInventoryOwner* Owner = object().cast_inventory_owner())
+	{
+		return Owner->GetWeaponSpreadModifier();
+	}
+
+	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CInventoryOwner : cannot access class member GetWeaponSpreadModifier!");
+	return 1.0f;
+}
+
+void CScriptGameObject::SetWeaponSpreadModifier(const char* Source, float Multiplier)
+{
+	if (CInventoryOwner* Owner = object().cast_inventory_owner())
+	{
+		Owner->SetWeaponSpreadModifier(Source, Multiplier);
+	}
+	else
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CInventoryOwner : cannot access class member SetWeaponSpreadModifier!");
+	}
+}
+
+float CScriptGameObject::GetWeaponRecoilModifier() const
+{
+	if (CInventoryOwner* Owner = object().cast_inventory_owner())
+	{
+		return Owner->GetWeaponRecoilModifier();
+	}
+
+	ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CInventoryOwner : cannot access class member GetWeaponRecoilModifier!");
+	return 1.0f;
+}
+
+void CScriptGameObject::SetWeaponRecoilModifier(const char* Source, float Multiplier)
+{
+	if (CInventoryOwner* Owner = object().cast_inventory_owner())
+	{
+		Owner->SetWeaponRecoilModifier(Source, Multiplier);
+	}
+	else
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CInventoryOwner : cannot access class member SetWeaponRecoilModifier!");
+	}
+}
+
+void CScriptGameObject::ClearWeaponModifiers(const char* Source)
+{
+	if (CInventoryOwner* Owner = object().cast_inventory_owner())
+	{
+		Owner->ClearWeaponModifiers(Source);
+	}
+	else
+	{
+		ai().script_engine().script_log(ScriptStorage::eLuaMessageTypeError, "CInventoryOwner : cannot access class member ClearWeaponModifiers!");
+	}
+}
+
 // получить и задать максимальный вес при котором можно ходить
 float CScriptGameObject::GetActorMaxWalkWeight() const
 {
