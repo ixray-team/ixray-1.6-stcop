@@ -18,6 +18,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [actor-light-perception.md](actor-light-perception.md) | Gunslinger torch detection, AI memory integration, caching |
 | [camera-focus.md](camera-focus.md) | Actor camera focus, Lua API, input ownership, transitions |
 | [sound-shaders.md](sound-shaders.md) | Voice and bus DSP shaders, reflection registration, Lua API |
+| [footprints.md](footprints.md) | Footprints of actors, NPCs and monsters: config, limits and checks |
 | [item-parameters.md](item-parameters.md) | Inventory parameter rows, signs, icon colors |
 | [physics-lcp.md](physics-lcp.md) | ODE direct solver diagnostics and regression test |
 | [physics-flat-contacts.md](physics-flat-contacts.md) | ODE collision switch, flat seams, limits and regression checks |
@@ -30,7 +31,6 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [ai-grid-editor.md](ai-grid-editor.md) | In-game AI grid editor |
 | [omf-editor.md](omf-editor.md) | In-game OMF Editor: motion flags and marks, saving loaded .omf files, deleting motions |
 | [level-inspector.md](level-inspector.md) | In-game Level Inspector: modder guide and checks |
-| [level-viewer.md](level-viewer.md) | In-game scene viewers, resources, controls, memory and lifecycle checks |
 | [insights.md](insights.md) | xrInsights: recording .ixtrace captures, Timing and Memory Insights panels, checks |
 | [cinema-editor.md](cinema-editor.md) | In-game Cinema Editor for timeline, scene playback, camera lenses, audio and export |
 | [dof-setup.md](dof-setup.md) | Configure classic and physical depth of field and preview lens profiles |

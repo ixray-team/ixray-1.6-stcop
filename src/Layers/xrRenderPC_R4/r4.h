@@ -196,15 +196,7 @@ private:
 	void							CollectMainDynamic			(bool deffered, bool dont_test_sectors);
 	void							CollectMainRenderable		(ISpatial* spatial, bool deffered);
 	void							RenderMainDynamic			();
-	void							RenderSceneGraphWireframe	();
 	void RenderSceneLodsAndDetails(bool UpdateVisibility);
-	u32								WireframeMode = 0;
-	u16								WireframeObjectId = u16(-1);
-	void							set_wireframe_mode(u32 mode, u16 objectId) override
-	{
-		WireframeMode = mode <= 2 ? mode : 0;
-		WireframeObjectId = objectId;
-	}
 
 public:	
 	void							render_main					(bool deffered, bool zfill = false);
@@ -474,7 +466,7 @@ public:
 	// wallmarks
 	virtual void					add_StaticWallmark			(ref_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true);
 	virtual void					add_StaticWallmark			(IWallMarkArray *pArray, const Fvector& P, float s, const CDB::TRI& T, Fvector* V, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true) override;
-	virtual void					add_OrientedStaticWallmark	(IWallMarkArray *pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil = 0.02f, bool ReplaceSimilar = true) override;
+	virtual void					add_OrientedStaticWallmark	(IWallMarkArray *pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil = 0.02f, bool ReplaceSimilar = true, float LifeTime = 0.0f) override;
 	virtual void					add_StaticWallmark			(const wm_shader& S, const Fvector& P, float s, const CDB::TRI& T, Fvector* V) override;
 	virtual void					clear_static_wallmarks		() override;
 	virtual StaticWallmarkHandle::WallmarkHandlePtr add_DynamicWallmark(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V) override;
