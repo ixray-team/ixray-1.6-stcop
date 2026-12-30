@@ -19,6 +19,10 @@ include("${CMAKE_MODULE_PATHEX}/DirectXMesh.cmake")
 include("${CMAKE_MODULE_PATHEX}/DirectXTex.cmake")
 include("${CMAKE_MODULE_PATHEX}/SteamWorks.cmake")
 
+if ((IXRAY_UTILS OR IXRAY_EDITORS) AND NOT IXRAY_COMPRESSOR_ONLY)
+    include("${CMAKE_MODULE_PATHEX}/meshoptimizer.cmake")
+endif()
+
 if (IXRAY_PROFILER_TRACY)
     include("${CMAKE_MODULE_PATHEX}/Tracy.cmake")
 endif()

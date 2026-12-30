@@ -23,6 +23,7 @@ if(NOT IXRAY_COMPRESSOR_ONLY)
 		
 		set_target_properties(NvMender2003 PROPERTIES ${IXRAY_FOLDER_3RD})
         set_target_properties(MagicFM PROPERTIES ${IXRAY_FOLDER_3RD})
+        set_target_properties(meshoptimizer PROPERTIES ${IXRAY_FOLDER_3RD})
     endif()
 endif()
 
