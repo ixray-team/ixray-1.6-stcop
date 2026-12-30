@@ -588,7 +588,7 @@ CCommandVar CommandMoveCameraTo(CCommandVar p1, CCommandVar p2)
 	return true;
 }
 
-CCommandVar ExecuteCommandList(const char* text, bool Interactive = true)
+CCommandVar ExecuteCommandList(const char* text, bool Interactive, const CommandListExecutor& Execute)
 {
 	const auto ReportErrorLambda = [Interactive](const char* Format, const char* Name)
 	{
@@ -644,7 +644,8 @@ CCommandVar ExecuteCommandList(const char* text, bool Interactive = true)
 				ParseParam(sp1, p1);
 				ParseParam(sp2, p2);
 				// execute command
-				if (false == ExecCommand(CMD->idx, p1, p2))
+				const bool HasSucceeded = Execute.empty() ? u32(ExecCommand(CMD->idx, p1, p2)) != 0 : Execute(CMD->idx, p1, p2);
+				if (!HasSucceeded)
 				{
 					ReportErrorLambda("Can't execute command: '%s'", cmd.c_str());
 					res = false;

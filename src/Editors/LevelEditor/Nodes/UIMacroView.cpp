@@ -482,6 +482,12 @@ bool CUIMacroView::Read(const nlohmann::json& Data, bool Strict)
 	return true;
 }
 
+bool CUIMacroView::ReadText(const char* Text, size_t Size)
+{
+	const auto Data = nlohmann::json::parse(Text, Text + Size, nullptr, false);
+	return Data.is_object() && Data.contains("nodes") && Data["nodes"].is_array() && Read(Data);
+}
+
 bool CUIMacroView::LoadFile()
 {
 	const xr_string Path = MacroFilePath();
@@ -490,22 +496,17 @@ bool CUIMacroView::LoadFile()
 		return false;
 	}
 
-	IReader* File = FS.r_open(Path.c_str());
-	if (File == nullptr)
+	auto File = FS.rg_open(Path.c_str());
+	if (!File || !File->length())
 	{
 		return false;
 	}
-	const xr_string Text((const char*)File->pointer(), File->length());
-	FS.r_close(File);
-
-	nlohmann::json Data = nlohmann::json::parse(Text.c_str(), nullptr, false);
-	if (Data.is_discarded())
+	if (!ReadText(static_cast<const char*>(File->pointer()), File->length()))
 	{
 		Msg("! Macros: can't parse %s", Path.c_str());
 		return false;
 	}
 
-	Read(Data);
 	UndoStack.clear();
 	RedoStack.clear();
 	SavedState = Write().dump().c_str();
@@ -517,15 +518,14 @@ bool CUIMacroView::LoadFile()
 bool CUIMacroView::SaveMode()
 {
 	const xr_string Path = MacroFilePath();
-	IWriter* File = FS.w_open(Path.c_str());
-	if (File == nullptr)
+	auto File = FS.wg_open(Path.c_str());
+	if (!File)
 	{
 		ELog.DlgMsg(mtError, "Macros: can't write %s", Path.c_str());
 		return false;
 	}
-	const std::string Text = Write().dump(1, '\t');
+	const auto Text = Write().dump(1, '\t');
 	File->w(Text.data(), (u32)Text.size());
-	FS.w_close(File);
 
 	SavedState = Write().dump().c_str();
 	Modified = false;
@@ -539,13 +539,7 @@ bool CUIMacroView::ReloadMode()
 	{
 		return false;
 	}
-	if (!LoadFile())
-	{
-		Read(nlohmann::json::object());
-		SavedState = Write().dump().c_str();
-		Modified = false;
-	}
-	return true;
+	return LoadFile();
 }
 
 void CUIMacroView::PushUndo()
@@ -574,10 +568,13 @@ bool CUIMacroView::UndoMode(bool Redo)
 		return false;
 	}
 
-	To.push_back(Write().dump().c_str());
-	const nlohmann::json Data = nlohmann::json::parse(From.back().c_str(), nullptr, false);
+	const auto Previous = Write().dump();
+	if (!ReadText(From.back().data(), From.back().size()))
+	{
+		return false;
+	}
+	To.emplace_back(Previous.c_str());
 	From.pop_back();
-	Read(Data);
 	MarkModified();
 	Modified = xr_string(Write().dump().c_str()) != SavedState;
 	return true;
@@ -598,9 +595,10 @@ void CUIMacroView::Exec()
 	Messages.push_back({ false, StartId, make_string<xr_string>("Done: %u commands", (u32)Visited.size() - 1) });
 }
 
-nlohmann::json CUIMacroView::RunBatch(const nlohmann::json& Data)
+nlohmann::json CUIMacroView::RunBatch(const nlohmann::json& Data, const xr_path& Directory)
 {
 	CUIMacroView Graph(true);
+	Graph.BatchDirectory = Directory;
 	nlohmann::json Results = nlohmann::json::array();
 	if (!Graph.Read(Data, true))
 	{
@@ -642,9 +640,9 @@ bool CUIMacroView::ExecNode(const SNode& Node, xr_set<int>& Visited, nlohmann::j
 		{
 			Result = ExecCommand(Command->Command, u32(Node.First.empty() ? 0 : atoi(Node.First.c_str())));
 		}
-		else if (Results != nullptr && Command->Command == COMMAND_LOAD)
+		else if (Results != nullptr && (Command->Command == COMMAND_LOAD || Command->Command == COMMAND_EXECUTE_COMMAND_LIST || Command->Command == COMMAND_RUN_MACRO))
 		{
-			Result = ExecCommand(COMMAND_LOAD, Node.First, static_cast<u32>(LevelLoadMode::Immediate));
+			Result = SdkMacro::MacroBatch(BatchDirectory).Execute(Command->Command, Node.First, Node.Second);
 		}
 		else if (Command->Type == MacroType::eOneArg)
 		{
@@ -660,47 +658,22 @@ bool CUIMacroView::ExecNode(const SNode& Node, xr_set<int>& Visited, nlohmann::j
 			Result = ExecCommand(Command->Command, Node.First, Node.Second);
 		}
 
-		// The commands return 0 when they fail
-		const auto Validation = Command->Command == COMMAND_VALIDATE_LEVEL_MODE && Result.IsString()
-									? nlohmann::json::parse(xr_string(Result).c_str())
-									: nlohmann::json();
-		const bool CommandFailed = Result.IsString() && (Command->Command == COMMAND_LOAD || Command->Command == COMMAND_PLAY_IN_EDITOR ||
-														 Command->Command == COMMAND_ADD_AI_NODE || Command->Command == COMMAND_GENERATE_AI_MAP);
-		const bool Failed = Validation.is_object() ? !Validation.at("ready").get<bool>()
-												   : CommandFailed || (Result.IsInteger() && (u32)Result == 0);
+		const bool HasFailed = SdkMacro::CommandFailed(Command->Command, Result, Results != nullptr ? &Report : nullptr);
 		if (Results != nullptr)
 		{
-			auto& Entry = Report;
-			Entry["id"] = Node.Id;
-			Entry["command"] = Command->Name.c_str();
-			Entry["success"] = !Failed;
-			if (Validation.is_object())
+			Report["id"] = Node.Id;
+			Report["command"] = Command->Name.c_str();
+			Report["success"] = !HasFailed;
+			Results->push_back(std::move(Report));
+			if (HasFailed)
 			{
-				Entry["result"] = Validation;
+				return false;
 			}
-			else if (Result.IsInteger())
-			{
-				Entry["result"] = u32(Result);
-			}
-			else if (Command->Command == COMMAND_SEARCH_LIBRARY_MODELS || Command->Command == COMMAND_LIST_SCENE_OBJECTS ||
-					 Command->Command == COMMAND_INSPECT_SCENE_OBJECT || Command->Command == COMMAND_FIND_SCENE_MODEL_USAGE ||
-					 Command->Command == COMMAND_REPLACE_SCENE_MODELS)
-			{
-				Entry["result"] = nlohmann::json::parse(xr_string(Result).c_str());
-			}
-			else
-			{
-				Entry["result"] = xr_string(Result).c_str();
-			}
-			Results->push_back(std::move(Entry));
 		}
 		else
 		{
-			Messages.push_back({Failed, Node.Id, Command->Name + (CommandFailed ? xr_string(": ") + xr_string(Result) : (Failed ? ": failed" : ": done"))});
-		}
-		if (Results != nullptr && Failed)
-		{
-			return false;
+			const bool HasMessage = HasFailed && Result.IsString() && Command->Command != COMMAND_VALIDATE_LEVEL_MODE;
+			Messages.push_back({HasFailed, Node.Id, Command->Name + (HasMessage ? xr_string(": ") + xr_string(Result) : (HasFailed ? ": failed" : ": done"))});
 		}
 	}
 

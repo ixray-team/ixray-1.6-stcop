@@ -53,7 +53,27 @@ directory in filename order, so restart at zero if the directory changes.
 If the name is known, call `run_sdk_macro` directly. Listing reads filenames
 only. Level Editor validates the graph when it runs.
 
-To run a node graph, save it in Macro Editor and copy `editor_macros.json` from the SDK's `$app_data_root$` to the configured macro directory. Call `run_sdk_macro` with `{"name":"editor_macros.json"}`. The response includes `success`, `exit_code`, and a `nodes` array in execution order. Each executed command has an `id`, `command`, `success`, and `result`. Start is the entry point. A failed command (integer result `0`) stops the entire graph, including any remaining branches. Re-entering an already visited node stops execution with an error on that node.
+To run a node graph, save it in Macro Editor and copy `editor_macros.json` from the SDK's `$app_data_root$` to the configured macro directory. Call `run_sdk_macro` with `{"name":"editor_macros.json"}`. The response includes `success`, `exit_code`, and a `nodes` array in execution order. Each executed command has an `id`, `command`, `success`, and `result`. Start is the entry point. A failed command stops the entire graph, including any remaining branches. Re-entering an already visited node stops execution with an error on that node.
+
+Text macros stop at the first failure and return one aggregate result. They use
+the same rules as graph nodes. Integer zero means failure. Ordinary strings
+such as a created object's name mean success. For `Load`, `Play in editor`,
+`Add ai node` and `Generate ai map`, a string is an error message. Commands
+that return structured data must produce valid JSON. `Validate level mode`
+also requires `ready` to be true.
+
+Batch `Load` waits for completion and refuses to replace a locked or unsaved
+scene or a running Play in Editor session. A nested `COMMAND_RUN_MACRO` can
+read a sibling file by name or absolute path, including a file created after
+the editor started. A bare name missing from that directory can also refer
+to an indexed file or the SDK import directory. Text lists nest up to 16
+levels including the top-level list.
+
+The editor publishes complete reports by replacing the destination only
+after closing the temporary file. Each AI stage includes a non-null
+`log_path` only if its own log was published. If the result file itself
+cannot be published, direct invocation exits with code 2. A connected
+client may time out because it receives replies through that file.
 
 Direct editor invocation is available for troubleshooting:
 

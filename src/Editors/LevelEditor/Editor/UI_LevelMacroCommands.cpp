@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "UI_LevelMacroCommands.h"
-#include <filesystem>
-#include <fstream>
+#include "MacroFile.h"
 #include <sstream>
 #include <SDL3/SDL_process.h>
 #include "../xrServerEntities/xrServer_Objects_ALife.h"
@@ -43,8 +42,7 @@ CCommandVar CommandExportLevelBuild(CCommandVar, CCommandVar)
 
 	string_path Output;
 	FS.update_path(Output, "$game_levels$", LevelPath.c_str());
-	std::error_code Error;
-	if (std::filesystem::exists(Output, Error) || Error)
+	if (SdkMacro::Files::Query(Output) != SdkMacro::Files::State::Missing)
 	{
 		Msg("! Export level build requires an unused output directory: %s", Output);
 		return 0u;
@@ -74,7 +72,7 @@ namespace EditorAICommands
 {
 thread_local nlohmann::json* g_AIStageReport = nullptr;
 
-void ReportAIStageError(const char* Code)
+static void ReportAIStageError(const char* Code)
 {
 	if (g_AIStageReport != nullptr)
 	{
@@ -82,7 +80,7 @@ void ReportAIStageError(const char* Code)
 	}
 }
 
-void ReportAIStageOutput(const std::string& Text, const std::filesystem::path& SpawnOutput, bool NewSpawnOutput, int ExitCode)
+static void ReportAIStageOutput(const xr_string_view& OutputText, const xr_path& SpawnOutput, bool IsNewSpawnOutput, int ExitCode)
 {
 	if (g_AIStageReport == nullptr)
 	{
@@ -92,15 +90,17 @@ void ReportAIStageOutput(const std::string& Text, const std::filesystem::path& S
 	auto& Report = *g_AIStageReport;
 	Report["compiler_exit_code"] = ExitCode;
 	auto& Artifacts = Report["artifacts"];
-	std::istringstream Lines(Text);
-	std::string Line;
-	while (std::getline(Lines, Line))
+	xr_string_view Text = OutputText;
+	while (!Text.empty())
 	{
+		const auto End = Text.find('\n');
+		const auto Line = Text.substr(0, End);
+		Text.remove_prefix(End == Text.npos ? Text.size() : End + 1);
 		if (!Line.starts_with('{'))
 		{
 			continue;
 		}
-		const auto Data = nlohmann::json::parse(Line, nullptr, false);
+		const auto Data = nlohmann::json::parse(Line.begin(), Line.end(), nullptr, false);
 		if (!Data.is_object())
 		{
 			continue;
@@ -111,24 +111,22 @@ void ReportAIStageOutput(const std::string& Text, const std::filesystem::path& S
 		}
 		if (ExitCode == 0 && Data.value("status", "") == "built" && Data.contains("artifact") && Data["artifact"].is_string())
 		{
-			std::error_code Error;
-			const auto& Artifact = Data["artifact"].get_ref<const std::string&>();
-			if (std::filesystem::is_regular_file(Artifact, Error))
+			const auto& Artifact = Data["artifact"].get_ref<const nlohmann::json::string_t&>();
+			if (SdkMacro::Files::IsFile(Artifact.c_str()))
 			{
 				Artifacts.push_back(Artifact);
 			}
 		}
 	}
 
-	if (NewSpawnOutput)
+	if (IsNewSpawnOutput)
 	{
 		for (const char* Name : {"level.graph", "level.gct.raw", "game.graph", "all.spawn"})
 		{
-			std::error_code Error;
 			const auto Artifact = SpawnOutput / Name;
-			if (std::filesystem::is_regular_file(Artifact, Error))
+			if (SdkMacro::Files::IsFile(Artifact))
 			{
-				Artifacts.push_back(Artifact.string());
+				Artifacts.push_back(Artifact.xstring().c_str());
 			}
 		}
 	}
@@ -154,36 +152,49 @@ CCommandVar RunAIStage(const char* Stage, CCommandVar First, CCommandVar Second)
 		return 0u;
 	}
 
-	std::error_code Error;
-	const auto Output = std::filesystem::absolute(Directory.c_str(), Error);
-	if (Error)
+	const auto Output = SdkMacro::Files::Absolute(Directory);
+	if (Output.empty())
 	{
 		ReportAIStageError("invalid_output_directory");
 		return 0u;
 	}
-	std::filesystem::create_directories(Output, Error);
-	const auto LogPath = Output / (std::string(Stage) + ".log");
-	std::ofstream Log(LogPath, std::ios::binary | std::ios::trunc);
-	if (Error || !Log)
+	if (!SdkMacro::Files::EnsureDirectory(Output))
+	{
+		ReportAIStageError("log_open_failed");
+		return 0u;
+	}
+	const xr_path LogPath = Output / (xr_string(Stage) + ".log").c_str();
+	SdkMacro::MacroFile Log(LogPath);
+	if (!Log.IsOpen())
 	{
 		Msg("! Cannot open the xrAI stage log");
 		ReportAIStageError("log_open_failed");
 		return 0u;
 	}
 
-	if (g_AIStageReport != nullptr)
+	const auto PublishLogLambda = [&](const xr_string_view& Text)
 	{
-		(*g_AIStageReport)["log_path"] = LogPath.string();
-	}
+		if (!Log.Publish(Text))
+		{
+			Msg("! Cannot publish the xrAI stage log: %s", LogPath.xstring().c_str());
+			return false;
+		}
+		if (g_AIStageReport != nullptr)
+		{
+			(*g_AIStageReport)["log_path"] = LogPath.xstring().c_str();
+		}
+		return true;
+	};
 
 	const char* Args[] = {Compiler, "--headless-ai", Stage, Level.c_str(), "-fsltx", Config, nullptr, nullptr, nullptr};
-	const auto SpawnOutput = (Output / "spawn").string();
+	const xr_path SpawnOutput = Output / "spawn";
+	const xr_string SpawnPath = SpawnOutput.xstring();
 	const bool IsSpawn = xr_strcmp(Stage, "spawn") == 0;
-	const bool NewSpawnOutput = IsSpawn && !std::filesystem::exists(SpawnOutput, Error) && !Error;
+	const bool IsNewSpawnOutput = IsSpawn && SdkMacro::Files::Query(SpawnOutput) == SdkMacro::Files::State::Missing;
 	if (IsSpawn)
 	{
 		Args[6] = "--output-dir";
-		Args[7] = SpawnOutput.c_str();
+		Args[7] = SpawnPath.c_str();
 	}
 
 	SDL_PropertiesID Properties = SDL_CreateProperties();
@@ -195,37 +206,40 @@ CCommandVar RunAIStage(const char* Stage, CCommandVar First, CCommandVar Second)
 	SDL_DestroyProperties(Properties);
 	if (!Process)
 	{
-		Log << SDL_GetError() << '\n';
+		PublishLogLambda(xr_string(SDL_GetError()) + "\n");
 		ReportAIStageError("compiler_launch_failed");
 		return 0u;
 	}
 
+	xr_string LogText;
 	int ExitCode = -1;
 	size_t Size = 0;
 	const std::unique_ptr<void, decltype(&SDL_free)> OutputText(SDL_ReadProcess(Process.get(), &Size, &ExitCode), SDL_free);
 	if (OutputText)
 	{
 		const auto* Text = static_cast<const char*>(OutputText.get());
-		Log.write(Text, Size);
+		LogText.assign(Text, Size);
 		if (ExitCode != 0)
 		{
 			ReportAIStageError("compiler_failed");
 		}
-		ReportAIStageOutput(std::string(Text, Size), SpawnOutput, NewSpawnOutput, ExitCode);
+		ReportAIStageOutput(LogText, SpawnOutput, IsNewSpawnOutput, ExitCode);
 	}
 	else
 	{
-		Log << SDL_GetError() << '\n';
+		LogText = xr_string(SDL_GetError()) + "\n";
 		ReportAIStageError("compiler_output_unavailable");
-		ReportAIStageOutput({}, SpawnOutput, NewSpawnOutput, ExitCode);
+		ReportAIStageOutput({}, SpawnOutput, IsNewSpawnOutput, ExitCode);
 	}
-	Log << "\nxrAI exit code: " << ExitCode << '\n';
-	Log.close();
-	if (!Log && ExitCode == 0)
+	LogText += "\nxrAI exit code: ";
+	LogText += xr_string::ToString(ExitCode);
+	LogText += '\n';
+	const bool IsWritten = PublishLogLambda(LogText);
+	if (!IsWritten && OutputText && ExitCode == 0)
 	{
 		ReportAIStageError("log_write_failed");
 	}
-	return u32(OutputText && Log && ExitCode == 0);
+	return u32(OutputText && IsWritten && ExitCode == 0);
 }
 
 CCommandVar CommandBuildAIMap(CCommandVar First, CCommandVar Second)
@@ -1083,8 +1097,8 @@ CCommandVar CommandGroupSceneObjects(CCommandVar First, CCommandVar Second)
 		{
 			return 0u;
 		}
-		const auto& Text = Name.get_ref<const std::string&>();
-		if (Text.empty() || Text.find('\0') != std::string::npos)
+		const auto& Text = Name.get_ref<const nlohmann::json::string_t&>();
+		if (Text.empty() || Text.find('\0') != Text.npos)
 		{
 			return 0u;
 		}
@@ -1194,19 +1208,18 @@ CCommandVar CommandSaveNewLevel(CCommandVar First, CCommandVar)
 	}
 
 	const xr_string Name = First;
-	const std::filesystem::path File(Name.c_str());
-	std::error_code Error;
+	const xr_path File(Name);
 	if (!File.is_absolute() || File.extension() != ".level" ||
-		!std::filesystem::is_directory(File.parent_path(), Error) || Error ||
-		std::filesystem::exists(File, Error) || Error ||
-		std::filesystem::exists(File.parent_path() / File.stem(), Error) || Error)
+		!SdkMacro::Files::IsDirectory(File.parent_path()) ||
+		SdkMacro::Files::Query(File) != SdkMacro::Files::State::Missing ||
+		SdkMacro::Files::Query(File.parent_path() / File.stem()) != SdkMacro::Files::State::Missing)
 	{
 		Msg("! Save new level expects an unused absolute .level path in an existing directory");
 		return 0u;
 	}
 
 	auto Result = ExecCommand(COMMAND_SAVE, Name, 0u);
-	if (!Result.IsInteger() || u32(Result) == 0 || !std::filesystem::is_regular_file(File, Error) || Error)
+	if (!Result.IsInteger() || u32(Result) == 0 || !SdkMacro::Files::IsFile(File))
 	{
 		return 0u;
 	}
@@ -1214,6 +1227,50 @@ CCommandVar CommandSaveNewLevel(CCommandVar First, CCommandVar)
 }
 
 } // namespace EditorSceneCommands
+
+namespace SdkMacro
+{
+bool CommandFailed(u32 Command, CCommandVar& Result, nlohmann::json* Report)
+{
+	if (Result.IsInteger())
+	{
+		if (Report != nullptr)
+		{
+			(*Report)["result"] = u32(Result);
+		}
+		return u32(Result) == 0;
+	}
+
+	// These commands return a diagnostic string on failure and an integer on success.
+	const bool HasError = Command == COMMAND_LOAD || Command == COMMAND_PLAY_IN_EDITOR ||
+						  Command == COMMAND_ADD_AI_NODE || Command == COMMAND_GENERATE_AI_MAP;
+	const bool IsValidation = Command == COMMAND_VALIDATE_LEVEL_MODE;
+	const bool IsStructured = IsValidation || Command == COMMAND_SEARCH_LIBRARY_MODELS ||
+							  Command == COMMAND_LIST_SCENE_OBJECTS || Command == COMMAND_INSPECT_SCENE_OBJECT ||
+							  Command == COMMAND_FIND_SCENE_MODEL_USAGE || Command == COMMAND_REPLACE_SCENE_MODELS;
+	if (!IsStructured)
+	{
+		if (Report != nullptr)
+		{
+			(*Report)["result"] = xr_string(Result).c_str();
+		}
+		return HasError;
+	}
+
+	const xr_string Text = Result;
+	auto Data = nlohmann::json::parse(Text.begin(), Text.end(), nullptr, false);
+	bool HasFailed = Data.is_discarded();
+	if (IsValidation)
+	{
+		HasFailed = !Data.contains("ready") || Data["ready"] != true;
+	}
+	if (Report != nullptr)
+	{
+		(*Report)["result"] = Data.is_discarded() ? nlohmann::json(Text.c_str()) : std::move(Data);
+	}
+	return HasFailed;
+}
+} // namespace SdkMacro
 
 void CLevelMain::RegisterMacroCommands()
 {

@@ -200,6 +200,11 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 	}
 
 	LUI->LoaderEvent.Wait();
+	const bool IsImmediate = p2.IsInteger() && u32(p2) == static_cast<u32>(LevelLoadMode::Immediate);
+	if (IsImmediate && (Scene->locked() || Scene->IsUnsaved() || Scene->IsPlayInEditor()))
+	{
+		return xr_string("Batch load requires an idle scene without unsaved changes.");
+	}
 
 	if (!Scene->locked())
 	{
@@ -225,16 +230,17 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 
 			xr_strlwr(temp_fn);
 
-			if (!Scene->IfModified())
+			if (!IsImmediate && !Scene->IfModified())
+			{
 				return false;
+			}
 
-			const bool Immediate = p2.IsInteger() && u32(p2) == static_cast<u32>(LevelLoadMode::Immediate);
 			FS.TryLoad(temp_fn.c_str());
 			IReader* R = FS.r_open(temp_fn.c_str());
 			if (!R)
 			{
 				const auto Error = make_string<xr_string>("Can't open level file '%s'.", temp_fn.c_str());
-				if (Immediate)
+				if (IsImmediate)
 				{
 					ELog.Msg(mtError, "%s", Error.c_str());
 					return Error;
@@ -251,7 +257,7 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 			ExecCommand(COMMAND_CLEAR);
 			LTools->m_LastFileName = temp_fn.c_str();
 
-			auto LoadLevelLambda = [temp_fn, is_ltx]
+			auto LoadLevelLambda = [temp_fn, is_ltx, IsImmediate]
 			{
 				bool Result = (is_ltx) ? Scene->LoadLTX(temp_fn.c_str(), false) : Scene->Load(temp_fn.c_str(), false);
 
@@ -274,7 +280,14 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 				}
 				else
 				{
-					ELog.DlgMsg(mtError, "Can't load map '%s'", temp_fn.c_str());
+					if (IsImmediate)
+					{
+						ELog.Msg(mtError, "Can't load map '%s'", temp_fn.c_str());
+					}
+					else
+					{
+						ELog.DlgMsg(mtError, "Can't load map '%s'", temp_fn.c_str());
+					}
 					LTools->m_LastFileName = "";
 				}
 				// update props
@@ -282,7 +295,7 @@ CCommandVar CommandLoad(CCommandVar p1, CCommandVar p2)
 				EContext.UI->RedrawScene();
 				return Result;
 			};
-			if (Immediate)
+			if (IsImmediate)
 			{
 				return u32(LoadLevelLambda());
 			}

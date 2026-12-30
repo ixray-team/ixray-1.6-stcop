@@ -27,7 +27,7 @@ public:
 	virtual void SerializeMode(nlohmann::json& Data, bool IsSaving) override;
 
 	void Exec();
-	static nlohmann::json RunBatch(const nlohmann::json& Data);
+	static nlohmann::json RunBatch(const nlohmann::json& Data, const xr_path& Directory);
 
 private:
 	explicit CUIMacroView(bool Batch);
@@ -75,8 +75,11 @@ private:
 	SNode& CreateNode(int Command, ImVec2 Position);
 	void RemoveNode(int Id);
 
+	xr_path BatchDirectory;
+
 	nlohmann::json Write() const;
 	bool Read(const nlohmann::json& Data, bool Strict = false);
+	bool ReadText(const char* Text, size_t Size);
 	bool LoadFile();
 	void PushUndo();
 	void MarkModified();

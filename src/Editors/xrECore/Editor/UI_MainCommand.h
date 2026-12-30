@@ -135,9 +135,11 @@ public:
 
 using ECommandVec = xr_vector<SECommand*>;
 using ECommandVecIt = ECommandVec::iterator;
+using CommandListExecutor = xr_delegate<bool(u32, CCommandVar, CCommandVar)>;
 
 ECORE_API CCommandVar	    ExecCommand				(u32 cmd, CCommandVar p1=u32(0), CCommandVar p2=u32(0));
 ECORE_API CCommandVar	    ExecCommand				(const xr_shortcut& val);
+ECORE_API CCommandVar ExecuteCommandList(const char* text, bool Interactive = true, const CommandListExecutor& Execute = {});
 ECORE_API void			    RegisterCommand 		(u32 cmd, SECommand* cmd_impl);
 ECORE_API void			    RegisterSubCommand 		(SECommand* cmd_impl, const char* desc, CCommandVar p0, CCommandVar p1);
 ECORE_API void			    EnableReceiveCommands	();

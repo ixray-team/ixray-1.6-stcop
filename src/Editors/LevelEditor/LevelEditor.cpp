@@ -10,6 +10,8 @@
 #include "Editor/Utils/GitLFSConfig.h"
 #include "Editor/Utils/McpPresence.h"
 #include "Editor/Scene/LEPhysics.h"
+#include "Editor/MacroFile.h"
+#include "Editor/UI_LevelMacroCommands.h"
 #include "Nodes/UINodesEditorForm.h"
 #include "Nodes/UIMacroView.h"
 #include "ParticleEditor/UI_ParticleTools.h"
@@ -37,8 +39,6 @@
 
 #include "IconsFontAwesome7.h"
 
-#include <chrono>
-#include <fstream>
 #include <nlohmann/json.hpp>
 #include <shellapi.h>
 
@@ -52,9 +52,23 @@ namespace SdkMacro
 constexpr ULONG_PTR SdkMacroMessage = 0x4958524d;
 constexpr wchar_t SdkMacroWindowProperty[] = L"IXRay.SdkMacro.v1";
 WNDPROC g_EditorWindowProc = nullptr;
-std::filesystem::path g_EditorSdkConfig;
+xr_path g_EditorSdkConfig;
 nlohmann::json g_PendingMacro;
 bool g_RunningMacro = false;
+
+static bool PublishReport(MacroFile& Output, nlohmann::json& Report)
+{
+	auto Bytes = Report.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace);
+	Bytes.push_back('\n');
+	if (Output.Publish(Bytes))
+	{
+		return true;
+	}
+	Report["success"] = false;
+	Report["error"] = "result_write_failed";
+	Msg("! Failed to publish SDK macro result");
+	return false;
+}
 
 LRESULT CALLBACK SdkMacroWindowProc(HWND Window, UINT Message, WPARAM First, LPARAM Second)
 {
@@ -73,9 +87,8 @@ LRESULT CALLBACK SdkMacroWindowProc(HWND Window, UINT Message, WPARAM First, LPA
 				return 0;
 			}
 
-			const std::string& Config = Request[0].get_ref<const std::string&>();
-			std::error_code Error;
-			if (!Config.empty() && !std::filesystem::equivalent(g_EditorSdkConfig, std::filesystem::u8path(Config), Error))
+			const auto& Config = Request[0].get_ref<const nlohmann::json::string_t&>();
+			if (!Config.empty() && !Files::Equivalent(g_EditorSdkConfig, Files::FromUtf8(Config)))
 			{
 				return 2;
 			}
@@ -92,46 +105,38 @@ LRESULT CALLBACK SdkMacroWindowProc(HWND Window, UINT Message, WPARAM First, LPA
 
 int RunMacroBatch(const wchar_t* MacroPath, const wchar_t* ResultPath, bool KeepOpen, nlohmann::json* OutResponse = nullptr)
 {
-	std::ofstream Output(std::filesystem::path(ResultPath), std::ios::binary | std::ios::trunc);
-	if (!Output)
+	xr_path OutputPath;
+	OutputPath.assign(ResultPath);
+	MacroFile Output(OutputPath);
+	if (!Output.IsOpen())
 	{
+		Msg("! Cannot open temporary SDK macro result");
+		if (OutResponse != nullptr)
+		{
+			*OutResponse = {{"success", false}, {"error", "result_open_failed"}};
+		}
 		return 2;
 	}
 
-	const std::filesystem::path Path(MacroPath);
+	xr_path Path;
+	Path.assign(MacroPath);
 	nlohmann::json Response;
-	const auto Extension = Path.extension().string();
+	xr_string Text;
+	const bool IsReadable = ReadBytes(Path, Text, type_max(u32)) && Text.find('\0') == xr_string::npos;
+	const xr_path Directory = SdkMacro::Files::Absolute(Path).parent_path();
+	const xr_string Extension = xr_path(Path.extension()).xstring();
 	if (xr_stricmp(Extension.c_str(), ".json") == 0)
 	{
-		std::ifstream Input(Path, std::ios::binary);
-		Response = CUIMacroView::RunBatch(nlohmann::json::parse(Input, nullptr, false));
+		Response = CUIMacroView::RunBatch(IsReadable ? nlohmann::json::parse(Text.begin(), Text.end(), nullptr, false) : nlohmann::json(), Directory);
 	}
 	else
 	{
-		const auto Macro = Path.string();
-		if (Macro.size() >= sizeof(string_path))
-		{
-			return 2;
-		}
-
-		if (!FS.exist(Macro.c_str()))
-		{
-			const auto Directory = Path.parent_path().string() + "\\";
-			FS.append_path("$sdk_macro_batch$", Directory.c_str(), nullptr, false);
-		}
-		auto Result = ExecCommand(COMMAND_RUN_MACRO, xr_string(Macro.c_str()), u32(1));
-		if (Result.IsInteger())
-		{
-			Response = {{"success", u32(Result) != 0}, {"result", u32(Result)}};
-		}
-		else
-		{
-			Response = {{"success", true}, {"result", xr_string(Result).c_str()}};
-		}
+		const bool HasSucceeded = IsReadable && MacroBatch(Directory).RunText(Text);
+		Response = {{"success", HasSucceeded}, {"result", u32(HasSucceeded)}};
 	}
 	if (KeepOpen)
 	{
-		Response["editor_pid"] = GetCurrentProcessId();
+		Response["editor_pid"] = Platform::GetCurrentProcessId();
 	}
 	const auto& LogPath = xrLogger::GetLogPath();
 	if (LogPath[0])
@@ -139,13 +144,13 @@ int RunMacroBatch(const wchar_t* MacroPath, const wchar_t* ResultPath, bool Keep
 		Response["log_path"] = LogPath;
 	}
 	xrLogger::FlushLog();
-	if (OutResponse)
+	const bool IsPublished = PublishReport(Output, Response);
+	const int ExitCode = IsPublished ? (Response["success"].get<bool>() ? 0 : 1) : 2;
+	if (OutResponse != nullptr)
 	{
-		*OutResponse = Response;
+		*OutResponse = std::move(Response);
 	}
-	Output << Response.dump(-1, ' ', true, nlohmann::json::error_handler_t::replace) << '\n';
-	Output.close();
-	return Output ? (Response["success"].get<bool>() ? 0 : 1) : 2;
+	return ExitCode;
 }
 } // namespace SdkMacro
 
@@ -200,6 +205,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 
 	if (MacroBatch && Arguments.size() == 6)
 	{
+		// Core has not initialized the engine allocator yet.
 		const auto Config = std::filesystem::path(Arguments[5]).string();
 		if (Config.size() >= sizeof(fsgame))
 		{
@@ -349,6 +355,8 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 	const int ExitCode = MacroBatch ? SdkMacro::RunMacroBatch(Arguments[2].c_str(), Arguments[3].c_str(), KeepOpen) : 0;
 	if (MacroBatch && (!KeepOpen || ExitCode != 0))
 	{
+		// This process never entered the interactive loop. Only explicit macro saves persist.
+		Scene->m_RTFlags.set(EScene::flRT_Unsaved, false);
 		GContentView->Destroy();
 		NeedExit = true;
 	}
@@ -361,9 +369,8 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 	));
 	if (!NeedExit && Window)
 	{
-		std::error_code Error;
-		SdkMacro::g_EditorSdkConfig = std::filesystem::absolute(fsgame[0] ? fsgame : FSName, Error);
-		if (!Error)
+		SdkMacro::g_EditorSdkConfig = SdkMacro::Files::Absolute(fsgame[0] ? fsgame : FSName);
+		if (!SdkMacro::g_EditorSdkConfig.empty())
 		{
 			SdkMacro::g_EditorWindowProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(Window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(SdkMacro::SdkMacroWindowProc)));
 			if (SdkMacro::g_EditorWindowProc)
@@ -513,25 +520,23 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* pCmdLin
 			EContext.UI->GetEState() == esEditScene)
 		{
 			const auto Request = std::exchange(SdkMacro::g_PendingMacro, nullptr);
-			const auto Macro = std::filesystem::u8path(Request[1].get_ref<const std::string&>());
-			const auto Result = std::filesystem::u8path(Request[2].get_ref<const std::string&>());
-			std::error_code Error;
-			if (std::filesystem::is_directory(Result.parent_path(), Error))
+			const xr_path Macro = SdkMacro::Files::FromUtf8(Request[1].get_ref<const nlohmann::json::string_t&>());
+			const xr_path Result = SdkMacro::Files::FromUtf8(Request[2].get_ref<const nlohmann::json::string_t&>());
+			if (SdkMacro::Files::IsDirectory(Result.parent_path()))
 			{
 				// AI stages launch xrLevelBuilder with this editor's SDK configuration.
 				SDL_Environment* Environment = SDL_GetEnvironment();
-				SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_FSLTX", SdkMacro::g_EditorSdkConfig.string().c_str(), true);
-				if (Request.size() == 4 && !Request[3].get_ref<const std::string&>().empty())
+				SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_FSLTX", SdkMacro::g_EditorSdkConfig.xstring().c_str(), true);
+				if (Request.size() == 4 && !Request[3].get_ref<const nlohmann::json::string_t&>().empty())
 				{
-					SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_XRAI", Request[3].get_ref<const std::string&>().c_str(), true);
+					SDL_SetEnvironmentVariable(Environment, "IXRAY_MACRO_XRAI", Request[3].get_ref<const nlohmann::json::string_t&>().c_str(), true);
 				}
 				SdkMacro::g_RunningMacro = true;
 				nlohmann::json Response;
-				const auto Started = std::chrono::steady_clock::now();
+				const CTimer Timer;
 				SdkMacro::RunMacroBatch(Macro.c_str(), Result.c_str(), true, &Response);
-				const std::chrono::duration<float> Elapsed = std::chrono::steady_clock::now() - Started;
 				SdkMacro::g_RunningMacro = false;
-				McpPresence::RecordRun(Macro.filename().string().c_str(), Response, Elapsed.count());
+				McpPresence::RecordRun(Macro.xfilename().c_str(), Response, Timer.GetElapsed_sec());
 				SDL_RaiseWindow(g_AppInfo.Window);
 			}
 		}
