@@ -55,6 +55,7 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	handler:addTrack(self, all_modes, "ui_mm_grass_distance", "r__detail_radius", 1, false, "int", true, system_depends.sdNothing)    
 	handler:addTrack(self, all_modes, "ui_mm_vis_distance", "rs_vis_distance", 0.1, false, "float", false, system_depends.sdNothing)
 	handler:addTrack(self, all_modes, "ui_mm_geometry_lod", "r__geometry_lod", 0.1, false, "float", false, system_depends.sdNothing)
+	handler:addCheck(self, all_modes, "st_3d_scopes", "g_3d_scopes", system_depends.sdNothing)
 
 	-----------------------------------------------------------------------------
 	-----------------------------------------------------------------------------
