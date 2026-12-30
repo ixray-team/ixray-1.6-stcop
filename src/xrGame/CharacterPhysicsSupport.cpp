@@ -222,6 +222,9 @@ bool HACK_TERRIBLE_DONOT_COLLIDE_ON_SPAWN( CEntityAlive &ea )
 
 void CCharacterPhysicsSupport::SpawnInitPhysics( CSE_Abstract* e )
 {
+	auto* Skeleton = smart_cast<CSE_PHSkeleton*>(e);
+	VERIFY(Skeleton);
+
 	if( m_EntityAlife.g_Alive( ) )
 	{
 #ifdef DEBUG
@@ -236,7 +239,12 @@ void CCharacterPhysicsSupport::SpawnInitPhysics( CSE_Abstract* e )
 #endif
 		VERIFY(pSettings);
 
-		
+		// Wounded stalkers save no movement state. Restore that empty snapshot before creating a new controller.
+		if (m_eType == etStalker && IsGameTypeSingle() && Skeleton->_flags.test(CSE_PHSkeleton::flSavedData) && Skeleton->saved_bones.bones.empty() && m_EntityAlife.PHGetSyncItemsNumber() == 0)
+		{
+			CPHSkeleton::RestoreNetState(Skeleton);
+		}
+
 		SpawnCharacterCreate( );
 
 #ifdef DEBUG  
@@ -251,18 +259,15 @@ void CCharacterPhysicsSupport::SpawnInitPhysics( CSE_Abstract* e )
 		ActivateShell( nullptr );
 	}
 
-	CSE_PHSkeleton *po		= smart_cast<CSE_PHSkeleton*>(e);
-	VERIFY( po );
-
-	PHNETSTATE_VECTOR& saved_bones=po->saved_bones.bones;
-	if( po->_flags.test(CSE_PHSkeleton::flSavedData) &&
+	PHNETSTATE_VECTOR& saved_bones=Skeleton->saved_bones.bones;
+	if( Skeleton->_flags.test(CSE_PHSkeleton::flSavedData) &&
 		saved_bones.size() != m_EntityAlife.PHGetSyncItemsNumber()
 		)
 	{
 #ifdef DEBUG
 		Msg("~ saved bones %d , current bones %d, object :%s", saved_bones.size(), m_EntityAlife.PHGetSyncItemsNumber(), m_EntityAlife.cName().c_str() );
 #endif
-		po->_flags.set(CSE_PHSkeleton::flSavedData, false );
+		Skeleton->_flags.set(CSE_PHSkeleton::flSavedData, false );
 		saved_bones.clear();
 	}
 
