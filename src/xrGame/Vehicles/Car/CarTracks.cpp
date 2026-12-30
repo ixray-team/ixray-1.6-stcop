@@ -5,6 +5,56 @@
 #include <array>
 #include <cmath>
 
+namespace CarTrackPivot
+{
+	float Speed(float FirstGear, float Factor, float Delta)
+	{
+		return std::isfinite(FirstGear) && FirstGear > EPS ? std::min(FirstGear, 0.5f * (Factor * FirstGear + Delta)) : 0.f;
+	}
+
+	float Smooth(float Value)
+	{
+		const float T = std::clamp(Value, 0.f, 1.f);
+		return T * T * (3.f - 2.f * T);
+	}
+
+	struct Command
+	{
+		float Belt[2] = {};
+		float Brake = 0.f;
+		float TorqueBias = 0.f;
+	};
+
+	Command Targets(float Input, float Limit, float ForwardSpeed)
+	{
+		Command Result;
+		if (Input == 0.f || Limit <= EPS)
+		{
+			return Result;
+		}
+
+		// In reverse the other side must slow down to turn the nose the same way.
+		const float Motion = ForwardSpeed / Limit;
+		const float AlongTurn = Input > 0.f ? Motion : -Motion;
+		Result.Belt[0] = Input * Limit * (1.f - Smooth(-AlongTurn));
+		Result.Belt[1] = -Input * Limit * (1.f - Smooth(AlongTurn));
+		// Release the unilateral brake completely before asking a belt to reverse.
+		Result.Brake = (Motion < 0.f ? -Input : Input) * Smooth(std::abs(Motion) - 1.f);
+		// Keep a net braking effort while the hull is still translating.
+		// Equal opposing motor torques can otherwise sustain straight crawling
+		// when ground friction prevents yaw, even with counter-rotating targets.
+		Result.TorqueBias = (Motion < 0.f ? -Input : Input) * Smooth(std::abs(Motion));
+		return Result;
+	}
+
+	float TorqueScale(float Available, float Share, float Bias)
+	{
+		// Reduce the outside motor throughout the rolling-to-pivot transition,
+		// independently of the service brake, which releases before reversal.
+		return Available > EPS ? Share / Available * (1.f + 0.5f * std::min(Bias, 0.f)) : 0.f;
+	}
+}
+
 void CCar::InitTrackDrive()
 {
 	TrackSpins.clear();
@@ -71,6 +121,57 @@ void CCar::InitTrackDrive()
 		}
 	}
 	TrackGauge = SideCount[0] && SideCount[1] ? SideX[1] / SideCount[1] - SideX[0] / SideCount[0] : 0.f;
+	if (TrackGauge > EPS_L && m_gear_ratious.size() > 1 && m_gear_ratious[1][0] > EPS)
+	{
+		const float FirstGear = m_max_rpm * m_ref_radius / m_gear_ratious[1][0];
+		TrackPivotSpeed = CarTrackPivot::Speed(FirstGear, TrackTurnFactor, TrackTurnSpeedDelta);
+	}
+}
+
+void CCar::ApplyTrackPivot(float ForwardSpeed)
+{
+	StartBreaking();
+	for (const auto& Brake : m_breaking_wheels)
+	{
+		if (!Brake.pwheel->drive_wheel)
+		{
+			// A preceding straight burnout may have locked an undriven wheel.
+			Brake.pwheel->Neutral();
+		}
+	}
+
+	const auto Command = CarTrackPivot::Targets(TrackPivotInput, TrackPivotSpeed, ForwardSpeed);
+	// Split the existing torque budget equally at the reference axle, retaining
+	// each side's wheel ratios and differential weights even on asymmetric tracks.
+	float Torque[2]{};
+	for (const auto& Wheel : m_driving_wheels)
+	{
+		if (Wheel.TrackSide != 0.f && Wheel.gear_factor > EPS)
+		{
+			Torque[Wheel.TrackSide < 0.f ? 0 : 1] += Wheel.pwheel->EngineTorque / Wheel.gear_factor;
+		}
+	}
+	const float Share = 0.5f * (Torque[0] + Torque[1]) * std::abs(TrackPivotInput);
+	const float Scale[2] = {
+		CarTrackPivot::TorqueScale(Torque[0], Share, -Command.TorqueBias),
+		CarTrackPivot::TorqueScale(Torque[1], Share, Command.TorqueBias)
+	};
+	for (const auto& Wheel : m_driving_wheels)
+	{
+		SWheel& Roller = *Wheel.pwheel;
+		const float Radius = Wheel.BeltRadius();
+		if (Wheel.TrackSide == 0.f || !(Radius > EPS) || !(Wheel.gear_factor > EPS))
+		{
+			Roller.Neutral();
+			continue;
+		}
+
+		const u32 Side = Wheel.TrackSide < 0.f ? 0 : 1;
+		const float Brake = Command.Brake * Wheel.TrackSide;
+		Roller.EngineTorque *= Scale[Side];
+		Roller.BrakeTorque = Wheel.TrackHoldTorque * std::max(Brake, 0.f);
+		Roller.ApplyDriveAxisVelTorque(Wheel.pos_fvd * Command.Belt[Side] / Radius, Roller.EngineTorque + Roller.BrakeTorque);
+	}
 }
 
 float CCar::TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed)
@@ -215,6 +316,19 @@ namespace
 		return Measured * Speed * Input > 0.f ? Measured * TrackBrakeBlend(Speed) : 0.f;
 	}
 
+	float TrackPivotDifference(float Measured, float ForwardSpeed, float Input, float Limit, bool Powered)
+	{
+		// Static friction can hold both belts still while the hull keeps rolling.
+		// Introduce launch assistance as soon as the targets counter-rotate, not
+		// only below a separate hull-speed threshold that can leave a dead zone.
+		const auto Command = CarTrackPivot::Targets(Input, Limit, ForwardSpeed);
+		const float ReverseSpeed = std::min(std::abs(Command.Belt[0]), std::abs(Command.Belt[1]));
+		const float Launch = Powered ? 2.f * std::min(TrackSlipAllowance * std::abs(Input), ReverseSpeed) : 0.f;
+		// Bound the allowance per belt and never help the previous turn.
+		const float Actual = Measured * Input > 0.f ? std::abs(Measured) : 0.f;
+		return std::copysign(std::min(std::max(Launch, Actual), 2.f * Limit * std::abs(Input)), Input);
+	}
+
 	float TrackLaunchDifference(float Measured, float GroundSpeed, float Input, float Factor, float Delta, bool Reverse)
 	{
 		// Static friction can hold both belts at zero. Request only the speed
@@ -287,7 +401,11 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 	const float RollingSpeed = std::max(0.f, GroundSpeed * std::copysign(1.f, OuterSpeed)) + TrackSlipAllowance;
 	const float RollingFraction = RollingSpeed / std::max(RollingSpeed, std::abs(OuterSpeed));
 	float Difference = TrackSpeeds[0] - TrackSpeeds[1];
-	if (b_breaks)
+	if (IsTrackPivot())
+	{
+		Difference = TrackPivotDifference(Difference, Velocity.dotproduct(XFORM().k), TrackPivotInput, TrackPivotSpeed, RefWheelCurTorque() > EPS);
+	}
+	else if (b_breaks)
 	{
 		Difference = TrackBrakingDifference(Difference, Velocity.dotproduct(XFORM().k), Brake);
 	}
@@ -308,13 +426,84 @@ void CCar::AssistTrackTurn(CPhysicsElement& Chassis, Fvector& Angular, float Bra
 #if defined(IXRAY_UNIT_TEST)
 bool ValidateTrackDriveForTest()
 {
+	const float PivotLimit = CarTrackPivot::Speed(3.54f / 3.6f, 0.f, 6.f / 3.6f);
+	if (CarTrackPivot::TorqueScale(0.f, 100.f, 0.f) != 0.f ||
+		std::abs(80.f * CarTrackPivot::TorqueScale(80.f, 100.f, 0.f) - 100.f) > EPS_L ||
+		std::abs(120.f * CarTrackPivot::TorqueScale(120.f, 100.f, 0.f) - 100.f) > EPS_L ||
+		CarTrackPivot::TorqueScale(100.f, 100.f, -1.f) != 0.5f)
+	{
+		return false;
+	}
+	if (std::abs(PivotLimit - 3.f / 3.6f) > EPS || CarTrackPivot::Speed(2.f, 0.5f, 0.f) != 0.5f ||
+		CarTrackPivot::Speed(2.f, 1.f, 10.f) != 2.f || CarTrackPivot::Speed(2.f, 0.f, 0.f) != 0.f ||
+		CarTrackPivot::Speed(0.f, 1.f, 6.f) != 0.f)
+	{
+		return false;
+	}
 	for (const float Side : {-1.f, 1.f})
 	{
+		const u32 Inside = Side > 0.f ? 1 : 0;
+		const u32 Outside = 1 - Inside;
+		const auto Rest = CarTrackPivot::Targets(Side, PivotLimit, 0.f);
+		const auto Half = CarTrackPivot::Targets(Side, PivotLimit, 0.5f * PivotLimit);
+		const auto Back = CarTrackPivot::Targets(Side, PivotLimit, -0.5f * PivotLimit);
+		const auto Fast = CarTrackPivot::Targets(Side, PivotLimit, 4.f);
+		const auto FastBack = CarTrackPivot::Targets(Side, PivotLimit, -4.f);
+		if (Rest.Brake != 0.f || Rest.TorqueBias != 0.f || Rest.Belt[Inside] != -PivotLimit || Rest.Belt[Outside] != PivotLimit ||
+			Half.Brake != 0.f || std::abs(Half.Belt[Inside] + 0.5f * PivotLimit) > EPS || Half.Belt[Outside] != PivotLimit ||
+			Back.Brake != 0.f || std::abs(Back.Belt[Outside] - 0.5f * PivotLimit) > EPS || Back.Belt[Inside] != -PivotLimit ||
+			Fast.Brake != Side || Fast.Belt[Inside] != 0.f || FastBack.Brake != -Side || FastBack.Belt[Outside] != 0.f ||
+			TrackPivotDifference(-Side, 4.f, Side, PivotLimit, true) != 0.f ||
+			TrackPivotDifference(0.f, 0.f, Side, PivotLimit, true) * Side <= 0.f ||
+			TrackPivotDifference(0.f, 0.f, Side, PivotLimit, false) != 0.f)
+		{
+			Msg("! [selftest] track pivot direction=%g", Side);
+			return false;
+		}
 		if (TrackBrakingDifference(Side, 3.f, Side) != Side || TrackBrakingDifference(-Side, -3.f, Side) != -Side ||
 			TrackBrakingDifference(Side, 3.f, -Side) != 0.f || TrackBrakingDifference(Side, 0.f, Side) != 0.f ||
 			TrackBrakingDifference(Side, TrackSlipAllowance * 0.5f, Side) != Side * 0.5f)
 		{
 			return false;
+		}
+		// Locked belts must receive a continuous launch request throughout the
+		// counter-rotation range, including above the old 0.5 m/s cutoff.
+		for (const float Limit : {0.25f, PivotLimit, 2.f})
+		{
+			for (const float Amount : {0.25f, 1.f})
+			{
+				for (const float Motion : {-1.f, 1.f})
+				{
+					const float Input = Side * Amount;
+					float Previous = 2.f * std::min(TrackSlipAllowance, Limit) * Amount;
+					for (int I = 0; I <= 16; ++I)
+					{
+						const float Speed = Motion * Limit * float(I) / 16.f;
+						const auto Command = CarTrackPivot::Targets(Input, Limit, Speed);
+						// Model a hull rolling straight with both belts at hull speed.
+						// Even if yaw is held by friction, the motor requests must
+						// still brake translation rather than cancel each other.
+						const float LeftTorque = 80.f * CarTrackPivot::TorqueScale(80.f, 100.f * Amount, -Command.TorqueBias);
+						const float RightTorque = 120.f * CarTrackPivot::TorqueScale(120.f, 100.f * Amount, Command.TorqueBias);
+						const float Net = std::copysign(LeftTorque, Command.Belt[0] - Speed) +
+							std::copysign(RightTorque, Command.Belt[1] - Speed);
+						if ((I == 0 && std::abs(Net) > EPS_L) || (I > 0 && Net * Motion >= 0.f))
+						{
+							Msg("! [selftest] track pivot crawl input=%g limit=%g speed=%g net=%g", Input, Limit, Speed, Net);
+							return false;
+						}
+						const float Difference = TrackPivotDifference(0.f, Speed, Input, Limit, true) * Side;
+						if (!std::isfinite(Difference) || Difference < 0.f || Difference > Previous + EPS ||
+							(I < 16 && Difference <= 0.f) || (I == 16 && Difference > EPS) ||
+							TrackPivotDifference(0.f, Speed, Input, Limit, false) != 0.f)
+						{
+							Msg("! [selftest] track pivot transition side=%g input=%g limit=%g speed=%g", Side, Input, Limit, Speed);
+							return false;
+						}
+						Previous = Difference;
+					}
+				}
+			}
 		}
 	}
 	const float Launch = TrackLaunchDifference(0.f, 0.f, 1.f, 0.f, 6.f / 3.6f, false);
@@ -375,6 +564,12 @@ bool ValidateTrackDriveForTest()
 		return CCar::SolveTrackDrive(Spins, Inverse, Reaction, Speeds, Brake, Factor, Delta, Scale) &&
 			std::abs(Speeds[0] - Left) < EPS && std::abs(Speeds[1] - Right) < EPS;
 	};
+	if (!CheckBrake(CarTrackPivot::Targets(1.f, PivotLimit, 4.f).Brake, 4.f, 0.f) ||
+		!CheckBrake(CarTrackPivot::Targets(1.f, PivotLimit, -4.f).Brake, 0.f, -3.f) ||
+		!CheckBrake(CarTrackPivot::Targets(1.f, PivotLimit, 0.f).Brake, 4.f, -3.f))
+	{
+		return false;
+	}
 	// Preserve the turn through brake take-up, then release even a saturated speed delta at rest.
 	if (!CheckBrake(0.5f, 4.f, -2.f, 1.f, 0.f, TrackBrakeBlend(3.f)) ||
 		!CheckBrake(1.f, 4.f, -2.f, 0.f, 6.f, TrackBrakeBlend(0.25f)) ||
@@ -489,11 +684,13 @@ bool CCar::SynchronizeTracks(float Step)
 	InverseInertia.j = Chassis->AngularImpulseResponse({0.f, 1.f, 0.f});
 	InverseInertia.k = Chassis->AngularImpulseResponse({0.f, 0.f, 1.f});
 	Fvector Reaction;
-	const float Brake = TrackBrakeInput();
+	const bool Pivot = IsTrackPivot();
+	const float ForwardSpeed = Pivot ? GetVelocity().dotproduct(XFORM().k) : 0.f;
+	const float Brake = Pivot ? CarTrackPivot::Targets(TrackPivotInput, TrackPivotSpeed, ForwardSpeed).Brake : TrackBrakeInput();
 	// Keep the turn while service pressure builds. The unilateral limit only
 	// removes excess speed left after the wheel brakes have acted.
-	const float SteeringScale = b_breaks && Brake != 0.f ? TrackBrakeBlend(GetVelocity().dotproduct(XFORM().k)) : 1.f;
-	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, Brake, TrackTurnFactor, TrackTurnSpeedDelta, SteeringScale))
+	const float SteeringScale = !Pivot && b_breaks && Brake != 0.f ? TrackBrakeBlend(GetVelocity().dotproduct(XFORM().k)) : 1.f;
+	if (!SolveTrackDrive(TrackSpins, InverseInertia, Reaction, TrackSpeeds, Brake, Pivot ? 1.f : TrackTurnFactor, Pivot ? 0.f : TrackTurnSpeedDelta, SteeringScale))
 	{
 		return false;
 	}
@@ -510,9 +707,12 @@ bool CCar::SynchronizeTracks(float Step)
 		}
 	}
 	ChassisAngular.add(Reaction);
-	if (TrackTurnAssist && Brake != 0.f && TrackGauge > EPS_L)
+	// During counter-rotation the unilateral brake is off but the force couple
+	// still acts. Select the outside belt according to the direction of travel.
+	const float AssistSide = Pivot ? (ForwardSpeed < 0.f ? -TrackPivotInput : TrackPivotInput) : Brake;
+	if (TrackTurnAssist && AssistSide != 0.f && TrackGauge > EPS_L)
 	{
-		AssistTrackTurn(*Chassis, ChassisAngular, Brake, Step);
+		AssistTrackTurn(*Chassis, ChassisAngular, AssistSide, Step);
 	}
 	Chassis->set_AngularVel(ChassisAngular);
 	return true;

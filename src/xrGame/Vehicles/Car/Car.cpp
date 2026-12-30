@@ -2407,6 +2407,7 @@ void CCar::UpdateEx			(float fov)
 	}
 	UpdateGunnerState();
 	ApplyWeaponPolicy();
+	UpdatePersonalWeaponDriverControls();
 
 	// The seated full-body pose changes when a personal weapon is drawn or
 	// holstered. Rebuild the seat animation only on that transition.
@@ -4186,6 +4187,7 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 		}
 	}
 	PersonalWeaponAim = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_aim", PersonalWeaponAim);
+	PersonalWeaponRestrictDriverControls = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_restrict_driver_controls", PersonalWeaponRestrictDriverControls);
 	PersonalWeaponIgnoreCarCollision = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_ignore_car_collision", PersonalWeaponIgnoreCarCollision);
 	m_poltergeist_can_lift = pSettings->read_if_exists<bool>(cNameSect_str(), "poltergeist_can_lift", m_poltergeist_can_lift);
 	m_interior_volume = pSettings->read_if_exists<float>(cNameSect_str(), "interior_volume", m_interior_volume);
@@ -4778,6 +4780,8 @@ void CCar::Init()
 	ForEachBone("lights", "indoorlightdoors", [this](const char*, u16 BoneID) { m_indoor_l_available_doors.push_back(BoneID); });
 	m_steer_angle=0.f;
 	TrackSteering = 0.f;
+	TrackPivotInput = 0.f;
+	TrackPivotSpeed = 0.f;
 	TrackOuterSpeed = 0.f;
 	TracksSynchronized = false;
 	b_exploded						=false;
@@ -4865,6 +4869,7 @@ void CCar::Init()
 		Wheel.Init();
 	for (auto& Exhaust : m_exhausts)
 		Exhaust.Init();
+	b_awd = true;
 	for (auto& Wheel : m_wheels_map)
 	{
 		if (!Wheel.second.WheelFlags.test(SWheel::eWheelType::wheel_drive))
@@ -4914,8 +4919,9 @@ void CCar::Revert()
 
 void CCar::NeutralDrive()
 {
+	TrackPivotInput = 0.f;
 	e_state_drive = neutral;
-	if (fwp || bkp)
+	if ((fwp || bkp) && !IsPedalCoast())
 		m_current_engine_power = EnginePower();
 
 	for (auto& i : m_wheels_map)
@@ -5100,17 +5106,54 @@ void CCar::SetSteeringInput(bool LeftPressed, bool RightPressed)
 		break;
 	case idle:
 		SteerIdle();
+		if (IsPedalCoast())
+		{
+			CoastWithBothPedals();
+		}
 		break;
 	}
 	UpdateSteerAnimation();
+}
+
+void CCar::CoastWithBothPedals()
+{
+	Unclutch();
+	b_burnout = false;
+	fwpbkp = false;
+	if (b_breaks)
+	{
+		StopBreaking();
+	}
+	NeutralDrive();
+	if (brp)
+	{
+		HandBreak();
+	}
+	m_brake_effects_active = HasBrakingWheels();
+}
+
+void CCar::PressBothPedals()
+{
+	if (HasCombinedPedals())
+	{
+		// Keep the current belt motors engaged until the pivot takes over.
+		if (!IsTrackPivot())
+		{
+			CoastWithBothPedals();
+		}
+		return;
+	}
+	Unclutch();
+	NeutralDrive();
 }
 
 void CCar::PressForward()
 {
 	if (bkp)
 	{
-		Unclutch();
-		NeutralDrive();
+		fwp = true;
+		PressBothPedals();
+		return;
 	}
 	else
 	{
@@ -5133,8 +5176,9 @@ void CCar::PressBack()
 {
 	if (fwp)
 	{
-		Unclutch();
-		NeutralDrive();
+		bkp = true;
+		PressBothPedals();
+		return;
 	}
 	else
 	{
@@ -5155,6 +5199,7 @@ void CCar::PressBack()
 }
 void CCar::PressBreaks()
 {
+	TrackPivotInput = 0.f;
 	HandBreak();
 	brp = true;
 	m_brake_effects_active = HasBrakingWheels();
@@ -5175,6 +5220,20 @@ void CCar::DriveForward()
 }
 void CCar::ReleaseForward()
 {
+	if (HasCombinedPedals())
+	{
+		// Re-evaluate the remaining pedal against actual motion before engaging reverse.
+		TrackPivotInput = 0.f;
+		b_burnout = false;
+		fwp = fwpbkp = false;
+		StopBreaking();
+		PressBack();
+		if (brp)
+		{
+			HandBreak();
+		}
+		return;
+	}
 	if(b_breaks && !fwpbkp)
 	{
 		StopBreaking();
@@ -5196,6 +5255,19 @@ void CCar::ReleaseForward()
 }
 void CCar::ReleaseBack()
 {
+	if (HasCombinedPedals())
+	{
+		TrackPivotInput = 0.f;
+		b_burnout = false;
+		bkp = fwpbkp = false;
+		StopBreaking();
+		PressForward();
+		if (brp)
+		{
+			HandBreak();
+		}
+		return;
+	}
 	if (b_breaks)
 	{
 		StopBreaking();
@@ -5670,6 +5742,7 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 
 void CCar::ResetKeys()
 {
+	TrackPivotInput = 0.f;
 	b_auto_transmission_stop = false;
 	bkp=false;
 	fwp=false;

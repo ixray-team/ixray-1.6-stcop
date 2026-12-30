@@ -283,6 +283,12 @@ void CCar::UpdatePower()
 		}
 	};
 
+	// Both pedals cancel the longitudinal input, not the ordinary neutral drag.
+	if (IsPedalCoast() && (e_state_drive != neutral || b_clutch || b_breaks || b_burnout || fwpbkp))
+	{
+		CoastWithBothPedals();
+	}
+
 	if (Device.dwTimeGlobal - m_hit_engine_time < 1000)
 	{
 		for (auto& i : m_driving_wheels)
@@ -360,15 +366,16 @@ void CCar::UpdatePower()
 		}
 		else
 		{
-			if (!b_awd && bkp && fwp && GetSpeedKmH() < 5.f)
+			const bool Pivot = IsTrackPivot();
+			if (!b_awd && bkp && fwp && !IsPedalCoast() && !Pivot && GetSpeedKmH() < 5.f)
 				m_current_rpm_brp_n += 0.2f * fixed_step * FixedStepCompensation;
 			else
 				m_current_rpm_brp_n -= m_current_rpm_brp_decrease * 0.01f * (m_current_rpm_brp_n_max - 1.f) * fixed_step * FixedStepCompensation * m_current_rpm_brp_n_max;
 			clamp(m_current_rpm_brp_n, 1.f, m_current_rpm_brp_n_max);
 			m_current_rpm = EngineDriveSpeed();
-			if (!b_cvt_transmission)
+			if (!Pivot && !b_cvt_transmission)
 				UpdateAutomaticTransmission(true, true);
-			else if (!m_gear_ratious.empty())
+			else if (!Pivot && !m_gear_ratious.empty())
 			{
 				float rpm = m_power_rpm;
 				if (e_state_drive != drive)
@@ -474,22 +481,30 @@ float CCar::DriveWheelsMeanAngleRate()
 
 	// Follow the average of all driving wheels, including both belt sides
 	// when track steering shifts speed between them.
+	const bool Pivot = IsTrackPivot();
 	float drive_speed = 0.f;
 	for (auto& WheelDrive : m_driving_wheels)
 	{
-		drive_speed += WheelDrive.ASpeed();
+		const float Rate = WheelDrive.ASpeed();
+		drive_speed += Pivot ? std::abs(Rate) : Rate;
+	}
+	if (Pivot && m_current_gear_ratio < 0.f)
+	{
+		// EngineRpmFromWheels multiplies by the signed transmission ratio.
+		drive_speed = -drive_speed;
 	}
 	return drive_speed / m_driving_wheels.size();
 }
 
 float CCar::EngineDriveSpeed()
 {
+	const bool Coast = IsPedalCoast();
 	float calc_rpm = EngineRpmFromWheels();
 
 	if(calc_rpm<m_min_rpm)
 		calc_rpm=m_min_rpm;
 
-	if ((fwp || bkp) && calc_rpm < m_min_rpm * m_rpm_start_factor)
+	if (!Coast && (fwp || bkp) && calc_rpm < m_min_rpm * m_rpm_start_factor)
 		calc_rpm = m_min_rpm * m_rpm_start_factor;
 
 	if (calc_rpm > m_current_rpm)
@@ -512,6 +527,10 @@ void CCar::UpdateEngineAndBrakes(float step)
 		Wheel.second.BrakeTorque = 0.f;
 	}
 	UpdateFuel(step);
+	if (TrackDrive)
+	{
+		PrepareTrackPivot(step);
+	}
 	UpdatePower();
 
 	const Fvector Velocity = GetVelocity();
@@ -547,12 +566,20 @@ void CCar::UpdateEngineAndBrakes(float step)
 			m_nitro_engage = 0;
 		}
 	}
-	if (fwp && bkp)
+	const bool PedalCoast = IsPedalCoast();
+	if (fwp && bkp && !PedalCoast)
 	{
 		fwpbkp = true;
-		Burnout();
+		if (IsTrackPivot())
+		{
+			ApplyTrackPivot(Velocity.dotproduct(XFORM().k));
+		}
+		else if (!HasCombinedPedals())
+		{
+			Burnout();
+		}
 	}
-	else if (fwp || bkp)
+	else if ((fwp || bkp) && !PedalCoast)
 	{
 		UpdateBackForward();
 	}
@@ -713,7 +740,7 @@ void CCar::UpdateEngineSoundState()
 	{
 		if (m_engine_valve_switch)
 		{
-			if (m_car_sound->snd_valve._p && m_engine_valve == 1 && !(fwp && bkp))
+			if (m_car_sound->snd_valve._p && m_engine_valve == 1 && (!(fwp && bkp) || IsPedalCoast()))
 				m_car_sound->Valve();
 			m_engine_valve = 0;
 		}
@@ -724,7 +751,7 @@ void CCar::UpdateEngineSoundState()
 	{
 		if (!m_engine_valve_switch)
 		{
-			if (m_car_sound->snd_valve._p && m_engine_valve == 1 && !(fwp && bkp))
+			if (m_car_sound->snd_valve._p && m_engine_valve == 1 && (!(fwp && bkp) || IsPedalCoast()))
 				m_car_sound->Valve();
 			m_engine_valve = 0;
 		}

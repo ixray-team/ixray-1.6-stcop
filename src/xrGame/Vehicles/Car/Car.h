@@ -280,6 +280,13 @@ static	const u16				cAsCallsnum						= 3;
 	void UpdateVisualSteering();
 	void AdvanceTrackSteering(float Step);
 	void UpdateTrackSteering();
+	bool IsTrackPivot() const;
+	bool HasCombinedPedals() const { return fwp && bkp && (b_awd || TrackDrive); }
+	bool IsPedalCoast() const { return HasCombinedPedals() && !IsTrackPivot(); }
+	void PressBothPedals();
+	void CoastWithBothPedals();
+	void PrepareTrackPivot(float Step);
+	void ApplyTrackPivot(float ForwardSpeed);
 	float TrackBrakeInput() const;
 	float TrackServiceBrakeBias();
 	static float TrackBrakeFraction(float Input, float Factor, float Delta, float OuterSpeed);
@@ -572,6 +579,9 @@ public:
 	// Weapon zoom/aim inside the seat. Off by default: the car camera keeps
 	// its own zoom, and the actor weapon never enters the aim state.
 	bool	PersonalWeaponAim = false;
+	// Keep only throttle and brakes available while the driver holds a weapon.
+	bool PersonalWeaponRestrictDriverControls = true;
+	bool DriverControlsWereRestricted = false;
 	// Bullets fired by the seated actor pass through this car instead of
 	// damaging it. The muzzle of a personal weapon is usually inside the
 	// cabin, so without this the car hits itself on every shot.
@@ -1977,6 +1987,8 @@ private:
 	float TrackTargetYaw = 0.f;
 	float TrackAssistTorque = 0.f;
 	float TrackSteering = 0.f;
+	float TrackPivotSpeed = 0.f;
+	float TrackPivotInput = 0.f;
 	float TrackOuterSpeed = 0.f;
 	bool TrackDrive = false;
 	bool TracksSynchronized = false;
@@ -2345,6 +2357,9 @@ public:
 	virtual bool			allowsInventoryActions		() const override { return PersonalWeaponAllowed(); }
 	bool					PersonalWeaponAllowed		() const;
 	bool					PersonalWeaponActive		() const;
+	bool DriverControlsRestricted() const;
+	bool PersonalWeaponBlocksDriverAction(int Action) const;
+	void UpdatePersonalWeaponDriverControls();
 	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
 	bool					UsesBulletMesh() const { return BulletVisualCollision; }
 	bool DamageBulletGlass(u32 Pane, float Power);

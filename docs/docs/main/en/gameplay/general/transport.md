@@ -16,6 +16,16 @@ class = SCRPTCAR
 story_id = aiw_closed
 ```
 
+## Driving with a personal weapon
+
+In the vehicle section of `vehicles.ltx`:
+
+```ini
+personal_weapon_restrict_driver_controls = true
+```
+
+Defaults to `true`, including when omitted. While the driver holds an allowed personal weapon, throttle, brake/reverse and handbrake remain available, but steering (including tracked pivots), manual gear changes, engine toggling, nitro, horn and vehicle lights are blocked. Drawing the weapon cancels held steering, nitro, horn and manual gear hold without releasing either pedal. Automatic transmission continues to work. Weapon controls, looking, cameras, night vision and exiting remain available. Holstering restores access to controls without automatically restoring cancelled commands. Passengers and existing turret driving rules are unchanged. Set `false` to allow simultaneous driving and personal weapon use. This setting does not itself grant weapon access; existing personal weapon permissions still apply.
+
 ## Emission and psi storm shelter
 
 ```ini
@@ -370,6 +380,22 @@ Steering uses the shared outside belt speed when coupling is active. Without cou
 Engine rpm follows the mean of all driven wheels, including during skid steering and in reverse: slowing the inside belt lowers the rpm more than following the outside belt alone.
 
 With `track_drive = true`, steering redistributes both drive torque and target speeds under power. The inside target drops and the outside target rises by the same amount. At full steering with zero speed delta, `track_turn_factor = 0.7` gives the outside belt 170% of normal torque and the inside belt 30%. At `1` the split is 200%/0%. Brake torque is independent. Reverse uses the same multipliers.
+
+Brake settings `break_torque` and `hand_break_torque` are resolved independently in this order: individual wheel section → `[wheels_params]` → `[car_definition]`. A setting omitted from `[wheels_params]` retains the vehicle value; an explicit `0` disables that brake on the wheel.
+
+### Pivoting a tracked vehicle
+
+With the engine running, hold forward and reverse together and steer. By default, `W + S + D` turns the nose right and `W + S + A` turns it left, even when rolling backwards. Entering a pivot on the move carries over the existing steering input.
+
+On tracked vehicles without steering input and on all-wheel-drive vehicles, `W + S` behaves like releasing both keys: normal axle friction, engine braking, RPM and transmission updates remain active. The handbrake takes priority. Tracked pivot turns with `W + S` and steering are unchanged.
+
+Pivoting requires `track_drive = true`, positive `steering_speed` and at least one nonzero skid steering setting. At full input, each belt targets half the sum of `track_turn_speed_delta` and `track_turn_factor` times the first gear speed limit. The target is capped at the first gear limit. Use km/h throughout this calculation.
+
+For example, with `track_turn_factor = 0`, `track_turn_speed_delta = 6` and a first gear limit above 3 km/h, a right pivot drives the left belt forwards and the right belt backwards at up to 3 km/h each. When the vehicle is moving, one side brakes harder first. Below 3 km/h of longitudinal speed, that side gradually reverses. The command ramps up and down at `steering_speed`.
+
+During the transition, outside belt torque is temporarily reduced so its traction does not cancel inside belt braking and sustain straight crawling. The torques smoothly equalize as the hull stops. This does not require `track_turn_assist`.
+
+Engine RPM uses the magnitudes of the driven wheel speeds during the pivot. If enabled, `track_turn_assist` depends on grip on both sides and blends in with belt reversal even while friction still holds the rollers: the hull need not stop first. Actual turning speed depends on available torque and the surface.
 
 ## Traction and Wheel Slip
 The wheel states `buxe` (wheelspin), `slide` (sliding) and `breaking` (locking) are configured in the car section of `vehicles.ltx` with existing keys. There are no new keys; `0` disables the matching state and leaves the wheel with its normal grip:
