@@ -179,7 +179,7 @@ protected:
 	Fvector			m_vStartPos, m_vStartDir;
 	//флаг того, что мы остановились после того как выстреляли
 	//ровно столько патронов, сколько было задано в m_iQueueSize
-	bool			m_bStopedAfterQueueFired;
+	bool			m_bStopedAfterQueueFired = false;
 	//флаг того, что хотя бы один выстрел мы должны сделать
 	//(даже если очень быстро нажали на курок и вызвалось FireEnd)
 	bool			m_bFireSingleShot = false;
