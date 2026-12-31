@@ -230,15 +230,8 @@ jobs:
         with:
           fetch-depth: 0
   
-      - name: Setup compressor
-        uses: ixray-team/setup-compressor@v0.3
-        with:
-          codebase: '1.6-stcop'
-  
       - name: Generate patches
-        run: |
-          ${{ github.workspace }}/util/generate-patch.bat xrCompress.exe
-          type *.log
+        uses: ./.github/actions/generate-patches
   
       - name: Prepare assets for ${{ matrix.variant }}
         shell: pwsh
