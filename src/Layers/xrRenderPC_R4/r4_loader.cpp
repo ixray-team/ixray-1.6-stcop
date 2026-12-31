@@ -50,6 +50,8 @@ void CRender::level_Load(IReader* fs)
 	}
 	R_ASSERT(nullptr != g_pGameLevel);
 
+	GrassTerrainTint.Destroy();
+
 	// A compiled level always replaces any runtime terrain scene (procedural
 	// sandbox) still held from a previous, sectorless level.
 	DestroyRuntimeTerrainScene		();
@@ -364,6 +366,7 @@ void CRender::level_Unload()
 	HOM.Unload				();
 
 	//*** Details
+	GrassTerrainTint.Destroy();
 	Details->Unload			();
 
 	//*** Sectors

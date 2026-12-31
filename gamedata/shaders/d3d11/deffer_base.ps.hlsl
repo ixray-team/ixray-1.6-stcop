@@ -4,6 +4,9 @@
 #if defined(USE_VEHICLE_CABIN_CLIP) || defined(USE_VEHICLE_CABIN_ROOT_CLIP)
 #include "vehicle_cabin.hlsli"
 #endif
+#ifdef USE_DETAIL_TERRAIN_TINT
+#include "grass_terrain_tint.hlsli"
+#endif
 
 #ifdef EDITOR_MODE
 uniform float4 editor_selection;
@@ -91,6 +94,12 @@ void main(p_bumped_new I,
 #endif
 
     SloadNew(I, M);
+#ifdef USE_DETAIL_TERRAIN_TINT
+    [branch] if (grass_tint_options.y > 0.5f)
+    {
+        M.Color.rgb = GrassTerrainTintApply(M.Color.rgb, I.terrain_tint, GrassTerrainTintMask(I.tcdh.xy));
+    }
+#endif
 
 #ifdef USE_AREF
 	#if defined(USE_HASHED_AREF) && !defined(DETAIL_SHADOW_PASS)

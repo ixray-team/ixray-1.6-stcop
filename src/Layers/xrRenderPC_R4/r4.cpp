@@ -597,6 +597,7 @@ void CRender::destroy()
 		Device.ScopeView.SetSupported(false);
 	}
 	ScopeView.Reset();
+	GrassTerrainTint.Destroy();
 	ResetSunShadowCache();
 	DestroyRuntimeTerrainScene();
 	if (!IsSecondaryScene)
@@ -641,6 +642,7 @@ void CRender::destroy()
 
 void CRender::reset_begin() {
 	ScopeView.Reset();
+	GrassTerrainTint.Destroy();
 	ResetSunShadowCache();
 	// Its compute pass reads the scene depth target, which is recreated
 	if (Device.IsEditorMode())

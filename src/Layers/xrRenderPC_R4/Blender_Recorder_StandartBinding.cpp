@@ -13,6 +13,25 @@
 #include "../../xrEngine/date_time.h"
 #include "../../xrEngine/EngineAPI.h"
 
+namespace GrassTerrainTintBindings
+{
+	template <auto Getter>
+	class Binding final : public RHIShaderConstant::Setup
+	{
+	public:
+		void setup(RHIShaderConstant* Constant) override
+		{
+			RCache.set_c(Constant, (RImplementation.GrassTerrainTint.*Getter)());
+		}
+	};
+
+	static Binding<&GrassTerrainTintMap::GetBounds> Bounds;
+	static Binding<&GrassTerrainTintMap::GetHeightRange> HeightRange;
+	static Binding<&GrassTerrainTintMap::GetParameters> Parameters;
+	static Binding<&GrassTerrainTintMap::GetOptions> Options;
+	static Binding<&GrassTerrainTintMap::GetAdjustment> Adjustment;
+}
+
 // matrices
 class ScopePostprocessBinding final : public RHIShaderConstant::Setup
 {
@@ -867,6 +886,11 @@ void	CBlender_Compile::SetMapping()
 	r_Constant("ui_emissive_tint", &g_UIIconEmissiveTintBinding);
 	r_Constant("surface_emissive_scale", &g_SurfaceEmissiveScaleBinding);
 
+	r_Constant("grass_tint_bounds", &GrassTerrainTintBindings::Bounds);
+	r_Constant("grass_tint_height_range", &GrassTerrainTintBindings::HeightRange);
+	r_Constant("grass_tint_params", &GrassTerrainTintBindings::Parameters);
+	r_Constant("grass_tint_options", &GrassTerrainTintBindings::Options);
+	r_Constant("grass_tint_adjustment", &GrassTerrainTintBindings::Adjustment);
 	r_Constant("screen_res", &binder_screen_res);
 	r_Constant("def_aref", &binder_def_aref);
 

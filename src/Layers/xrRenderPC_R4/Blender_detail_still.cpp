@@ -105,19 +105,47 @@ void CBlender_Detail_Still::Compile	(CBlender_Compile& C)
 	switch(C.iElement)
 	{
 	case SE_R2_NORMAL_HQ:
-		uber_deffer(C, false, "deffer_detail", "deffer_base", true, 0, true);
-		C.r_Stencil(true, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
-		C.r_StencilRef(0x01);
-		C.r_CullMode(D3DCULL_NONE);
-		C.r_End();
-		break;
 	case SE_R2_NORMAL_LQ:
+	{
+		// The resource manager has already removed the atlas extension.
+		// Use a resolved path to keep different levels' masks distinct in the texture cache.
+		string_path TintMaskPath = {};
+		bool HasTintMask = false;
+		if (!RImplementation.IsSecondaryScene)
+		{
+			RImplementation.addShaderOption("USE_DETAIL_TERRAIN_TINT", "1");
+			xr_string MaskName = C.L_textures[0].c_str();
+			MaskName += "_tint";
+			HasTintMask = FS.exist(TintMaskPath, "$level$", MaskName.c_str(), ".dds") ||
+				FS.exist(TintMaskPath, _game_textures_, MaskName.c_str(), ".dds");
+			// r_dx10Texture copies its argument to a string256.
+			if (HasTintMask && xr_strlen(TintMaskPath) >= sizeof(string256))
+			{
+				Msg("! Grass terrain tint: atlas mask path too long: %s", TintMaskPath);
+				HasTintMask = false;
+			}
+			if (HasTintMask)
+			{
+				RImplementation.addShaderOption("USE_DETAIL_TINT_MASK", "1");
+			}
+		}
+
 		uber_deffer(C, false, "deffer_detail", "deffer_base", true, 0, true);
+		if (!RImplementation.IsSecondaryScene)
+		{
+			C.r_dx10Texture("s_grass_tint_color", "$user$grass_terrain_tint_color");
+			C.r_dx10Texture("s_grass_tint_height", "$user$grass_terrain_tint_height");
+			if (HasTintMask)
+			{
+				C.r_dx10Texture("s_grass_tint_mask", TintMaskPath);
+			}
+		}
 		C.r_Stencil(true, D3DCMP_ALWAYS, 0xff, 0x7f, D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
 		C.r_StencilRef(0x01);
 		C.r_CullMode(D3DCULL_NONE);
 		C.r_End();
 		break;
+	}
 	case SE_R2_DETAIL_SHADOW_HQ:
 	case SE_R2_DETAIL_SHADOW_LQ:
 		C.r_Pass("deffer_detail", "shadow_base", false);
