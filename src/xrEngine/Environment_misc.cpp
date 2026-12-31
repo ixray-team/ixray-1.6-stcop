@@ -835,12 +835,28 @@ void	CEnvironment::remove_modifier	(CEnvModifier *ptr)
 		}
 }
 
+namespace EnvironmentAmbient
+{
+	bool BuildLevelPath(const char* LevelName, string_path& Destination)
+	{
+		if (LevelName == nullptr || LevelName[0] == 0)
+		{
+			return false;
+		}
+		xr_strconcat(Destination, "environment\\ambients\\", LevelName, ".ltx");
+		return true;
+	}
+}
+
 void    CEnvironment::load_level_specific_ambients ()
 {
-	const shared_str level_name = g_pGameLevel->name();
+	const shared_str LevelName = g_pGameLevel != nullptr ? g_pGameLevel->name() : shared_str();
 
 	string_path path;
-	xr_strconcat(path, "environment\\ambients\\", level_name.c_str(), ".ltx");
+	if (!EnvironmentAmbient::BuildLevelPath(LevelName.c_str(), path))
+	{
+		return;
+	}
 
 	string_path full_path;
 	CInifile* level_ambients = new CInifile(

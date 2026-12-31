@@ -11,6 +11,7 @@
 #include "../xrEngine/device.h"
 #include "../xrEngine/x_ray.h"
 #include "../xrEngine/Autotest.h"
+#include "../xrEngine/Environment.h"
 #include "../xrEngine/FontManager.h"
 #include "../xrEngine/string_table.h"
 #include "../../xrUI/ui_base.h"
@@ -3706,6 +3707,16 @@ SELFTEST(shader_id_fallback, true)
 		return true;
 	}
 	SELFTEST_CHECK(::Render != nullptr && ::Render->ValidateShaderFallbackForTest(), "missing shader and geometry identifiers must degrade without indexing empty scene tables");
+	return true;
+}
+
+SELFTEST(ambient_without_level_name, false)
+{
+	string_path Path = {};
+	SELFTEST_CHECK(!EnvironmentAmbient::BuildLevelPath(nullptr, Path), "a missing level must skip level-specific ambience");
+	SELFTEST_CHECK(!EnvironmentAmbient::BuildLevelPath("", Path), "an unnamed level must skip level-specific ambience");
+	SELFTEST_CHECK(EnvironmentAmbient::BuildLevelPath("zaton", Path), "a named level must retain its ambience path");
+	SELFTEST_CHECK(0 == xr_strcmp(Path, "environment\\ambients\\zaton.ltx"), "the level ambience path must remain unchanged");
 	return true;
 }
 

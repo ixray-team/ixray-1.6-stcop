@@ -23,6 +23,13 @@ class CLensFlareDescriptor;
 #include "../Include/xrRender/FactoryPtr.h"
 #include "../Include/xrRender/EnvironmentRender.h"
 
+#if defined(IXRAY_UNIT_TEST)
+namespace EnvironmentAmbient
+{
+	ENGINE_API bool BuildLevelPath(const char* LevelName, string_path& Destination);
+}
+#endif
+
 // t-defs
 class ENGINE_API	CEnvModifier
 {
