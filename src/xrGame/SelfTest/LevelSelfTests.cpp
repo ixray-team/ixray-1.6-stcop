@@ -3709,6 +3709,17 @@ SELFTEST(shader_id_fallback, true)
 	return true;
 }
 
+SELFTEST(mesh_buffer_id_independence, true)
+{
+	if (!psDeviceFlags.test(rsR4))
+	{
+		Msg("* [selftest] mesh_buffer_id_independence: not applicable to the active renderer");
+		return true;
+	}
+	SELFTEST_CHECK(::Render != nullptr && ::Render->ValidateMeshBufferBasesForTest(), "vertex and index buffer identifiers must resolve their own pool bases for normal and alternate meshes");
+	return true;
+}
+
 SELFTEST(bullet_range_exhaustion, false)
 {
 	class CBulletManagerProbe final : public CBulletManager

@@ -277,6 +277,14 @@ public:
 	IRHIBuffer*			getIB						(int id, bool	_alt=false);
 	u32					getVB_Base					(int id, bool	_alt=false)	{ const auto& base = _alt ? xVBBase : nVBBase; return id >= 0 && id < int(base.size()) ? base[id] : 0; }
 	u32					getIB_Base					(int id, bool	_alt=false)	{ const auto& base = _alt ? xIBBase : nIBBase; return id >= 0 && id < int(base.size()) ? base[id] : 0; }
+	void ResolveMeshBufferBases(u32 VertexBufferID, u32 IndexBufferID, u32& VertexBase, u32& IndexBase, bool Alternative = false)
+	{
+		VertexBase += getVB_Base(VertexBufferID, Alternative);
+		IndexBase += getIB_Base(IndexBufferID, Alternative);
+	}
+#if defined(IXRAY_UNIT_TEST)
+	bool ValidateMeshBufferBasesForTest() override;
+#endif
 	FSlideWindowItem*				getSWI						(int id);
 	IRender_Portal*					getPortal					(int id);
 	IRender_Sector*					getSectorActive				();

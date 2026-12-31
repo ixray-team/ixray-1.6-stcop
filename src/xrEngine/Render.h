@@ -482,6 +482,7 @@ public:
 	virtual bool ValidateMotionPoolLifetimeForTest() { return false; }
 	virtual bool ValidateParticleStorageForTest() { return false; }
 	virtual bool ValidateShaderFallbackForTest() { return false; }
+	virtual bool ValidateMeshBufferBasesForTest() { return false; }
 	virtual bool ValidateStaticLightSourceInvalidationForTest() { return false; }
 	virtual bool ValidateStaticLightDeactivationForTest() { return false; }
 	virtual bool ValidateSamplerStatesForTest() { return false; }

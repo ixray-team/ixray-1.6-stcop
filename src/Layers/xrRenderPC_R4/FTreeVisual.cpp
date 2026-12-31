@@ -46,6 +46,7 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 	{
 		// verts
 		u32 ID				= data->r_u32				();
+		const u32 VertexBufferID = ID;
 		vBase				= data->r_u32				();
 		vCount				= data->r_u32				();
 		vFormat				= RImplementation.getVB_Format	(ID, &FormatSize);
@@ -69,9 +70,8 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 			return;
 		}
 		p_rm_Vertices->AddRef();
-		vBase				+= RImplementation.getVB_Base	(ID);
 		p_rm_Indices->AddRef	();
-		iBase				+= RImplementation.getIB_Base	(ID);
+		RImplementation.ResolveMeshBufferBases(VertexBufferID, ID, vBase, iBase);
 	}
 
 	// load tree-def

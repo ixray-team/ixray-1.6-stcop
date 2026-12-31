@@ -35,6 +35,7 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 	{
 		// verts
 		u32 ID				= data->r_u32					();
+		const u32 VertexBufferID = ID;
 		vBase				= data->r_u32					();
 		vCount				= data->r_u32					();
 
@@ -47,7 +48,6 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			return;
 		}
 		p_rm_Vertices->AddRef	();
-		vBase				+= RImplementation.getVB_Base	(ID);
 
 		vFormat				= RImplementation.getVB_Format	(ID, &FormatSize);
 		loaded_v			= true;
@@ -66,7 +66,7 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			return;
 		}
 		p_rm_Indices->AddRef();
-		iBase				+= RImplementation.getIB_Base	(ID);
+		RImplementation.ResolveMeshBufferBases(VertexBufferID, ID, vBase, iBase);
 		// check for fast-vertices
 		if (LightingModeIsDynamicRender() && data->find_chunk(OGF_FASTPATH))
 		{
@@ -80,6 +80,7 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			RHIInputElementDesc* fmt = 0;
 			size_t fmtSize = 0;
 			ID = def().r_u32();
+			const u32 FastVertexBufferID = ID;
 			m_fast->vBase = def().r_u32();
 			m_fast->vCount = def().r_u32();
 
@@ -102,9 +103,8 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			else
 			{
 				m_fast->p_rm_Vertices->AddRef();
-				m_fast->vBase += RImplementation.getVB_Base(ID, true);
 				m_fast->p_rm_Indices->AddRef();
-				m_fast->iBase += RImplementation.getIB_Base(ID, true);
+				RImplementation.ResolveMeshBufferBases(FastVertexBufferID, ID, m_fast->vBase, m_fast->iBase, true);
 				m_fast->rm_geom.create(fmt, fmtSize, m_fast->p_rm_Vertices, m_fast->p_rm_Indices);
 			}
 		}

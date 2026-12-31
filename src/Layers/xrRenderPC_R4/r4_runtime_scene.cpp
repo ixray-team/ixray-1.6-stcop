@@ -380,6 +380,28 @@ bool CRender::GetRuntimeGeometryLayoutForTest(IRenderVisual* visual, SRuntimeGeo
 	layout.IndexOffset = mesh->rm_geom->ib_offset;
 	return true;
 }
+bool CRender::ValidateMeshBufferBasesForTest()
+{
+	CRender Probe;
+	Probe.nVBBase = { 0, 65531, 131063, 196593 };
+	Probe.xVBBase = Probe.nVBBase;
+	Probe.nIBBase = { 0, 1048572, 2097144, 3145719 };
+	Probe.xIBBase = Probe.nIBBase;
+	auto Check = [&Probe](bool Alternative)
+	{
+		u32 VertexBase = 40010;
+		u32 IndexBase = 964065;
+		Probe.ResolveMeshBufferBases(2, 3, VertexBase, IndexBase, Alternative);
+		if (VertexBase != 171073 || IndexBase != 4109784)
+		{
+			Msg("! [selftest] mesh buffer bases: vertex=%u expected=171073 index=%u expected=4109784", VertexBase, IndexBase);
+			return false;
+		}
+		return true;
+	};
+	return Check(false) && Check(true);
+}
+
 bool CRender::ValidateShaderFallbackForTest()
 {
 	CRender probe;
