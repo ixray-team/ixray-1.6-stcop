@@ -24,6 +24,7 @@ public:
 		xr_vector<FVF::LIT>	verts;
 		Flags8				flags;
 		float				ttl;
+		float				LifeTime; // ttl at the start
 		xr_shared_ptr<StaticWallmarkHandle::CWallmarkHandle> handler;
 	};
 
@@ -102,6 +103,7 @@ private:
 	static_wallmark*	AddWallmark_internal	(const Fvector& Normal, ref_shader hTexture, IMatrixBuilder& matrix_builder, Flags8 WMFlags, float Simil, bool ReplaceSimilar, const Fvector* SourceFace = nullptr);
 
 	static_wallmark*	static_wm_allocate		();
+	void				LimitTimedMarks			(ref_shader Shader, const static_wallmark* Newest);
 	void				static_wm_render		(static_wallmark*	W, FVF::LIT* &V);
 	void				static_wm_destroy		(static_wallmark*	W	);
 
@@ -117,8 +119,9 @@ public:
 	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float sz, Flags8 flags, bool UseCameraDirection = false, float Simil = 0.02f, bool ReplaceSimilar = true);
 	// Oriented marks cover a rectangular footprint: halfWidth across and
 	// halfLength along direction in the plane of Normal. Used by tire trails
-	// to span the distance travelled between physics steps.
-	static_wallmark*	AddOrientedStaticWallmark	(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil = 0.02f, bool ReplaceSimilar = true);
+	// to span the distance travelled between physics steps. Marks with a LifeTime of
+	// their own (footprints) are limited in number, the oldest one gives way.
+	static_wallmark*	AddOrientedStaticWallmark	(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil = 0.02f, bool ReplaceSimilar = true, float LifeTime = 0.0f);
 	static_wallmark*	AddStaticWallmark		(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float w, float h, float r, Flags8 flags);
 	void				AddSkeletonWallmark		(intrusive_ptr<CSkeletonWallmark> wm);
 	void				AddSkeletonWallmark		(const Fmatrix* xf, CKinematics* obj, ref_shader& sh, const Fvector& start, const Fvector& dir, float size, const SkeletonBulletHit* Hit = nullptr);

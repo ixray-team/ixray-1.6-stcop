@@ -5,6 +5,7 @@
 #include "Level.h"
 #include "GamePersistent.h"
 #include "material_manager.h"
+#include "Footprints.h"
 #include "ik/IKLimbsController.h"
 #include "../xrEngine/Rain.h"
 
@@ -157,8 +158,8 @@ void CStepManager::reload(const char* section)
 	// reload foot bones
 	for (u32 i = 0; i < MAX_LEGS_COUNT; i++) m_foot_bones[i] = BI_NONE;
 	reload_foot_bones	();
+	Footprints			= CFootprints::Create(section);
 
-	
 	m_time_anim_started	= 0;
 	m_blend				= nullptr;
 }
@@ -212,6 +213,11 @@ void CStepManager::update(bool b_hud_view)
 {
 	PROF_EVENT("Step Manager")
 
+	if (Footprints != nullptr && Footprints->GetStride() > 0.0f)
+	{
+		UpdateStride();
+	}
+
 	if (m_step_info.disable)	return;
 	if (!m_blend)				return;
 
@@ -263,6 +269,11 @@ void CStepManager::update(bool b_hud_view)
 			if (object)
 			{
 				object->FootStepCallback(m_step_info.params.step[i].power, b_play, is_on_ground(), b_hud_view);
+			}
+
+			if (Footprints != nullptr && Footprints->GetStride() <= 0.0f && is_on_ground())
+			{
+				PlaceFootprint(ELegType(i));
 			}
 
 			// Играть партиклы
@@ -328,6 +339,81 @@ Fvector	CStepManager::get_foot_position(ELegType leg_type)
 	global_transform.mul_43(m_object->XFORM(), bone_transform);
 
 	return global_transform.c;
+}
+
+void CStepManager::UpdateStride()
+{
+	constexpr float MaxJump = 3.0f; // farther in one update is a teleport
+
+	const Fvector& Position = m_object->Position();
+	const float Passed = Fvector2().set(Position.x - LastStridePoint.x, Position.z - LastStridePoint.z).magnitude();
+
+	// No legs animation: the creature sits in a vehicle
+	if (m_blend == nullptr || Passed > std::max(MaxJump, Footprints->GetStride() * 2.0f))
+	{
+		LastStridePoint = Position;
+		return;
+	}
+
+	if (Passed < Footprints->GetStride() || !is_on_ground())
+	{
+		return;
+	}
+
+	LastStridePoint = Position;
+	StrideLeft = !StrideLeft;
+
+	if (Footprints->IsNear(Position))
+	{
+		Fvector Body = m_object->XFORM().k;
+		Body.y = 0.0f;
+		Body.normalize_safe();
+		Footprints->Place(Position, Body, StrideLeft, m_object);
+	}
+}
+
+void CStepManager::PlaceFootprint(ELegType Leg)
+{
+	const u16 FootBone = m_foot_bones[Leg];
+	if (FootBone == BI_NONE || !Footprints->IsNear(m_object->Position()))
+	{
+		return;
+	}
+
+	IKinematics* Kinematics = PKinematics(m_object->Visual());
+	Kinematics->CalculateBones();
+
+	Fvector Body = m_object->XFORM().k;
+	Body.y = 0.0f;
+	Body.normalize_safe();
+
+	const Fvector Foot = get_foot_position(Leg);
+	Fvector Direction = Body;
+
+	// Feet are turned out a little: from the ankle to the toes when the skeleton has them. The turn is limited,
+	// because a step may come while the legs still blend from a standing pose with a foot set aside.
+	constexpr float MaxTurn = 0.2f; // about 12 degrees
+
+	const CBoneData& Bone = Kinematics->LL_GetData(FootBone);
+	if (!Bone.children.empty())
+	{
+		Fvector Toe;
+		m_object->XFORM().transform_tiny(Toe, Kinematics->LL_GetBoneInstance(Bone.children.front()->GetSelfID()).mTransform.c);
+		Toe.sub(Foot);
+		Toe.y = 0.0f;
+		if (Toe.square_magnitude() > _sqr(0.03f))
+		{
+			Toe.normalize();
+			if (Toe.dotproduct(Body) > 0.0f)
+			{
+				const Fvector Right = Fvector().set(Body.z, 0.0f, -Body.x);
+				Direction.mad(Right, std::clamp(Toe.dotproduct(Right), -MaxTurn, MaxTurn));
+				Direction.normalize();
+			}
+		}
+	}
+
+	Footprints->Place(Foot, Direction, Leg == eFrontLeft || Leg == eBackLeft, m_object);
 }
 
 void CStepManager::load_foot_bones(CInifile::Sect& data)

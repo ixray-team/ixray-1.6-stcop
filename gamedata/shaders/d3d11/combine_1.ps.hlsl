@@ -60,6 +60,21 @@ float4 main(PSInputFullscreen I) : SV_Target
     float3 Ambient = AmbientLightingLegcay(O.View, O.Normal, O.Color, O.Material, O.Gloss, O.Hemi);
 #endif
 
+#ifdef HUD_FILL_LIGHT
+	// Hands and weapons keep a faint light of their own, otherwise they are a black silhouette at night
+	if (O.Depth < 0.02f)
+	{
+		float WorldUp = mul((float3x3)m_invV, O.Normal.xyz).y;
+		float Fill = HUD_FILL_LIGHT * (0.7f + 0.3f * WorldUp);
+		Fill *= rcp(1.0f + 4.0f * L_hemi_color.y); // less by day
+	#ifdef USE_LEGACY_LIGHT
+		Ambient += (O.Color + O.Gloss * 0.1f) * Fill; // dark metal is seen only by its gloss
+	#else
+		Ambient += O.Color * Fill;
+	#endif
+	}
+#endif
+
 	float3 Color = Occ * Ambient + Light;
 	
     float Fog = saturate(O.ViewDist * fog_params.w + fog_params.x);

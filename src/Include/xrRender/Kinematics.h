@@ -187,9 +187,39 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 		float BackWeight = 1.f;
 		float FrontWeight = 1.f;
 	};
+	// Finite obstacle footprint in bind space. One normalized displacement
+	// per sample, with a zero border outside the lattice.
+	struct BodyDentPatch
+	{
+		static constexpr int Columns = 21;
+		static constexpr int Rows = 15;
+		static constexpr int Count = Columns * Rows;
+		Fvector Right{};
+		float StepX = 0.f;
+		float StepY = 0.f;
+		u8 Depth[Count]{};
+		// Finite wall constraint in millimetres along the inward axis from
+		// the patch origin. Zero means no constraint, including at holes.
+		// Preserve fractional millimetres across incremental repairs.
+		// DNT5 still stores a packed array of u16 millimetres.
+		float Stop[Count]{};
+
+		bool HasStop() const
+		{
+			for (float Value : Stop)
+			{
+				if (Value > 0.f)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+	};
 	struct BodyDent
 	{
 		BodyDentSpan Span;
+		xr_shared_ptr<const BodyDentPatch> Patch;
 		Fvector Center{};
 		Fvector Offset{};
 		float Radius = 0.f;
@@ -197,6 +227,9 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	};
 	struct BodyDentSettings
 	{
+		static constexpr float MaxRandomness = 12.f;
+		static constexpr float MaxBulge = 6.f;
+		static constexpr float MaxSpread = 6.f;
 		float MaxOffset = 0.f;
 		float RadiusFactor = 1.f;
 		float Randomness = 0.f;
@@ -204,6 +237,13 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 		float Spread = 0.f;
 		float GlassLimit = 0.f;
 	};
+	// Frontmost point on the deformable mesh, relative to the contact plane.
+	struct BodyDentProfile
+	{
+		float Rest[BodyDentPatch::Count];
+		float Current[BodyDentPatch::Count];
+	};
+	virtual bool GetBodyDentProfile(const BodyDent& Impact, const BodyDentPatch& Patch, const xr_vector<BodyDent>& Previous, BodyDentProfile& Profile) const { return false; }
 	struct BodyDentWheel
 	{
 		u16 Bone;
@@ -335,6 +375,8 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	};
 	virtual xr_vector<BodyDentGlassBreak> SetBodyDents(const xr_vector<BodyDent>& Dents, xr_vector<BodyDentLight>& Lights, xr_vector<BodyDentHinge>& Hinges, xr_vector<u8>* CrushedPanes = nullptr) { return {}; }
 	virtual bool GetGlassPaneSize(u32 Pane, Fvector& Size) const { return false; }
+	// Bind-space pane center with body deformation, before bone/world transforms.
+	virtual bool GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const { return false; }
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

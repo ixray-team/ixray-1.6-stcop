@@ -188,7 +188,7 @@ void CRender::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float
 	}
 }
 
-void CRender::add_OrientedStaticWallmark(IWallMarkArray* pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil, bool ReplaceSimilar)
+void CRender::add_OrientedStaticWallmark(IWallMarkArray* pArray, const Fvector& P, float halfWidth, float halfLength, const Fvector& direction, const CDB::TRI& T, Fvector* V, float Simil, bool ReplaceSimilar, float LifeTime)
 {
 	if (T.suppress_wm || Wallmarks == nullptr || V == nullptr)
 	{
@@ -206,7 +206,7 @@ void CRender::add_OrientedStaticWallmark(IWallMarkArray* pArray, const Fvector& 
 	Fvector N;
 	N.mknormal(V[0], V[1], V[2]);
 	ref_shader& Shader = *pShader;
-	Wallmarks->AddOrientedStaticWallmark(N, P, &*Shader, halfWidth, halfLength, direction, V, Flags8(StaticWallmarkHandle::flTimeToLive), Simil, ReplaceSimilar);
+	Wallmarks->AddOrientedStaticWallmark(N, P, &*Shader, halfWidth, halfLength, direction, V, Flags8(StaticWallmarkHandle::flTimeToLive), Simil, ReplaceSimilar, LifeTime);
 }
 
 StaticWallmarkHandle::WallmarkHandlePtr CRender::add_DynamicWallmark(const wm_shader& S, const Fvector& P, float w, float h, float r, const CDB::TRI& T, Fvector* V)

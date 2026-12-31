@@ -26,6 +26,7 @@ public:
 		// Seat-local escape yaw of the visible body and the hand model root.
 		float VisualRotation = 0.f;
 		float SteerAngle = 0.f;
+		bool SteeringAnimation = true;
 		// True while the car is inside transmission_switch_delay.
 		bool TransmissionSwitching = false;
 		// True when the switch is between a forward gear and reverse.

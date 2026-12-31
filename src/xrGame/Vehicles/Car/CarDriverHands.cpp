@@ -3682,6 +3682,17 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 
 	Fmatrix WheelWorld;
 	CarKinematics->LL_GetBoneWorldTransform(SteerBone, Params.CarXform, WheelWorld);
+	if (!Params.SteeringAnimation)
+	{
+		// A zero angle alone still follows the animated steering-wheel bone.
+		// Keep the grips in the wheel's neutral frame instead.
+		xr_vector<Fmatrix> CarBind;
+		CarKinematics->LL_GetBindTransform(CarBind);
+		if (SteerBone < CarBind.size())
+		{
+			WheelWorld.mul_43(Params.CarXform, CarBind[SteerBone]);
+		}
+	}
 
 	Fmatrix GearWorld = WheelWorld;
 	if (GearBone != BI_NONE && GearBone < CarKinematics->LL_BoneCount())
@@ -3712,7 +3723,7 @@ void CCarDriverHands::Update(const SFrameParams& Params)
 		CalibrateHandOffsets(WheelNeutralInGrip, Params.CarSection);
 	}
 
-	const float WheelAngle = Params.SteerAngle * (SteerFactored ? SteerFactor * rs_car_steer_factor : 1.f);
+	const float WheelAngle = Params.SteeringAnimation ? Params.SteerAngle * (SteerFactored ? SteerFactor * rs_car_steer_factor : 1.f) : 0.f;
 	UpdateGearState(Params.CarSection, Params.TransmissionSwitching, Params.ReverseSwitching, Params.TransmissionSwitchEnd, WheelAngle, Dt);
 	UpdateRegrip(WheelAngle, Params.CarSection);
 	UpdateFingerStates(Dt, WheelAngle);

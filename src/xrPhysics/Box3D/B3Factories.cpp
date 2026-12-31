@@ -380,10 +380,10 @@ void DamageReceiverCollisionCallback(bool& do_colide, bool bo1, CPHContact& cont
 	const float Power = ContactEnergy(Native) * DamagerFactor / Sum;
 	// Manifold hits already carry pre-solve point speed. Only the fallback
 	// uses live velocities and needs a separate visual estimate.
-	if (Native.ApproachSpeed < 0.f && Receiver->WantsPointImpact(SelfGeom->BoneId))
+	if (Receiver->WantsPointImpact(SelfGeom->BoneId))
 	{
-		const float PointPower = ContactEnergy(Native, true) * DamagerFactor / Sum;
-		Receiver->CollisionHitWithPointPower(SourceId, SelfGeom->BoneId, Power, Native.Normal, Pos, PointPower);
+		const float PointPower = Native.ApproachSpeed < 0.f ? ContactEnergy(Native, true) * DamagerFactor / Sum : Power;
+		Receiver->CollisionHitWithPointPower(SourceId, SelfGeom->BoneId, Power, Native.Normal, Pos, PointPower, &contact, bo1);
 	}
 	else
 	{

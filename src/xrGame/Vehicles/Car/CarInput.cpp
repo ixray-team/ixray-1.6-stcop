@@ -61,6 +61,51 @@ static bool IsActionKeyHeld(EGameActions Action)
 	return IsDown(Key0) || IsDown(Key1);
 }
 
+bool CCar::DriverControlsRestricted() const
+{
+	return PersonalWeaponRestrictDriverControls && IsDriverSeat() && PersonalWeaponPoseWanted();
+}
+
+bool CCar::PersonalWeaponBlocksDriverAction(int Action) const
+{
+	if (!DriverControlsRestricted())
+	{
+		return false;
+	}
+
+	switch (Action)
+	{
+	case kENGINE:
+	case kTRANSMISSION_UP:
+	case kTRANSMISSION_DOWN:
+	case kBOOST:
+	case kSIGNAL:
+	case kDROP:
+	case kTORCH:
+	case kL_STRAFE:
+	case kR_STRAFE:
+		return true;
+	default:
+		return false;
+	}
+}
+
+void CCar::UpdatePersonalWeaponDriverControls()
+{
+	const bool Restricted = DriverControlsRestricted();
+	if (Restricted && !DriverControlsWereRestricted)
+	{
+		// Do not release either pedal: that can select reverse or cancel braking.
+		SetSteeringInput(false, false);
+		TrackSteering = 0.f;
+		m_steer_boost = 0.f;
+		b_nitro_engage = false;
+		b_auto_transmission_stop = false;
+		m_car_sound->Horn(false);
+	}
+	DriverControlsWereRestricted = Restricted;
+}
+
 void CCar::PanFifthCamera(float Horizontal, float Vertical)
 {
 	Fvector Target;
@@ -168,6 +213,11 @@ void CCar::OnMouseWheel(int direction)
 void CCar::OnKeyboardPress(int cmd)
 {
 	if (!IsMyCar() && !g_dedicated_server)								return;
+	UpdatePersonalWeaponDriverControls();
+	if (PersonalWeaponBlocksDriverAction(CarInputAction(cmd)))
+	{
+		return;
+	}
 	if (OwnerActor() && OwnerActor()->HasPdaHud() && CarInputAction(cmd) != kDETECTOR)
 	{
 		return;
@@ -356,6 +406,11 @@ void	CCar::OnKeyboardHold(int cmd)
 	{
 		return;
 	}
+	UpdatePersonalWeaponDriverControls();
+	if (PersonalWeaponBlocksDriverAction(CarInputAction(cmd)))
+	{
+		return;
+	}
 	if (OwnerActor() && OwnerActor()->HasPdaHud())
 	{
 		const auto Action = CarInputAction(cmd);
@@ -416,7 +471,8 @@ void	CCar::OnKeyboardHold(int cmd)
 	// Both yaw assists assume every tire can transmit the extra yaw. A broken
 	// (punctured) wheel removes that assumption, so they stay off until the
 	// wheel is repaired.
-	const bool SteerBoostAllowed = !HasBrokenWheel();
+	const bool Pivot = IsTrackPivot();
+	const bool SteerBoostAllowed = !Pivot && !HasBrokenWheel();
 
 	if (GetSpeedKmH() > m_steer_speed_boost_threshold)
 	{
@@ -520,7 +576,7 @@ void	CCar::OnKeyboardHold(int cmd)
 	{
 		m_pPhysicsShell->Enable();
 
-		if (m_pPhysicsShell->get_ElementByStoreOrder(0) && mb_traction)
+		if (!Pivot && m_pPhysicsShell->get_ElementByStoreOrder(0) && mb_traction)
 		{
 			if (GetSpeedKmH() > m_steer_speed_boost_threshold)
 			{
@@ -838,6 +894,11 @@ void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 
 	if (id == 0)
 	{
+		UpdatePersonalWeaponDriverControls();
+		if (DriverControlsRestricted())
+		{
+			return;
+		}
 		// A stick can change sign without a sampled zero in between.
 		if (!fis_zero(value.x))
 		{
@@ -915,6 +976,11 @@ void CCar::OnGamepadKeyPress(int id)
 {
 	if (!IsMyCar() && !g_dedicated_server)
 		return;
+	UpdatePersonalWeaponDriverControls();
+	if (PersonalWeaponBlocksDriverAction(CarInputAction(id)))
+	{
+		return;
+	}
 	if (OwnerActor() && OwnerActor()->HasPdaHud())
 	{
 		return;

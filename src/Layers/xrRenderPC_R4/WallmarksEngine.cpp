@@ -176,6 +176,7 @@ CWallmarksEngine::static_wallmark*	CWallmarksEngine::static_wm_allocate		()
 	else { W = static_pool.back(); static_pool.pop_back(); }
 
 	W->ttl				= ps_r__WallmarkTTL;
+	W->LifeTime			= ps_r__WallmarkTTL;
 	W->verts.clear		();
 	return W;
 }
@@ -184,10 +185,38 @@ void		CWallmarksEngine::static_wm_destroy		(CWallmarksEngine::static_wallmark*	W
 {
 	static_pool.push_back	(W);
 }
+
+void CWallmarksEngine::LimitTimedMarks(ref_shader Shader, const static_wallmark* Newest)
+{
+	constexpr size_t MaxTimedMarks = 1024;
+
+	wm_slot* Slot = FindSlot(Shader);
+	if (Slot == nullptr || Slot->static_items.size() <= MaxTimedMarks)
+	{
+		return;
+	}
+
+	StaticWMVec& Items = Slot->static_items;
+	StaticWMVecIt Oldest = Items.end();
+	for (StaticWMVecIt It = Items.begin(); It != Items.end(); ++It)
+	{
+		if (*It != Newest && (*It)->handler == nullptr && (Oldest == Items.end() || (*It)->ttl < (*Oldest)->ttl))
+		{
+			Oldest = It;
+		}
+	}
+
+	if (Oldest != Items.end())
+	{
+		static_wm_destroy(*Oldest);
+		*Oldest = Items.back();
+		Items.pop_back();
+	}
+}
 // render
 void		CWallmarksEngine::static_wm_render		(CWallmarksEngine::static_wallmark*	W, FVF::LIT* &V)
 {
-	float		a		= 1-(W->ttl/ps_r__WallmarkTTL);
+	float		a		= 1-(W->ttl/W->LifeTime);
 	int			aC		= iFloor	( a * 255.f);	clamp	(aC,0,255);
 	u32			C		= color_rgba(128,128,128,aC);
 	FVF::LIT*	S		= &*W->verts.begin	();
@@ -396,7 +425,7 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddStaticWallmark(const Fve
 	return result;
 }
 
-CWallmarksEngine::static_wallmark* CWallmarksEngine::AddOrientedStaticWallmark(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil, bool ReplaceSimilar)
+CWallmarksEngine::static_wallmark* CWallmarksEngine::AddOrientedStaticWallmark(const Fvector& Normal, const Fvector &contact_point, ref_shader hTexture, float halfWidth, float halfLength, const Fvector& direction, const Fvector* SourceFace, Flags8 flags, float Simil, bool ReplaceSimilar, float LifeTime)
 {
 	// optimization cheat: don't allow wallmarks more than 100 m from viewer/actor
 	if (!flags.test(StaticWallmarkHandle::flForceSpawn) && contact_point.distance_to_sqr(Device.vCameraPosition) > _sqr(100.f))
@@ -409,6 +438,12 @@ CWallmarksEngine::static_wallmark* CWallmarksEngine::AddOrientedStaticWallmark(c
 	// Physics may add wallmarks in parallel with rendering
 	lock.Enter				();
 	auto result = AddWallmark_internal(Normal, hTexture, builder, flags, Simil, ReplaceSimilar, SourceFace);
+	if (result != nullptr && LifeTime > 0.0f)
+	{
+		result->ttl = LifeTime;
+		result->LifeTime = LifeTime;
+		LimitTimedMarks(hTexture, result);
+	}
 	lock.Leave				();
 	return result;
 }

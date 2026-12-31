@@ -489,10 +489,14 @@ void SceneBuilder::Clear ()
 	l_face_it = 0;
 	l_verts.clear();
 	l_faces.clear();
+	l_faces_extra.clear();
 	l_smgroups.clear();
 
 	l_mu_models.clear		();
 	l_mu_refs.clear			();
+	l_mu_mesh_lods.clear();
+	l_mu_collsions.clear();
+	l_mu_refs_debug.clear();
 	l_lods.clear			();
 	l_light_static.clear	();
 	l_light_dynamic.clear	();
@@ -501,6 +505,7 @@ void SceneBuilder::Clear ()
 	l_shaders.clear			();
 	l_shaders_xrlc.clear	();
 	l_materials.clear		();
+	l_materials_shared.clear();
 	l_vnormals.clear		();
 	l_glows.clear			();
 	l_portals.clear			();

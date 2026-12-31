@@ -69,7 +69,8 @@ static LRESULT CALLBACK CustomWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 
     case WM_NCACTIVATE:
         // lParam = -1 → запретить перерисовку non-client area
-        return DefWindowProc(hwnd, msg, wParam, -1);
+        // SDL must see this message: it tracks the keyboard focus by it, and key events without a focused window are lost
+        return CallWindowProc(g_OriginalWndProc, hwnd, msg, wParam, -1);
     case WM_APP+1: //IX_RESTORE
     {
         break;

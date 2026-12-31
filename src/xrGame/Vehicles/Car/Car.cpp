@@ -604,9 +604,9 @@ void CCar::Load(const char* section)
 		DentSettings.GlassLimit = ReadDentSetting("body_deformation_glass_limit", 0.f, 0.f, flt_max);
 		DentSettings.MaxOffset = ReadDentSetting("body_deformation_max_offset", 0.f, 0.f, flt_max);
 		DentSettings.RadiusFactor = ReadDentSetting("body_deformation_radius_factor", 1.f, 0.1f, 4.f);
-		DentSettings.Randomness = ReadDentSetting("body_deformation_randomness", 0.f, 0.f, 4.f);
-		DentSettings.Bulge = ReadDentSetting("body_deformation_bulge", 0.f, 0.f, 2.f);
-		DentSettings.Spread = ReadDentSetting("body_deformation_spread", 0.f, 0.f, 2.f);
+		DentSettings.Randomness = ReadDentSetting("body_deformation_randomness", 0.f, 0.f, IKinematics::BodyDentSettings::MaxRandomness);
+		DentSettings.Bulge = ReadDentSetting("body_deformation_bulge", 0.f, 0.f, IKinematics::BodyDentSettings::MaxBulge);
+		DentSettings.Spread = ReadDentSetting("body_deformation_spread", 0.f, 0.f, IKinematics::BodyDentSettings::MaxSpread);
 	}
 	SpatialComponent->type |= ESPATIAL_TYPE::VISIBLEFORAI;
 	SpatialComponent->type |= ESPATIAL_TYPE::REACTTOSOUND;
@@ -900,13 +900,14 @@ void CarTraceStats::Publish(CLevel& Owner)
 	const u32 Boxes = Take(WaterBoxes);
 	const u32 StaticRays = Rays + Take(OtherRays);
 	const u32 StaticBoxes = Boxes + Take(OtherBoxes);
-	string512 Text;
+	string1024 Text;
 	xr_sprintf(Text, "frame=%u viewer=%u cars=%u activeShells=%u awake=%u sleeping=%u activeWheels=%u wakes=%u sleeps=%u "
 		"physicsUpdates=%u sleepingWheelUpdates=%u contacts=%u bodyContacts=%u wheelContacts=%u staticQueries=%u staticRays=%u staticBoxes=%u waterBoxes=%u waterRays=%u "
-		"waterSplashRequests=%u skidParticleRequests=%u",
+		"waterSplashRequests=%u skidParticleRequests=%u dentQueries=%u dentTriangles=%u dentShapes=%u dentPatches=%u dentFallbacks=%u",
 		Device.dwFrame, u32(Owner.IsParallel()), Total, Awake + Sleeping, Awake, Sleeping, Wheels, Wakes, Sleeps,
 		Take(PhysicsUpdates), SleepingUpdates, Body + Wheel, Body, Wheel, StaticRays + StaticBoxes, StaticRays, StaticBoxes, Boxes, Rays,
-		Take(WaterSplashRequests), Take(SkidParticleRequests));
+		Take(WaterSplashRequests), Take(SkidParticleRequests), Take(DentQueries), Take(DentTriangles), Take(DentShapes),
+		Take(DentPatches), Take(DentFallbacks));
 	g_TraceRecorder.ScopeText(Text);
 	Recording = true;
 }
@@ -1797,6 +1798,14 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.MaxRpm = m_max_rpm;
 	Telemetry.EngineGaugeScale = GetDriveFeedback().Pitch;
 	Telemetry.FuelRatio = m_fuel_tank > EPS ? m_fuel / m_fuel_tank : 0.f;
+	Telemetry.WheelCount = m_wheels_map.size();
+	for (const auto& WheelEntry : m_wheels_map)
+	{
+		if (!WheelEntry.second.IsBroken())
+		{
+			++Telemetry.IntactWheelCount;
+		}
+	}
 	Telemetry.BrakeElapsed = Device.fTimeGlobal - m_break_start;
 	Telemetry.BrakeTime = m_break_time;
 	Telemetry.TransmissionSwitchDelay = m_transmission_switch_delay;
@@ -2119,7 +2128,8 @@ void CCar::UpdateDriverHands()
 	Params.CarXform = XFORM();
 	Params.SeatXform.mul_43(XFORM(), m_sits_transforms);
 	Params.VisualRotation = m_driver_first_person_escape_rotation;
-	Params.SteerAngle = VisualSteerAngle;
+	Params.SteeringAnimation = DriverSteeringAnimation;
+	Params.SteerAngle = DriverSteeringAnimation ? VisualSteerAngle : 0.f;
 
 	const float EffectiveSwitchDelay = m_transmission_switch_delay * (m_nitro_engage ? m_nitro_switch_boost : 1.f);
 	Params.TransmissionSwitching = IsTransmissionSwitching();
@@ -2407,6 +2417,7 @@ void CCar::UpdateEx			(float fov)
 	}
 	UpdateGunnerState();
 	ApplyWeaponPolicy();
+	UpdatePersonalWeaponDriverControls();
 
 	// The seated full-body pose changes when a personal weapon is drawn or
 	// holstered. Rebuild the seat animation only on that transition.
@@ -3109,11 +3120,13 @@ bool CCar::DamageBulletGlass(u32 Pane, float Power)
 	return Model && BulletGlass.Hit(*Model, Pane, Power);
 }
 
-bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
+bool CCar::PlayGlassBreakParticles(u32 Pane)
 {
 	IKinematics* Model = PKinematics(Visual());
 	Fvector Size;
-	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size))
+	Fvector Position;
+	u16 Bone = BI_NONE;
+	if (g_dedicated_server || !Model || !Model->GetGlassPaneSize(Pane, Size) || !Model->GetGlassPaneCenter(Pane, Position, Bone))
 	{
 		return false;
 	}
@@ -3121,7 +3134,7 @@ bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
 	// Use only the shard emitters. The parent groups also throw sparks and metal.
 	constexpr const char* Large = "vehiclefx\\effects\\genericimpact_glassdebris_01";
 	constexpr const char* Small = "vehiclefx\\effects\\genericimpact_glassdebris_02";
-	constexpr float LargePaneDiagonal = 1.f;
+	constexpr float LargePaneDiagonal = 0.5f;
 	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
 	const char* Effect = IsLarge ? Large : Small;
 	if (!ParticleEffectExists(Effect))
@@ -3139,7 +3152,10 @@ bool CCar::PlayGlassBreakParticles(u32 Pane, u16 Bone, const Fvector& Position)
 	if (Bone < Model->LL_BoneCount() && Model->LL_GetBoneVisible(Bone))
 	{
 		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_dir(Span);
+		Model->LL_GetBoneInstance(Bone).mRenderTransform.transform_tiny(Position);
 	}
+	Position.add(DoorDentOffset(*Model, Bone));
+	XFORM().transform_tiny(Position);
 	XFORM().transform_dir(Span);
 	Span.y = 0.f;
 	Fmatrix Transform;
@@ -4186,6 +4202,7 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 		}
 	}
 	PersonalWeaponAim = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_aim", PersonalWeaponAim);
+	PersonalWeaponRestrictDriverControls = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_restrict_driver_controls", PersonalWeaponRestrictDriverControls);
 	PersonalWeaponIgnoreCarCollision = pSettings->read_if_exists<bool>(cNameSect_str(), "personal_weapon_ignore_car_collision", PersonalWeaponIgnoreCarCollision);
 	m_poltergeist_can_lift = pSettings->read_if_exists<bool>(cNameSect_str(), "poltergeist_can_lift", m_poltergeist_can_lift);
 	m_interior_volume = pSettings->read_if_exists<float>(cNameSect_str(), "interior_volume", m_interior_volume);
@@ -4542,6 +4559,7 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	m_enginelights.Init(this);
 	m_enginelights.ParseDefinitions("enginelights", CCarLights::flEngineLights);
 
+	DriverSteeringAnimation = ini->read_if_exists<bool>("animations", "driver_steering_animation", true);
 	if (ini->section_exist("animations") && ini->line_exist("animations", "driver_animation_type"))
 	{
 		const u16 DriverAnimType = ini->r_u16("animations", "driver_animation_type");
@@ -4778,6 +4796,8 @@ void CCar::Init()
 	ForEachBone("lights", "indoorlightdoors", [this](const char*, u16 BoneID) { m_indoor_l_available_doors.push_back(BoneID); });
 	m_steer_angle=0.f;
 	TrackSteering = 0.f;
+	TrackPivotInput = 0.f;
+	TrackPivotSpeed = 0.f;
 	TrackOuterSpeed = 0.f;
 	TracksSynchronized = false;
 	b_exploded						=false;
@@ -4865,6 +4885,7 @@ void CCar::Init()
 		Wheel.Init();
 	for (auto& Exhaust : m_exhausts)
 		Exhaust.Init();
+	b_awd = true;
 	for (auto& Wheel : m_wheels_map)
 	{
 		if (!Wheel.second.WheelFlags.test(SWheel::eWheelType::wheel_drive))
@@ -4914,8 +4935,9 @@ void CCar::Revert()
 
 void CCar::NeutralDrive()
 {
+	TrackPivotInput = 0.f;
 	e_state_drive = neutral;
-	if (fwp || bkp)
+	if ((fwp || bkp) && !IsPedalCoast())
 		m_current_engine_power = EnginePower();
 
 	for (auto& i : m_wheels_map)
@@ -5100,17 +5122,54 @@ void CCar::SetSteeringInput(bool LeftPressed, bool RightPressed)
 		break;
 	case idle:
 		SteerIdle();
+		if (IsPedalCoast())
+		{
+			CoastWithBothPedals();
+		}
 		break;
 	}
 	UpdateSteerAnimation();
+}
+
+void CCar::CoastWithBothPedals()
+{
+	Unclutch();
+	b_burnout = false;
+	fwpbkp = false;
+	if (b_breaks)
+	{
+		StopBreaking();
+	}
+	NeutralDrive();
+	if (brp)
+	{
+		HandBreak();
+	}
+	m_brake_effects_active = HasBrakingWheels();
+}
+
+void CCar::PressBothPedals()
+{
+	if (HasCombinedPedals())
+	{
+		// Keep the current belt motors engaged until the pivot takes over.
+		if (!IsTrackPivot())
+		{
+			CoastWithBothPedals();
+		}
+		return;
+	}
+	Unclutch();
+	NeutralDrive();
 }
 
 void CCar::PressForward()
 {
 	if (bkp)
 	{
-		Unclutch();
-		NeutralDrive();
+		fwp = true;
+		PressBothPedals();
+		return;
 	}
 	else
 	{
@@ -5133,8 +5192,9 @@ void CCar::PressBack()
 {
 	if (fwp)
 	{
-		Unclutch();
-		NeutralDrive();
+		bkp = true;
+		PressBothPedals();
+		return;
 	}
 	else
 	{
@@ -5155,6 +5215,7 @@ void CCar::PressBack()
 }
 void CCar::PressBreaks()
 {
+	TrackPivotInput = 0.f;
 	HandBreak();
 	brp = true;
 	m_brake_effects_active = HasBrakingWheels();
@@ -5175,6 +5236,20 @@ void CCar::DriveForward()
 }
 void CCar::ReleaseForward()
 {
+	if (HasCombinedPedals())
+	{
+		// Re-evaluate the remaining pedal against actual motion before engaging reverse.
+		TrackPivotInput = 0.f;
+		b_burnout = false;
+		fwp = fwpbkp = false;
+		StopBreaking();
+		PressBack();
+		if (brp)
+		{
+			HandBreak();
+		}
+		return;
+	}
 	if(b_breaks && !fwpbkp)
 	{
 		StopBreaking();
@@ -5196,6 +5271,19 @@ void CCar::ReleaseForward()
 }
 void CCar::ReleaseBack()
 {
+	if (HasCombinedPedals())
+	{
+		TrackPivotInput = 0.f;
+		b_burnout = false;
+		bkp = fwpbkp = false;
+		StopBreaking();
+		PressForward();
+		if (brp)
+		{
+			HandBreak();
+		}
+		return;
+	}
 	if (b_breaks)
 	{
 		StopBreaking();
@@ -5670,6 +5758,7 @@ bool CCar::Use(const Fvector& pos,const Fvector& dir,const Fvector& foot_pos)
 
 void CCar::ResetKeys()
 {
+	TrackPivotInput = 0.f;
 	b_auto_transmission_stop = false;
 	bkp=false;
 	fwp=false;
@@ -6372,9 +6461,9 @@ void CCar::UpdateSteerAnimation()
 		return;
 
 	s8 NewState = 0;
-	if (e_state_steer == right)
+	if (DriverSteeringAnimation && e_state_steer == right)
 		NewState = 1;
-	else if (e_state_steer == left)
+	else if (DriverSteeringAnimation && e_state_steer == left)
 		NewState = -1;
 
 	if (NewState == m_steer_anim_state)

@@ -3,12 +3,10 @@
 
 const char* EScene::BuildSpawn()
 {
-	if (m_cform_builder.empty())
+	// Rebuilds only when the static geometry changed since the last build
+	if (!BuildCForm())
 	{
-		if (!BuildCForm())
-		{
-			return "CForm is empty!\nCheck log.";
-		}
+		return "CForm is empty!\nCheck log.";
 	}
 	if (m_level_graph.empty())
 	{
@@ -57,13 +55,11 @@ bool EScene::BuildForPCPlay()
 		return false;
 	}
 
-	if (m_cform_builder.empty())
+	// Rebuilds only when the static geometry changed since the last build
+	if (!BuildCForm())
 	{
-		if (!BuildCForm())
-		{
-			ELog.DlgMsg(mtError, mbOK, "CForm is empty!\nCheck log.");
-			return false;
-		}
+		ELog.DlgMsg(mtError, mbOK, "CForm is empty!\nCheck log.");
+		return false;
 	}
 	if (m_level_graph.empty())
 	{
