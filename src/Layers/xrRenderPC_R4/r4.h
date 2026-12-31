@@ -446,6 +446,7 @@ public:
 	bool HasLevelScene() const override { return b_loaded; }
 
 	IRender_interface* create_scene() override;
+	bool resize_scene(u32 width, u32 height) override;
 	void destroy_scene() override;
 	void update_scene() override { OnFrame(); }
 	IRHIShaderResourceView* get_scene_color() const override;
@@ -461,6 +462,7 @@ public:
 	void set_fallback_sky(CEnvironment& env) override;
 	bool IsSecondaryScene = false;
 	xr_string SceneResourcePrefix;
+	u32 SceneResizeRevision = 0;
 	static CRender& Current();
 
 	IRHISurface* load_texture(const char*	fname, u32& msize, bool bStaging = false) override;

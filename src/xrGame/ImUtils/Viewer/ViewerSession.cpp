@@ -55,6 +55,7 @@ extern ENGINE_API ref_light precache_light;
 #include "../../../xrEngine/std_classes.h"
 #include "../../../xrEngine/CameraManager.h"
 #include "../../../xrEngine/Environment.h"
+#include "../../../xrUI/ui_base.h"
 #include "../../../xrEngine/Rain.h"
 #include "../../../xrEngine/IGame_Persistent.h"
 #include "../../../xrEngine/IGame_ObjectFactory.h"
@@ -192,6 +193,35 @@ namespace ViewerSessionDetail
 }
 
 // ---------------------------------------------------------------------------
+namespace ViewerSessionDetail
+{
+	class CViewportUiScope
+	{
+	public:
+		CViewportUiScope(u32 width, u32 height)
+		{
+			Width = Device.TargetWidth;
+			Height = Device.TargetHeight;
+			Device.TargetWidth = width;
+			Device.TargetHeight = height;
+			if (m_pUI_core != nullptr)
+				UI().OnDeviceReset();
+		}
+
+		~CViewportUiScope()
+		{
+			Device.TargetWidth = Width;
+			Device.TargetHeight = Height;
+			if (m_pUI_core != nullptr)
+				UI().OnDeviceReset();
+		}
+
+	private:
+		u32 Width = 0;
+		u32 Height = 0;
+	};
+}
+
 // The parallel render pass: the session's scene through the stock renderer.
 // ---------------------------------------------------------------------------
 
@@ -205,6 +235,7 @@ bool RenderParallelScene(CViewerSession* session, CLevel* level, CViewerRenderer
 	ViewerSessionDetail::SCameraState Camera(Device);
 
 	const SViewerState& state = session->GetState();
+	ViewerSessionDetail::CViewportUiScope ViewportUi(state.ViewportWidth, state.ViewportHeight);
 	Device.fASPECT = float(state.ViewportWidth) / float(std::max(1u, state.ViewportHeight));
 	CActor* viewActor = state.HasActor && !state.FreeCamActive && level->CurrentViewEntity() != nullptr ? level->CurrentViewEntity()->cast_actor() : nullptr;
 	if (viewActor != nullptr)
@@ -277,9 +308,21 @@ bool RenderParallelScene(CViewerSession* session, CLevel* level, CViewerRenderer
 	else
 		psDeviceFlags.set(rsDrawDynamic, true);
 
-	if (!session->SceneRenderer()->begin_scene_render())
+	if (!session->SceneRenderer()->resize_scene(target.ViewportWidth(), target.ViewportHeight()) || !session->SceneRenderer()->begin_scene_render())
 	{
-		Msg("! Level viewer: scene depth target is unavailable");
+		Msg("! Level viewer: scene target is unavailable");
+		psDeviceFlags = savedDeviceFlags;
+		if (envDesc != nullptr)
+		{
+			envDesc->sun_dir = savedSunDir;
+			envDesc->sun_color = savedSunColor;
+			envDesc->ambient = savedAmbient;
+			envDesc->sky_color = savedSkyColor;
+			envDesc->hemi_color = savedHemi;
+			envDesc->fog_density = savedFogDensity;
+			envDesc->fog_near = savedFogNear;
+			envDesc->fog_far = savedFogFar;
+		}
 		return false;
 	}
 	bool rendered = true;
@@ -442,7 +485,7 @@ namespace ViewerSessionDetail
 	// Perspective projection through a session-local full transform (parallel
 	// sessions never touch Device camera matrices - those belong to the primary
 	// session/menu).
-	bool ProjectToScreen(const Fmatrix& fullTransform, const Fvector& world, Fvector2& out)
+	bool ProjectToScreen(const Fmatrix& fullTransform, const Fvector& world, Fvector2& out, u32 width, u32 height)
 	{
 		Fvector4 projected;
 		fullTransform.transform(projected, world);
@@ -450,8 +493,8 @@ namespace ViewerSessionDetail
 			return false;
 
 		const float invW = 1.f / projected.w;
-		out.x = (1.f + projected.x * invW) * 0.5f * float(Device.Width);
-		out.y = (1.f - projected.y * invW) * 0.5f * float(Device.Height);
+		out.x = (1.f + projected.x * invW) * 0.5f * float(width);
+		out.y = (1.f - projected.y * invW) * 0.5f * float(height);
 		return true;
 	}
 
@@ -793,8 +836,12 @@ CLevelSlotGuard::CLevelSlotGuard(CViewerSession* session, CLevel* level, bool pr
 	// scope, restore the owner's on exit. Without this the viewer's level folder in
 	// m_game_or_spawn suppresses the main menu at boot.
 	PrevGameParams = g_pGamePersistent->m_game_params;
+	PrevCursorState = GetUICursor().CaptureState();
 	if (session != nullptr)
+	{
 		g_pGamePersistent->m_game_params = session->SessionGameParams;
+		GetUICursor().RestoreState(session->CursorState);
+	}
 	else if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryLevel == level)
 		g_pGamePersistent->m_game_params = ViewerSessionDetail::Manager->PrimaryGameParams;
 }
@@ -879,6 +926,9 @@ CLevelSlotGuard::~CLevelSlotGuard()
 	Sound->swap_geometry_occ(PrevSoundOccluder);
 	XRay::Sound::Mixer::SwapZones(PrevSoundZones);
 	g_object_factory = PrevObjectFactory;
+	if (Session != nullptr)
+		Session->CursorState = GetUICursor().CaptureState();
+	GetUICursor().RestoreState(Session != nullptr && PrevLevel == SlotLevel ? Session->CursorState : PrevCursorState);
 	Render = PrevRender;
 }
 
@@ -1303,7 +1353,11 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 		}
 		if (ViewerState.Session != EViewerSessionState::Idle &&
 			(Renderer.ViewportWidth() != ViewerState.ViewportWidth || Renderer.ViewportHeight() != ViewerState.ViewportHeight))
+		{
 			Renderer.Init(ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+			if (SessionRender != nullptr)
+				SessionRender->resize_scene(ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+		}
 		break;
 	case EViewerRequest::SetSimulationPaused:
 		ViewerState.SimulationPaused = request.BoolValue;
@@ -1726,6 +1780,12 @@ void CViewerSession::HandleStop(bool cancelRequests)
 			if (CapturedKeys[key])
 				SessionLevel->IR_OnKeyboardRelease(key);
 			CapturedKeys[key] = false;
+			if (key < std::size(CapturedMouse))
+			{
+				if (CapturedMouse[key])
+					SessionLevel->IR_OnMouseRelease(key);
+				CapturedMouse[key] = false;
+			}
 		}
 		ActorMovementTimeLeft = -1.f;
 		{
@@ -1776,6 +1836,9 @@ void CViewerSession::HandleStop(bool cancelRequests)
 	SessionReadyNotified = false;
 	CameraInitialized = false;
 	ViewerState.InputCapture = false;
+	ViewerState.ViewportHovered = false;
+	ViewerState.ViewportBounds = {};
+	CursorState = {};
 }
 
 bool CViewerSession::HasLevel() const
@@ -2239,6 +2302,7 @@ void CViewerSession::TickInternal()
 
 	if (!IsActive())
 	{
+		TickViewerFlowTest();
 		RefreshStateSnapshot();
 		return;
 	}
@@ -2332,7 +2396,11 @@ void CViewerSession::TickInternal()
 	{
 		if (ViewerState.Session != EViewerSessionState::Idle &&
 			(Renderer.ViewportWidth() != ViewerState.ViewportWidth || Renderer.ViewportHeight() != ViewerState.ViewportHeight))
+		{
 			Renderer.Init(ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+			if (SessionRender != nullptr)
+				SessionRender->resize_scene(ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+		}
 	}
 	// The same renderer handles environment-only passes and complete scenes.
 	const bool passDrivesViewport = IsActive() && windowVisible;
@@ -2345,6 +2413,7 @@ void CViewerSession::TickInternal()
 	if (IViewerMode* mode = Mode())
 		mode->Tick(*this);
 
+	TickViewerFlowTest();
 	RefreshStateSnapshot();
 }
 
@@ -2440,20 +2509,42 @@ void CViewerSession::UpdateActorMovementTest() {}
 
 void CViewerSession::UpdateGameInput()
 {
-	if (ViewerState.Primary)
+	if (ViewerState.Primary || !IsActive() || SessionLevel == nullptr)
 		return;
-	if (!ViewerState.InputCapture || !IsActive() || SessionLevel == nullptr || !GImGUIManager->IsCapturingInputs())
+
+	IInputReceiver& input = ViewerSessionDetail::SessionInputReceiver(*SessionLevel);
+	GetUICursor().SetViewportMapping(ViewerState.ViewportBounds);
+	const ImGuiIO& io = ImGui::GetIO();
+	CUIGameCustom* gameUI = CurrentGameUI();
+	const bool modalUI = gameUI != nullptr && gameUI->TopInputReceiver() != nullptr;
+	Fvector2 pointer = {};
+	pInput->iGetMousePosition(pointer);
+	const bool pointerInside = ViewerViewport::Contains(ViewerState.ViewportBounds, pointer);
+	const bool draggingUI = CapturedMouse[0] || CapturedMouse[1] || CapturedMouse[2];
+	const bool capture = GImGUIManager->IsCapturingInputs() && (ViewerState.InputCapture || (modalUI && (pointerInside || draggingUI)));
+	if (!capture)
 	{
 		for (u32 key = 0; key < std::size(CapturedKeys); ++key)
 		{
 			if (CapturedKeys[key])
 				SessionLevel->IR_OnKeyboardRelease(key);
 			CapturedKeys[key] = false;
+			if (key < std::size(CapturedMouse))
+			{
+				if (CapturedMouse[key])
+					SessionLevel->IR_OnMouseRelease(key);
+				CapturedMouse[key] = false;
+			}
+		}
+		for (int button = 0; button < 3; ++button)
+		{
+			if (CapturedMouse[button])
+				input.IR_OnMouseRelease(button);
+			CapturedMouse[button] = false;
 		}
 		return;
 	}
 
-	IInputReceiver& input = ViewerSessionDetail::SessionInputReceiver(*SessionLevel);
 	for (u32 key = 0; key < std::size(CapturedKeys); ++key)
 	{
 		const bool down = pInput->iGetAsyncKeyState(key);
@@ -2466,15 +2557,22 @@ void CViewerSession::UpdateGameInput()
 		CapturedKeys[key] = down;
 	}
 
-	const ImGuiIO& io = ImGui::GetIO();
-	if (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f)
-		input.IR_OnMouseMove(iFloor(io.MouseDelta.x), iFloor(io.MouseDelta.y));
+	if (modalUI || io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f)
+		input.IR_OnMouseMove(modalUI ? 0 : iFloor(io.MouseDelta.x), modalUI ? 0 : iFloor(io.MouseDelta.y));
 
-	for (int btn = 0; btn < 3; ++btn)
+	for (int button = 0; button < 3; ++button)
 	{
-		if (ImGui::IsMouseDown(btn))
-			input.IR_OnMouseHold(btn);
+		const bool down = pInput->iGetAsyncBtnState(button);
+		if (down && !CapturedMouse[button] && (pointerInside || !modalUI))
+			input.IR_OnMousePress(button);
+		if (down && (CapturedMouse[button] || pointerInside || !modalUI))
+			input.IR_OnMouseHold(button);
+		else if (!down && CapturedMouse[button])
+			input.IR_OnMouseRelease(button);
+		CapturedMouse[button] = down && (CapturedMouse[button] || pointerInside || !modalUI);
 	}
+	if (modalUI && pointerInside && !fis_zero(io.MouseWheel))
+		input.IR_OnMouseWheel(io.MouseWheel > 0.f ? 1 : -1);
 }
 
 IViewerMode* CViewerSession::Mode()
@@ -2487,7 +2585,7 @@ IViewerMode* CViewerSession::Mode()
 bool CViewerSession::ProjectWorldPoint(const Fvector& world, Fvector2& out) const
 {
 	const Fmatrix& full = ViewerState.Primary ? Device.mFullTransform : ViewerCamFull;
-	return ViewerSessionDetail::ProjectToScreen(full, world, out);
+	return ViewerSessionDetail::ProjectToScreen(full, world, out, ViewerState.Primary ? Device.Width : ViewerState.ViewportWidth, ViewerState.Primary ? Device.Height : ViewerState.ViewportHeight);
 }
 
 void CViewerSession::RefreshStateSnapshot()

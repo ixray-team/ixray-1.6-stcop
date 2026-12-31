@@ -8,6 +8,7 @@
 #include "ViewerViewport.h"
 
 #include "../../../xrEngine/device.h"
+#include "../../../xrEngine/Render.h"
 
 #include <filesystem>
 
@@ -21,7 +22,7 @@ namespace ImUtils::Viewer
 namespace ViewerRendererDetail
 {
 	// Resolves the selected scene, with optional stock UI, into the panel-sized target.
-	// Preserve the complete scene and its aspect ratio, with letterboxing when necessary.
+	// Scene and UI dimensions are matched before this pass, so no bars are added.
 	const char ResolveShaderSource[] =
 		"Texture2D SceneTex : register(t0);\n"
 		"SamplerState SceneSamp : register(s0);\n"
@@ -166,6 +167,15 @@ bool CViewerRenderer::Init(u32 width, u32 height)
 
 void CViewerRenderer::Shutdown()
 {
+	if (GRHI != nullptr && GRHI->DevicePtr != nullptr)
+	{
+		IRHIDepthStencilView* previousDepth = GRHI->GetDepthStencilView();
+		if (Render != nullptr)
+			Render->set_scene_render_target();
+		else
+			GRHI->SetRenderTargetView(nullptr, 0, true);
+		GRHI->SetDepthStencilView(previousDepth, true);
+	}
 	if (ResolveVS != nullptr)
 	{
 		((ID3D11VertexShader*)ResolveVS)->Release();
@@ -240,8 +250,7 @@ void CViewerRenderer::ResolveFromSceneTexture(IRHIShaderResourceView* sceneSRV)
 
 	const float sourceWidth = float(sceneSRV->GetSurface()->GetWidth());
 	const float sourceHeight = float(sceneSRV->GetSurface()->GetHeight());
-	const auto Fit = ViewerViewport::FitWithin(sourceWidth, sourceHeight, float(Width), float(Height));
-	RHIViewport viewport(Fit.Offset.x, Fit.Offset.y, Fit.Size.x, Fit.Size.y);
+	RHIViewport viewport(0.f, 0.f, float(Width), float(Height));
 	if (LoggedSourceWidth != u32(sourceWidth) || LoggedSourceHeight != u32(sourceHeight) || LoggedViewportWidth != Width || LoggedViewportHeight != Height)
 	{
 		LoggedSourceWidth = u32(sourceWidth);

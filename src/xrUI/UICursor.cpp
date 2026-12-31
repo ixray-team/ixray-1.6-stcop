@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "UICursor.h"
 #include "../xrEngine/xr_input.h"
+#include "../xrEngine/IGame_Level.h"
 #include "Widgets/UIStatic.h"
 #include "Widgets/UI3dStatic.h"
 #include "Widgets/UIBtnHint.h"
@@ -53,7 +54,7 @@ void CUICursor::Show()
 	u32 screenHeight = psCurrentVidMode[1];
 
 	SetUICursorPosition(Fvector2().set(512.0f, 384.0f));
-	if (!Core.ParamsData.test(ECoreParams::autotest))
+	if (!Core.ParamsData.test(ECoreParams::autotest) && (g_pGameLevel == nullptr || !g_pGameLevel->IsParallel()))
 	{
 		SDL_WarpMouseInWindow(g_AppInfo.Window, screenWidth / 2, screenHeight / 2);
 	}
@@ -170,22 +171,56 @@ Fvector2 CUICursor::GetCursorPositionDelta()
 	return { vPos.x - vPrevPos.x, vPos.y - vPrevPos.y };
 }
 
+SUICursorState CUICursor::CaptureState() const
+{
+	return { vPos, vPrevPos, bVisible, ViewportBounds, ViewportMapped };
+}
+
+void CUICursor::RestoreState(const SUICursorState& state)
+{
+	vPos = state.Position;
+	vPrevPos = state.PreviousPosition;
+	if (bVisible != state.Visible)
+		SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, state.Visible ? "1" : "0");
+	bVisible = state.Visible;
+	ViewportBounds = state.ViewportBounds;
+	ViewportMapped = state.ViewportMapped;
+}
+
+void CUICursor::SetViewportMapping(const Frect& bounds)
+{
+	ViewportBounds = bounds;
+	ViewportMapped = bounds.width() > 0.f && bounds.height() > 0.f;
+	if (!ViewportMapped)
+		ViewportBounds = {};
+}
+
 void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 {
-	if (!GImGUIManager->IsCapturingInputs())
+	if (!GImGUIManager->IsCapturingInputs() || (g_pGameLevel != nullptr && g_pGameLevel->IsParallel()))
 	{
 		vPrevPos = vPos;
+		const float width = ViewportMapped ? ViewportBounds.width() : float(Device.TargetWidth);
+		const float height = ViewportMapped ? ViewportBounds.height() : float(Device.TargetHeight);
 
 		if (SDL_GetWindowRelativeMouseMode(g_AppInfo.Window))
 		{
-			vPos.x += _dx * (UI_BASE_WIDTH / (float)Device.TargetWidth);
-			vPos.y += _dy * (UI_BASE_HEIGHT / (float)Device.TargetHeight);
+			vPos.x += _dx * (UI_BASE_WIDTH / width);
+			vPos.y += _dy * (UI_BASE_HEIGHT / height);
 		}
 		else
 		{
-			SDL_GetMouseState(&vPos.x, &vPos.y);
-			vPos.x = vPos.x * (UI_BASE_WIDTH / (float)Device.TargetWidth);
-			vPos.y = vPos.y * (UI_BASE_HEIGHT / (float)Device.TargetHeight);
+			if (ViewportMapped)
+				pInput->iGetMousePosition(vPos);
+			else
+				SDL_GetMouseState(&vPos.x, &vPos.y);
+			if (ViewportMapped)
+			{
+				vPos.x -= ViewportBounds.left;
+				vPos.y -= ViewportBounds.top;
+			}
+			vPos.x = vPos.x * (UI_BASE_WIDTH / width);
+			vPos.y = vPos.y * (UI_BASE_HEIGHT / height);
 		}
 
 		clamp(vPos.x, 0.f, UI_BASE_WIDTH);
@@ -195,7 +230,7 @@ void CUICursor::UpdateCursorPosition(int _dx, int _dy)
 
 void CUICursor::SetUICursorPosition(Fvector2 pos)
 {
-	if (!GImGUIManager->IsCapturingInputs())
+	if (!GImGUIManager->IsCapturingInputs() || (g_pGameLevel != nullptr && g_pGameLevel->IsParallel()))
 	{
 		vPos = pos;
 	}

@@ -3171,29 +3171,18 @@ SELFTEST(square_viewport, false)
 SELFTEST(viewport_fit, false)
 {
 	using namespace ImUtils::Viewer::ViewerViewport;
-	const auto NearLambda = [](float Value, float Expected) { return std::abs(Value - Expected) < 0.0001f; };
-	const auto Square = FitWithin(1920.f, 1200.f, 600.f, 600.f);
-	SELFTEST_CHECK(NearLambda(Square.Size.x, 600.f) && NearLambda(Square.Size.y, 375.f) && NearLambda(Square.Offset.x, 0.f) && NearLambda(Square.Offset.y, 112.5f),
-		"a wide source and its HUD must fit inside a square viewport without cropping");
-	const auto Wide = FitWithin(600.f, 600.f, 1000.f, 500.f);
-	SELFTEST_CHECK(NearLambda(Wide.Size.x, 500.f) && NearLambda(Wide.Size.y, 500.f) && NearLambda(Wide.Offset.x, 250.f) && NearLambda(Wide.Offset.y, 0.f),
-		"a wide viewport must use symmetric side bars rather than stretching the scene");
-	const auto Tall = FitWithin(600.f, 600.f, 400.f, 800.f);
-	SELFTEST_CHECK(NearLambda(Tall.Size.x, 400.f) && NearLambda(Tall.Size.y, 400.f) && NearLambda(Tall.Offset.x, 0.f) && NearLambda(Tall.Offset.y, 200.f),
-		"a tall viewport must use symmetric top and bottom bars without cropping");
-	const auto Exact = FitWithin(1486.f, 946.f, 1486.f, 946.f);
-	SELFTEST_CHECK(NearLambda(Exact.Size.x, 1486.f) && NearLambda(Exact.Size.y, 946.f) && NearLambda(Exact.Offset.x, 0.f) && NearLambda(Exact.Offset.y, 0.f),
-		"a matching viewport must retain every source pixel including the bottom HUD");
-	const Fvector2 LeftPanel = FitToSquare({ 0.f, 0.5f }, 1920.f, 1200.f);
-	const Fvector2 TopPanel = FitToSquare({ 0.5f, 0.f }, 1920.f, 1200.f);
-	SELFTEST_CHECK(LeftPanel.x == 0.f && LeftPanel.y == 0.5f, "fitting a wide scene must retain the stock UI's left panel");
-	SELFTEST_CHECK(std::abs(TopPanel.x - 0.5f) < 0.0001f && std::abs(TopPanel.y - 0.1875f) < 0.0001f,
-		"fitting a wide scene must use symmetric letterbox bars rather than cropping its content");
-	const Fvector2 InvalidFit = FitToSquare({ 0.5f, 0.5f }, 0.f, 0.f);
-	SELFTEST_CHECK(InvalidFit.x == 0.5f && InvalidFit.y == 0.5f, "zero-sized source data must retain a safe centered mapping");
-	const auto Empty = FitWithin(0.f, 0.f, 0.f, 0.f);
-	SELFTEST_CHECK(fsimilar(Empty.Size.x, 1.f) && fsimilar(Empty.Size.y, 1.f) && fsimilar(Empty.Offset.x, 0.f) && fsimilar(Empty.Offset.y, 0.f),
-		"zero-sized layout data must use a finite one-pixel fallback");
+	const Frect Bounds = { 100.f, 50.f, 500.f, 650.f };
+	const Fvector2 Screen = ClientToViewport({ 512.f, 384.f }, Bounds);
+	SELFTEST_CHECK(fsimilar(Screen.x, 300.f) && fsimilar(Screen.y, 350.f), "the stock UI centre must map to the viewport centre");
+	SELFTEST_CHECK(fsimilar(ViewportToClient(Screen, Bounds).x, 512.f) && fsimilar(ViewportToClient(Screen, Bounds).y, 384.f),
+		"client and viewport coordinates must be reversible without letterbox offsets");
+	SELFTEST_CHECK(Contains(Bounds, { 100.f, 50.f }) && !Contains(Bounds, { 500.f, 650.f }) && !Contains({}, { 1.f, 1.f }),
+		"input must stay inside a nonempty viewport");
+	SELFTEST_CHECK(fsimilar(ViewportToClient({ 10.f, 10.f }, {}).x, 512.f) && fsimilar(ViewportToClient({ 10.f, 10.f }, {}).y, 384.f),
+		"a missing viewport must produce a finite safe cursor");
+	const Frect Tall = { 0.f, 0.f, 400.f, 800.f };
+	const Fvector2 Edge = ClientToViewport({ UI_BASE_WIDTH, UI_BASE_HEIGHT }, Tall);
+	SELFTEST_CHECK(fsimilar(Edge.x, 400.f) && fsimilar(Edge.y, 800.f), "the complete HUD must reach the target edges without black bars");
 	return true;
 }
 

@@ -85,6 +85,7 @@ private:
 	char						KBState[COUNT_KB_BUTTONS] = {};
 	char						GPState[COUNT_GP_BUTTONS] = {};
 	float 						offs[COUNT_MOUSE_AXIS] = {};
+	Fvector2					MousePosition = {};
 	char						old_mouseState[COUNT_MOUSE_BUTTONS] = {};
 	char						old_KBState[COUNT_KB_BUTTONS] = {};
 	char						old_GPState[COUNT_GP_BUTTONS] = {};
@@ -136,7 +137,8 @@ private:
 public:
 	u32							dwCurTime;
 	
-	void						MouseMotion					(float dx, float dy);
+	void						MouseMotion					(float dx, float dy, float x = -1.f, float y = -1.f);
+	void						SetMousePosition				(float x, float y) { MousePosition.set(x, y); }
 	void						MouseScroll					(float d);
 	void						MousePressed				(int button);
 	void						MouseReleased				(int button);
@@ -156,6 +158,7 @@ public:
 	bool						iGetAsyncGamepadKeyState	( int dik );
 	bool						iGetAsyncKeyState			( int dik );
 	bool						iGetAsyncBtnState			( int btn );
+	void						iGetMousePosition			( Fvector2& p ) const;
 	void						iGetLastMouseDelta			( Ivector2& p );
 
 	CInput						( bool bExclusive = true, int deviceForInit = default_key);

@@ -2,12 +2,7 @@
 
 namespace ImUtils::Viewer::ViewerViewport
 {
-	struct SViewportFit
-	{
-		Fvector2 Offset;
-		Fvector2 Size;
-	};
-
-	SViewportFit FitWithin(float SourceWidthValue, float SourceHeightValue, float DestinationWidthValue, float DestinationHeightValue);
-	Fvector2 FitToSquare(const Fvector2& point, float sourceWidth, float sourceHeight);
+	bool Contains(const Frect& bounds, const Fvector2& point);
+	Fvector2 ViewportToClient(const Fvector2& point, const Frect& bounds);
+	Fvector2 ClientToViewport(const Fvector2& point, const Frect& bounds);
 }

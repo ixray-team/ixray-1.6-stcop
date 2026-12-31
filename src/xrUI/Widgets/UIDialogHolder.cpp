@@ -363,7 +363,7 @@ void CDialogHolder::StartDialog(CUIDialogWnd* pDialog, bool bDoHideIndicators)
 	if (pDialog && pDialog->NeedCenterCursor())
 	{
 		GetUICursor().SetUICursorPosition	(Fvector2().set(512.0f,384.0f));
-		if (!Core.ParamsData.test(ECoreParams::autotest))
+		if (!Core.ParamsData.test(ECoreParams::autotest) && (g_pGameLevel == nullptr || !g_pGameLevel->IsParallel()))
 		{
 			SDL_WarpMouseInWindow(g_AppInfo.Window, screenWidth / 2, screenHeight / 2);
 		}

@@ -278,9 +278,10 @@ bool CRenderDevice::on_event	(SDL_Event& Event)
 		}
 		case SDL_EVENT_MOUSE_MOTION:
 		{
+			pInput->SetMousePosition(Event.motion.x, Event.motion.y);
 			if (!pInput->GetControllerMode())
 			{
-				pInput->MouseMotion(Event.motion.xrel, Event.motion.yrel);
+				pInput->MouseMotion(Event.motion.xrel, Event.motion.yrel, Event.motion.x, Event.motion.y);
 			}
 			break;
 		}

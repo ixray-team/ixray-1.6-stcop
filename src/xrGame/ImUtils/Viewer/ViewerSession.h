@@ -37,6 +37,7 @@
 #include "ViewerEditor.h"
 #include "ViewerSceneStorage.h"
 #include "ViewerUpstreamRegression.h"
+#include "../../../xrUI/UICursor.h"
 
 class CLevel;
 class CScriptIniFile;
@@ -249,6 +250,7 @@ namespace ImUtils::Viewer
 		int     ViewportSize = 1;         // 0: one-third, 1: one-half, 2: fill the docked viewport
 		u32     ViewportWidth = 600;
 		u32     ViewportHeight = 600;
+		Frect   ViewportBounds = {};
 
 		// Live lighting controls: the parallel render pass applies them to the
 		// environment's current descriptor before the scene render and restores
@@ -343,6 +345,24 @@ namespace ImUtils::Viewer
 		u32 ParticleCameraPass = 0;
 		bool ParticlePixelCaptured = false;
 		Frect PreviewScreenBounds = {};
+	};
+
+	struct SViewerFlowTestState
+	{
+		bool Active = false;
+		bool Passed = true;
+		bool RestoreCapture = false;
+		bool FixtureItemSpawned = false;
+		bool FixtureItemReady = false;
+		u16 FixtureItemId = u16(-1);
+		u32 Stage = 0;
+		u32 Wait = 0;
+		u32 RenderFrame = 0;
+		void* Item = nullptr;
+		void* ReleasedTarget = nullptr;
+		Frect ClickBounds = {};
+		Fvector2 ClickPosition = {};
+		shared_str PreviousTab;
 	};
 
 	struct SViewerLifecycleTestState
@@ -636,6 +656,7 @@ namespace ImUtils::Viewer
 		bool HasLevel() const;
 		bool IsActive() const; // fully started (Active state && HasLevel)
 		void StartLifecycleTest(const char* args);
+		void StartViewerFlowTest();
 		void StartPatrolSoakTest(const char* args);
 		void StartSimulationStressTest(const char* args);
 		void OpenSavedScenes(const char* folder);
@@ -671,8 +692,8 @@ namespace ImUtils::Viewer
 		// Status query: the session level's per-resource state when active.
 		EResourceState ResourceState(ELevelResource res) const;
 
-		// Projects a world point into full-screen pixel coordinates (session
-		// camera for parallel sessions, device camera for primary ones).
+		// Projects a world point into viewport pixel coordinates (session-local
+		// dimensions for parallel sessions, device dimensions for primary ones).
 		bool ProjectWorldPoint(const Fvector& world, Fvector2& out) const;
 
 		// Viewer modes (see ViewerModes.h); mode switching is a request.
@@ -737,6 +758,7 @@ namespace ImUtils::Viewer
 		void PrimaryTestNow(const char* args);
 		void VerifyPairNow(int attempt);
 		void TickLifecycleTest();
+		void TickViewerFlowTest();
 		void TickAssetTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
@@ -769,6 +791,7 @@ namespace ImUtils::Viewer
 		Fvector AimPointOnTerrain() const;
 		CViewerUpstreamRegression UpstreamRegression;
 		SViewerLifecycleTestState Lifecycle;
+		SViewerFlowTestState FlowTest;
 		SViewerPatrolSoakState PatrolSoak;
 		SViewerSimulationStressState SimulationStress;
 		ALife::_OBJECT_ID PrimaryNpcId = ALife::INVALID_OBJECT_ID;
@@ -798,6 +821,8 @@ namespace ImUtils::Viewer
 			float TickDeltaSeconds = 0.f;
 
 		bool CapturedKeys[SDL_SCANCODE_COUNT] = {};
+		bool CapturedMouse[3] = {};
+		SUICursorState CursorState;
 
 			// Deferred console commands from viewer_autorun.ltx ("@<ticks> <cmd>"),
 		// so a test can start a level first and open the viewer afterwards.
@@ -901,6 +926,7 @@ namespace ImUtils::Viewer
 		CCustomHUD* PrevHud = nullptr;
 		IGame_CustomUI* PrevGameUI = nullptr;
 		Flags32 PrevHudFlags = {};
+		SUICursorState PrevCursorState;
 		ISpatial_DB* PrevSpatial = nullptr;
 		ISpatial_DB* PrevSpatialPhysic = nullptr;
 		IGame_Persistent::params PrevGameParams = {};

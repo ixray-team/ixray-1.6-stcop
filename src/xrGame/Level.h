@@ -452,6 +452,7 @@ public:
 	void						ProcessCompressedUpdate	(NET_Packet& P, u8 const compression_type);
 
 	// Input
+	bool						IsPrecacheInputBlocked	() const { return LevelDesc.Parallel ? false : Device.dwPrecacheFrame != 0; }
 	bool						IsPausedForInput		() const { return LevelDesc.Parallel ? false : Device.Paused(); }
 	virtual	void				IR_OnKeyboardPress		( int btn );
 	virtual void				IR_OnKeyboardRelease	( int btn );

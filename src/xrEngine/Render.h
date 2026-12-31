@@ -302,6 +302,7 @@ public:
 	// Sessions activate their scene around loading, simulation and rendering;
 	// the device and immutable asset caches remain shared.
 	virtual IRender_interface* create_scene() { return nullptr; }
+	virtual bool resize_scene(u32 width, u32 height) { return false; }
 	virtual void destroy_scene() {}
 	virtual void update_scene() {}
 	virtual IRHIShaderResourceView* get_scene_color() const { return nullptr; }

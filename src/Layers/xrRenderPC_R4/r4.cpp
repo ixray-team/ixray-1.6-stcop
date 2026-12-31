@@ -371,6 +371,54 @@ IRender_interface* CRender::create_scene()
 	return scene;
 }
 
+bool CRender::resize_scene(u32 width, u32 height)
+{
+	if (!IsSecondaryScene || Target == nullptr || width == 0 || height == 0 || width > 16384 || height > 16384)
+		return false;
+	if (Target->get_width() == width && Target->get_height() == height)
+		return true;
+
+	CRenderSceneScope SceneScope(this);
+	IRHIRenderTargetView* previousTarget = GRHI->GetRenderTargetView(0);
+	IRHIDepthStencilView* previousDepth = GRHI->GetDepthStencilView();
+	GRHI->SetRenderTargetView(nullptr, 0, true);
+	const u32 savedWidth = Device.TargetWidth;
+	const u32 savedHeight = Device.TargetHeight;
+	Device.TargetWidth = width;
+	Device.TargetHeight = height;
+	CRenderTarget* previous = Target;
+	const xr_string previousPrefix = SceneResourcePrefix;
+	string64 resizePrefix;
+	xr_sprintf(resizePrefix, "resize_%u/", ++SceneResizeRevision);
+	SceneResourcePrefix += resizePrefix;
+	Target = nullptr;
+	try
+	{
+		Target = new CRenderTarget();
+	}
+	catch (...)
+	{
+		SceneResourcePrefix = previousPrefix;
+		xr_delete(Target);
+		Target = previous;
+		Device.TargetWidth = savedWidth;
+		Device.TargetHeight = savedHeight;
+		GRHI->SetRenderTargetView(previousTarget, 0, true);
+		GRHI->SetDepthStencilView(previousDepth, true);
+		Msg("! R4 scene target allocation failed: %ux%u; retaining the previous target", width, height);
+		return false;
+	}
+	SceneResourcePrefix = previousPrefix;
+	Device.TargetWidth = savedWidth;
+	Device.TargetHeight = savedHeight;
+	xr_delete(previous);
+	GRHI->SetRenderTargetView(previousTarget, 0, true);
+	GRHI->SetDepthStencilView(previousDepth, true);
+	m_bFirstFrameAfterReset = true;
+	Msg("* R4 scene target resized to %ux%u", width, height);
+	return true;
+}
+
 void CRender::destroy_scene()
 {
 	if (!IsSecondaryScene)

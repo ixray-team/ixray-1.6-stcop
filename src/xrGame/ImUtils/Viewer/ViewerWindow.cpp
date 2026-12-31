@@ -208,7 +208,7 @@ namespace ViewerWindowDetail
 
 		virtual void Info(TInfo& I)
 		{
-			xr_strcpy(I, sizeof(I), "<third|half> - square viewport source, aspect-preserving letterboxing");
+			xr_strcpy(I, sizeof(I), "<third|half> - square viewport preset; the docked canvas controls scene size");
 		}
 	};
 
@@ -1094,7 +1094,10 @@ namespace ViewerWindowDetail
 	{
 		session.ViewerState.ViewportHovered = false;
 		if (!ImGui::CollapsingHeader("Viewport", ImGuiTreeNodeFlags_DefaultOpen))
+		{
+			session.ViewerState.ViewportBounds = {};
 			return;
+		}
 
 		const SViewerState& state = session.GetState();
 		const float FooterRows = state.Primary ? 1.f : 2.f;
@@ -1106,14 +1109,13 @@ namespace ViewerWindowDetail
 		const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
 		drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), IM_COL32(12, 16, 20, 255));
-		const auto DrawSceneLambda = [&session, canvasSize](ImTextureRef texture, float sourceWidth, float sourceHeight)
+		const auto DrawSceneLambda = [&session, canvasPos, canvasSize](ImTextureRef texture, float, float)
 		{
-			const auto fit = ViewerViewport::FitWithin(sourceWidth, sourceHeight, canvasSize.x, canvasSize.y);
-			const ImVec2 position = ImVec2(ImGui::GetCursorScreenPos().x + fit.Offset.x, ImGui::GetCursorScreenPos().y + fit.Offset.y);
-			const ImVec2 size = ImVec2(fit.Size.x, fit.Size.y);
-			ImGui::SetCursorScreenPos(position);
+			const ImVec2 size(std::max(1.f, canvasSize.x), std::max(1.f, canvasSize.y));
+			session.ViewerState.ViewportBounds.set(canvasPos.x, canvasPos.y, canvasPos.x + size.x, canvasPos.y + size.y);
+			ImGui::SetCursorScreenPos(canvasPos);
 			ImGui::Image(texture, size);
-			ImGui::SetCursorScreenPos(position);
+			ImGui::SetCursorScreenPos(canvasPos);
 			ImGui::SetNextItemAllowOverlap();
 			ImGui::InvisibleButton("##ViewerSceneInput", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 			session.ViewerState.ViewportHovered = ImGui::IsItemHovered();
@@ -1148,7 +1150,7 @@ namespace ViewerWindowDetail
 
 		const u32 width = session.Renderer.IsReady() ? session.Renderer.ViewportWidth() : state.ViewportWidth;
 		const u32 height = session.Renderer.IsReady() ? session.Renderer.ViewportHeight() : state.ViewportHeight;
-		ImGui::TextDisabled("%u x %u source pixels; fitted into the available viewport without cropping.", width, height);
+		ImGui::TextDisabled("%u x %u pixels; scene, HUD and input follow the viewport.", width, height);
 
 		if (!state.Primary)
 		{
@@ -1789,6 +1791,13 @@ namespace ViewerWindowDetail
 			session.PushRequest(request);
 		}
 	};
+
+	class CCC_ViewerFlowTest final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerFlowTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char*) override { EnsureViewerSession().StartViewerFlowTest(); }
+	};
 #endif
 }
 
@@ -1827,6 +1836,7 @@ void RegisterViewerConsoleCommand()
 #if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
+	CMD1(CCC_ViewerFlowTest, "viewer_flow_test");
 	CMD1(CCC_ViewerUpstreamRegression, "viewer_upstream_regression");
 	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
 	CMD1(CCC_SimulationStressTest, "simulation_stress_test");

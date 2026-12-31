@@ -34,7 +34,7 @@ namespace ImUtils::Viewer
 		// the primary renderer's targets are restored before returning.
 		void ResolveFromFinalScene();
 		// Resolves the selected scene texture, including stock HUD/dialog pixels
-		// when present. The panel-sized target preserves the scene aspect ratio.
+		// when present. The target and scene projection use the panel's dimensions.
 		void ResolveFromSceneTexture(IRHIShaderResourceView* sceneSRV);
 
 		// Verification: reads the render target back, counts non-black scene

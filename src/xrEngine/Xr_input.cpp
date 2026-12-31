@@ -70,8 +70,10 @@ CInput::~CInput()
 
 //-----------------------------------------------------------------------
 
-void CInput::MouseMotion(float dx, float dy)
+void CInput::MouseMotion(float dx, float dy, float x, float y)
 {
+	if (x >= 0.f && y >= 0.f)
+		MousePosition.set(x, y);
 	mouseMoved = true;
 	// Keep the fractional part: with the system pointer scale enabled a single event
 	// carries a fraction of a pixel, and truncating it here would stall slow motion.
@@ -610,6 +612,11 @@ bool CInput::iGetAsyncKeyState( int dik )
 bool CInput::iGetAsyncBtnState( int btn )
 {
 	return !!mouseState[btn];
+}
+
+void CInput::iGetMousePosition(Fvector2& p) const
+{
+	p = MousePosition;
 }
 
 #pragma warning(push)

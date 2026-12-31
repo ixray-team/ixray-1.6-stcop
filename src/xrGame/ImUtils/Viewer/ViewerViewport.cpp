@@ -1,27 +1,25 @@
 #include "StdAfx.h"
 #include "ViewerViewport.h"
+#include "../../../xrUI/ui_defs.h"
 
 namespace ImUtils::Viewer::ViewerViewport
 {
-SViewportFit FitWithin(float SourceWidthValue, float SourceHeightValue, float DestinationWidthValue, float DestinationHeightValue)
-{
-	const float SourceWidth = std::max(SourceWidthValue, 1.f);
-	const float SourceHeight = std::max(SourceHeightValue, 1.f);
-	const float DestinationWidth = std::max(DestinationWidthValue, 1.f);
-	const float DestinationHeight = std::max(DestinationHeightValue, 1.f);
-	const float Scale = std::min(DestinationWidth / SourceWidth, DestinationHeight / SourceHeight);
-	const Fvector2 Size = { SourceWidth * Scale, SourceHeight * Scale };
-	return { { (DestinationWidth - Size.x) * 0.5f, (DestinationHeight - Size.y) * 0.5f }, Size };
-}
-
-Fvector2 FitToSquare(const Fvector2& point, float sourceWidth, float sourceHeight)
-{
-	if (sourceWidth <= 0.f || sourceHeight <= 0.f)
+	bool Contains(const Frect& bounds, const Fvector2& point)
 	{
-		return point;
+		return bounds.width() > 0.f && bounds.height() > 0.f && point.x >= bounds.left && point.x < bounds.right && point.y >= bounds.top && point.y < bounds.bottom;
 	}
-	const Fvector2 Fit = { std::min(1.f, sourceWidth / sourceHeight), std::min(1.f, sourceHeight / sourceWidth) };
-	return { (point.x - 0.5f) * Fit.x + 0.5f, (point.y - 0.5f) * Fit.y + 0.5f };
-}
 
+	Fvector2 ViewportToClient(const Fvector2& point, const Frect& bounds)
+	{
+		if (bounds.width() <= 0.f || bounds.height() <= 0.f)
+			return { 0.5f * UI_BASE_WIDTH, 0.5f * UI_BASE_HEIGHT };
+		return { (point.x - bounds.left) * UI_BASE_WIDTH / bounds.width(), (point.y - bounds.top) * UI_BASE_HEIGHT / bounds.height() };
+	}
+
+	Fvector2 ClientToViewport(const Fvector2& point, const Frect& bounds)
+	{
+		if (bounds.width() <= 0.f || bounds.height() <= 0.f)
+			return { 0.f, 0.f };
+		return { bounds.left + point.x * bounds.width() / UI_BASE_WIDTH, bounds.top + point.y * bounds.height() / UI_BASE_HEIGHT };
+	}
 }
