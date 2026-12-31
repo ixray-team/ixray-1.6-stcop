@@ -30,6 +30,7 @@ private:
 	xr_vector<ItemReg>		Registration	;
 	ISheduled*				m_current_step_obj;
 	bool					m_processing_now;
+	xrCriticalSection		m_update_lock;
 
 	IC void			Push	(Item& I);
 	IC void			Pop		();
@@ -44,6 +45,9 @@ public:
 	u64				cycles_start;
 	u64				cycles_limit;
 public:
+	// Held for the whole Update: editors take it to read objects between scheduler steps
+	xrCriticalSection&	UpdateMutex	() { return m_update_lock; }
+
 	void			ProcessStep	();
 	void			Process		();
 	void			Update		();

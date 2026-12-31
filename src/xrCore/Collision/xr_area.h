@@ -56,8 +56,8 @@ public:
 	bool								RayQuery			( collide::rq_results& dest, const collide::ray_defs& rq, collide::rq_callback* cb, void* user_data, collide::test_callback* tb, CObject* ignore_object);
 	bool								RayQuery			( collide::rq_results& dest, ICollisionForm* target, const collide::ray_defs& rq);
 
-	//ICF xr_vector<CDB::TRI>&			GetStaticTris		() { return Static.get_tris();	}
-	//ICF xr_vector<Fvector>&				GetStaticVerts		() { return Static.get_verts(); }
+	ICF xr_vector<CDB::TRI>&			GetStaticTris		() { return Static.get_tris();	}
+	ICF xr_vector<Fvector>&				GetStaticVerts		() { return Static.get_verts(); }
 	ICF CDB::MODEL*						GetStaticModel		() { return &Static;			}
 
 	// Change residency at frame boundaries, never from a collision callback. Snapshots
