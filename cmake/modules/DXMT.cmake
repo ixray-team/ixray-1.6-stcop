@@ -61,6 +61,9 @@ else()
         set(DXMT_C_FLAGS "-Wno-unused-function -Wno-mismatched-tags -Wno-deprecated-declarations")
         set(DXMT_LDFLAGS "-Wl,-no_warn_duplicate_libraries")
 
+        # The C sources of DXMT are Objective-C. Use -ObjC, not "-x objective-c": meson puts
+        # c_args after the source file, where -x has no effect, and since 1.13 its compiler
+        # check treats that warning as an error.
         execute_process(
             COMMAND ${CMAKE_COMMAND} -E env
                     "CXXFLAGS=${DXMT_CXX_FLAGS}" "CFLAGS=${DXMT_C_FLAGS}" "LDFLAGS=${DXMT_LDFLAGS}"
@@ -70,14 +73,15 @@ else()
                     --prefix=${DXMT_INSTALL_DIR}
                     -Dnative_llvm_path=${DXMT_LLVM_PATH}
                     -Denable_tests=false
-                    "-Dc_args=-x objective-c"
+                    -Dc_args=-ObjC
             RESULT_VARIABLE DXMT_SETUP_RESULT
             OUTPUT_VARIABLE DXMT_SETUP_OUTPUT
             ERROR_VARIABLE  DXMT_SETUP_ERROR
         )
 
         if(NOT DXMT_SETUP_RESULT EQUAL 0)
-            message(FATAL_ERROR "DXMT: meson setup failed:\n${DXMT_SETUP_ERROR}")
+            # meson reports errors to stdout
+            message(FATAL_ERROR "DXMT: meson setup failed:\n${DXMT_SETUP_OUTPUT}\n${DXMT_SETUP_ERROR}")
         endif()
 
         execute_process(
