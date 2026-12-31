@@ -134,9 +134,34 @@ jobs:
         run: |
           cmake \
             --build build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }} \
-            --target xrEngine xrGame \
+            --target xrEngine xrGame xrRender_R4 \
             --config ${{ matrix.config }} \
             -j$(nproc)
+
+      # Artifacts do not keep the executable bit and symlinks, so the bundle is uploaded as tar
+      - name: Bundle engine
+        if: ${{ matrix.config != 'Debug' }}
+        run: |
+          python3 util/bundle_unix.py \
+            build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }} \
+            bundle \
+            --symbols symbols
+          tar -cf engine.tar -C bundle .
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v7
+        if: ${{ matrix.config != 'Debug' }}
+        with:
+          name: engine-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
+          path: engine.tar
+          if-no-files-found: error
+
+      - name: Upload symbols
+        uses: actions/upload-artifact@v7
+        if: ${{ matrix.config == 'RelWithDebInfo' }}
+        with:
+          name: engine-symbols-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
+          path: symbols/
 
   build-engine-macos:
     name: 'macOS (${{ matrix.system }}, ${{ matrix.platform }}, ${{ matrix.config }})'
@@ -231,13 +256,20 @@ jobs:
             --target xrEngine xrGame xrRender_R4 \
             -j$(sysctl -n hw.ncpu)
 
+      # Artifacts do not keep the executable bit and symlinks, so the bundle is uploaded as tar
+      - name: Bundle engine
+        run: |
+          python3 util/bundle_unix.py \
+            build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }} \
+            bundle
+          tar -cf engine.tar -C bundle .
+
       - name: Upload binaries
         uses: actions/upload-artifact@v7
         with:
           name: engine-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
-          path: |
-            build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/
-          if-no-files-found: warn
+          path: engine.tar
+          if-no-files-found: error
 
   build-engine:
     name: 'Windows (${{ matrix.system }}, ${{ matrix.platform }}, ${{ matrix.config }})'
@@ -333,7 +365,6 @@ jobs:
 
   pack-assets:
     name: 'Assets (${{ matrix.variant }})'
-    needs: [build-engine]
     strategy:
       matrix:
         system: [windows-2022]
@@ -382,7 +413,7 @@ jobs:
           include-hidden-files: true
   publish-engine:
     name: 'Publish (${{ matrix.system }}, ${{ matrix.platform }}, ${{ matrix.config }}, ${{ matrix.variant }})'
-    needs: [pack-assets]
+    needs: [pack-assets, build-engine]
     strategy:
       matrix:
         system: [windows-2022]
@@ -420,3 +451,89 @@ jobs:
             .xrignore
             fsgame.ltx
           include-hidden-files: true
+
+  publish-engine-linux:
+    name: 'Publish (Linux, x64, ${{ matrix.config }}, ${{ matrix.variant }})'
+    needs: [pack-assets, build-engine-linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [ubuntu-24.04]
+        platform: [x64]
+        config: [RelWithDebInfo]
+        variant: [cop, cs, soc, coc]
+
+    defaults:
+      run:
+        shell: bash
+
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Get engine binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
+          path: ./
+
+      - name: Get assets (${{ matrix.variant }})
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-assets-${{ matrix.variant }}-${{ github.sha }}
+          path: publish/
+
+      - name: Pack
+        run: |
+          tar -xf engine.tar -C publish
+          tar -czf ixray-${{ matrix.variant }}-linux-${{ matrix.platform }}.tar.gz -C publish .
+
+      - name: Upload publish artifact (${{ matrix.variant }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine-publish-${{ matrix.variant }}-${{ matrix.system }}-${{ matrix.platform }}-${{ github.sha }}
+          path: ixray-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-engine-macos:
+    name: 'Publish (macOS, arm64, ${{ matrix.config }}, ${{ matrix.variant }})'
+    needs: [pack-assets, build-engine-macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15]
+        platform: [arm64]
+        config: [RelWithDebInfo]
+        variant: [cop, cs, soc, coc]
+
+    defaults:
+      run:
+        shell: bash
+
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Get engine binaries
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
+          path: ./
+
+      - name: Get assets (${{ matrix.variant }})
+        uses: actions/download-artifact@v8
+        with:
+          name: engine-assets-${{ matrix.variant }}-${{ github.sha }}
+          path: publish/
+
+      - name: Pack
+        run: |
+          tar -xf engine.tar -C publish
+          tar -czf ixray-${{ matrix.variant }}-macos-${{ matrix.platform }}.tar.gz -C publish .
+
+      - name: Upload publish artifact (${{ matrix.variant }})
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine-publish-${{ matrix.variant }}-${{ matrix.system }}-${{ matrix.platform }}-${{ github.sha }}
+          path: ixray-*.tar.gz
+          if-no-files-found: error
+          compression-level: 0

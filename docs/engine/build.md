@@ -29,6 +29,15 @@ Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++
 
 `bin/<Config>/` is self-contained: binaries are linked with RPATH `$ORIGIN:$ORIGIN/runtime-libs`, and the `ixray_runtime_libs` target ([cmake/linux_runtime.cmake](../../cmake/linux_runtime.cmake)) copies the third-party libraries into `bin/<Config>/runtime-libs/`: libc++/libc++abi/libunwind, oneTBB, LuaJIT, DXVK Native and Steam API. Start `bin/<Config>/xrEngine` directly, no `LD_LIBRARY_PATH` needed; the folder can be copied to another machine as is.
 
+## Linux and macOS publish
+
+`build-engine.yml` publishes `ixray-<variant>-<linux|macos>-<arch>.tar.gz` for CoP, CS, SoC and CoC: `bin/`, `gamedata/`, `fsgame.ltx` and a launcher. [util/bundle_unix.py](../../util/bundle_unix.py) makes `bin/` relocatable: it copies third-party libraries (Homebrew ones on macOS) and stops the job when the renderer or a library is missing.
+
+Extract the archive into the folder of the original game, then:
+
+- Linux: put the 64-bit `d3dcompiler_47.dll` from Windows into `bin/` ([why it is not included](../../src/xrD3DCompiler/README.md)) and run `./ixray.sh`. The build machine is Ubuntu 24.04, older distributions may lack the required glibc.
+- macOS (arm64): run `./ixray.command`. The binaries are only ad-hoc signed, so Gatekeeper blocks a downloaded copy until the user allows it.
+
 ## Options
 
 Root `CMakeLists.txt`.
