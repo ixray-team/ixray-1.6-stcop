@@ -71,3 +71,10 @@ vf main(v_model_skinned_4 v)
     return _main(skinning_4(v));
 }
 #endif
+
+#ifdef SKIN_8
+vf main(v_model_skinned_8 v)
+{
+    return _main(skinning_8(v));
+}
+#endif

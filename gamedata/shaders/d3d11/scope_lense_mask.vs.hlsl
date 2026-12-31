@@ -34,6 +34,11 @@ void main(in v_model_skinned_4 I, out VSOutputFullscreen O)
 {
     skinned_main(skinning_4(I), O);
 }
+#elif defined(SKIN_8)
+void main(in v_model_skinned_8 I, out VSOutputFullscreen O)
+{
+    skinned_main(skinning_8(I), O);
+}
 #else
 void main(in v_model I, out VSOutputFullscreen O)
 {
