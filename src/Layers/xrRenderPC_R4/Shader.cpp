@@ -88,9 +88,9 @@ void resptrcode_geom::create(u32 FVF, IRHIBuffer* vb, IRHIBuffer* ib)
 	_set(DEV->CreateGeom(FVF, vb, ib));
 }
 
-void resptrcode_geom::create(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib)
+void resptrcode_geom::create(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib, u32 vbOffset, u32 ibOffset)
 {
-	_set(DEV->CreateGeom(DescList, DeclSize, vb, ib));
+	_set(DEV->CreateGeom(DescList, DeclSize, vb, ib, vbOffset, ibOffset));
 }
 
 void resptrcode_geom::create(D3DVERTEXELEMENT9* decl, IRHIBuffer* vb, IRHIBuffer* ib)
@@ -233,6 +233,7 @@ Shader::Shader()
 void Shader::_copy(Shader& Other)
 {
 	UIElement = Other.UIElement;
+	InputTextures = Other.InputTextures;
 	for (u32 i = 0; i < SHADER_ELEMENTS_MAX; i++)
 	{
 		E[i] = Other.E[i];
@@ -266,6 +267,7 @@ SMatrixList::SMatrixList()
 void ShaderElement::_copy(const ShaderElement& Other)
 {
 	flags = Other.flags;
+	TextureBindings = Other.TextureBindings;
 
 	passes.clear();
 	for (u32 i = 0; i < Other.passes.size(); i++)

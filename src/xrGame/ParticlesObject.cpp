@@ -14,7 +14,7 @@ CParticlesObject::CParticlesObject(const char* p_name, bool bAutoRemove, bool de
 
 	float time_limit = 1.0f;
 
-	if (!g_dedicated_server)
+	if (!g_dedicated_server && p_name != nullptr && p_name[0] != 0)
 	{
 		// create visual
 		renderable.visual = Render->model_CreateParticles(p_name);

@@ -223,7 +223,7 @@ void CALifeSwitchManager::try_switch_online	(CSE_ALifeDynamicObject	*I)
 		(!I->can_switch_offline() || I->o_Position.distance_to(ai().alife().switch_centre()) <= ai().alife().online_distance()))
 	{
 #ifdef DEBUG
-		Msg("! ALife: existing client object '%s' (%u) was offline; registering it without another spawn", I->s_name, I->ID);
+		Msg("! ALife: existing client object '%s' (%u) was offline; registering it without another spawn", I->s_name.c_str(), I->ID);
 #endif
 		if (!I->m_bOnline)
 		{

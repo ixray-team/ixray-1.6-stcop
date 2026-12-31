@@ -120,6 +120,9 @@ namespace ImUtils::Viewer
 
 	bool CViewerEditor::RestoreEntry(CViewerSession& session, u64 id)
 	{
+#if defined(IXRAY_UNIT_TEST)
+		Msg("* [editor-checks] restore entry %llu current %llu path '%s'", (unsigned long long)id, (unsigned long long)History.CurrentId(), History.Path());
+#endif
 		CMemoryWriter state;
 		if (!History.Restore(id, state))
 		{
@@ -279,6 +282,7 @@ namespace ImUtils::Viewer
 
 	void CViewerEditor::RenderUI(CViewerSession& session)
 	{
+		AssetTooltipSeen = false;
 		DrawEditor(session);
 		if (ImGui::CollapsingHeader("Memory"))
 		{
@@ -347,6 +351,11 @@ namespace ImUtils::Viewer
 			ImGui::EndChild();
 			ImGui::TextDisabled("Only visible rows are drawn; full states stay on disk.\n%s", History.Path());
 		}
+		if (!AssetTooltipSeen && AssetTooltipWasSeen)
+		{
+			session.RequestEditorCommand(EViewerEditorCommand::ScenePreview, "c:");
+		}
+		AssetTooltipWasSeen = AssetTooltipSeen;
 	}
 
 #if defined(IXRAY_UNIT_TEST)
@@ -354,9 +363,23 @@ namespace ImUtils::Viewer
 	{
 		if (!HasPersistentState() || !session.IsActive())
 			return false;
+		Msg("* [editor-checks] disk-history fixture begins with yaw source '%s'", History.Path());
 		string_path originalPath;
 		xr_strcpy(originalPath, History.Path());
 		const bool originalTemporary = History.IsTemporary();
+		const u64 originalCursor = History.CurrentId();
+		CMemoryWriter originalState;
+		if (!WriteState(originalState))
+			return false;
+		auto restoreState = [&]
+		{
+			const bool historyValid = History.Open(originalPath, originalTemporary) && History.IsTemporary() == originalTemporary && History.SetCursor(originalCursor);
+			IReader reader(originalState.pointer(), originalState.size());
+			const bool stateValid = ReadState(reader) && reader.eof();
+			if (stateValid)
+				Restored(session);
+			return historyValid && stateValid;
+		};
 		const xr_string relative = xr_string(HistoryFolder()) + "\\history.selftest.bin";
 		string_path testPath;
 		FS.update_path(testPath, _app_data_root_, relative.c_str());
@@ -377,9 +400,15 @@ namespace ImUtils::Viewer
 				std::this_thread::sleep_for(std::chrono::milliseconds(5));
 		}
 		if (!fixtureReady)
+		{
+			restoreState();
 			return false;
+		}
 		if (!History.Open(testPath))
+		{
+			restoreState();
 			return false;
+		}
 		bool passed = true;
 		for (u32 index = 0; index < 25; ++index)
 		{
@@ -421,7 +450,7 @@ namespace ImUtils::Viewer
 		passed &= History.CurrentId() == cursor && History.CanUndo();
 		passed &= RestoreLatest(session) && VerifyHistoryTestState(session, 24);
 		History.Discard();
-		passed &= History.Open(originalPath, originalTemporary) && History.IsTemporary() == originalTemporary;
+		passed &= restoreState();
 		Msg("* %s: 25 records, undo %u, redo %u, selectable cursor %llu -> %s", Name(), undone, redone, (unsigned long long)cursor, passed ? "PASS" : "FAIL");
 		return passed;
 	}

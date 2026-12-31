@@ -704,7 +704,7 @@ void	CResourceManager::_DeleteRTC(const CRTC* RT) {
 	Msg("! ERROR: Failed to find render-target '%s'", *RT->cName);
 }
 
-SGeometry* CResourceManager::CreateGeom(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib)
+SGeometry* CResourceManager::CreateGeom(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib, u32 vbOffset, u32 ibOffset)
 {
 	xrCriticalSectionGuard guard(creationGuard);
 
@@ -715,7 +715,7 @@ SGeometry* CResourceManager::CreateGeom(RHIInputElementDesc* DescList, size_t De
 	for (u32 it = 0; it < v_geoms.size(); it++)
 	{
 		SGeometry& G = *(v_geoms[it]);
-		if ((G.dcl == dcl) && (G.vb == vb) && (G.ib == ib) && (G.vb_stride == vb_stride))	return v_geoms[it];
+		if ((G.dcl == dcl) && (G.vb == vb) && (G.ib == ib) && (G.vb_stride == vb_stride) && (G.vb_offset == vbOffset) && (G.ib_offset == ibOffset))	return v_geoms[it];
 	}
 
 	SGeometry* Geom = new SGeometry();
@@ -723,7 +723,9 @@ SGeometry* CResourceManager::CreateGeom(RHIInputElementDesc* DescList, size_t De
 	Geom->dcl = dcl;
 	Geom->vb = vb;
 	Geom->vb_stride = vb_stride;
+	Geom->vb_offset = vbOffset;
 	Geom->ib = ib;
+	Geom->ib_offset = ibOffset;
 	v_geoms.push_back(Geom);
 	return	Geom;
 }
@@ -780,17 +782,20 @@ ref_texture CResourceManager::_CreateTexture	(const char* _Name)
 {
 	PROF_EVENT("_CreateTexture");
 	// DBG_VerifyTextures	();
-	if (0==xr_strcmp(_Name,"null"))	return nullptr;
-	R_ASSERT		(_Name && _Name[0]);
+	if (_Name == nullptr || _Name[0] == 0 || 0==xr_strcmp(_Name,"null"))	return nullptr;
 	const shared_str SceneName = ::Render != nullptr ? ::Render->scene_resource_name(_Name) : shared_str(_Name);
-	string_path		Name;
-	xr_strcpy			(Name, SceneName.c_str());
+	if (SceneName.size() >= sizeof(string_path))
+	{
+		Msg("! Texture path exceeds the filesystem path capacity; using null texture");
+		return nullptr;
+	}
+	xr_string Name(SceneName.c_str());
 
 	xrCriticalSectionGuard guard(creationGuard);
 
-	fix_texture_name (Name);
+	fix_texture_name (Name.data());
 	// ***** first pass - search already loaded texture
-	LPSTR N			= LPSTR(Name);
+	const char* N		= Name.c_str();
 	map_TextureIt I = m_textures.find	(N);
 	if (I!=m_textures.end())
 	{
@@ -806,7 +811,7 @@ ref_texture CResourceManager::_CreateTexture	(const char* _Name)
 	CTexture *	T		=	new CTexture();
 	ref_texture Result(T);
 	T->dwFlags			|=	xr_resource_flagged::RF_REGISTERED;
-	m_textures.insert	(std::make_pair(T->set_name(Name),T));
+	m_textures.insert	(std::make_pair(T->set_name(N),T));
 	T->Preload			();
 	LoadTexture(T);
 	return		Result;

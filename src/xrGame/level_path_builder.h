@@ -74,7 +74,7 @@ public:
 
 	void register_to_process()
 	{
-		if ( Device.dwTimeGlobal < m_last_fail_time + time_to_wait_after_fail )
+		if (m_use_delay_after_fail && Device.dwTimeGlobal < m_last_fail_time + time_to_wait_after_fail)
 			return;
 
 		m_object->m_wait_for_distributed_computation	= true;
@@ -112,7 +112,7 @@ public:
 	void process()
 	{
 		PROF_EVENT("CLevelPathBuilder::process");
-		if ( Device.dwTimeGlobal < m_last_fail_time + time_to_wait_after_fail )
+		if (m_use_delay_after_fail && Device.dwTimeGlobal < m_last_fail_time + time_to_wait_after_fail)
 			return;
 
 		m_object->build_level_path			();

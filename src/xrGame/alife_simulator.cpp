@@ -19,7 +19,6 @@
 #include "alife_object_registry.h"
 #include "../xrEngine/XR_IOConsole.h"
 #include "../xrScripts/exports/script_ini_file.h"
-#include "../xrCore/IniCache.h"
 
 #ifdef DEBUG
 #	include "moving_objects.h"
@@ -46,7 +45,6 @@ void restart_all(CAI_Space& aiSpace, CLevel* owner)
 	if (g_object_factory != nullptr)
 		g_object_factory->release_script_engine(aiSpace.get_script_engine());
 
-	ClearCachedIniFiles();
 	aiSpace.script_engine().init();
 	if (owner != nullptr)
 		aiSpace.script_engine().functor("___ixr_engine_callbacks.on_frame", owner->FrameworkOnFrame);

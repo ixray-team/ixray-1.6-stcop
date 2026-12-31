@@ -846,6 +846,8 @@ void CUIActorMenuBase::InvalidateTransientCellRefsForList(CUIDragDropListEx* lis
 	if (belongsToList(m_cell_lastFocusRecivedItem))
 	{
 		m_cell_lastFocusRecivedItem = nullptr;
+		m_lastFocusRecivedItem = nullptr;
+		m_lastFocusLostItem_id = ALife::INVALID_OBJECT_ID;
 	}
 
 	if (belongsToList(CUICellItem::m_mouse_selected_item))
@@ -872,6 +874,8 @@ void CUIActorMenuBase::InvalidateTransientCellRefsForCell(CUICellItem* cell)
 	if (m_cell_lastFocusRecivedItem == cell)
 	{
 		m_cell_lastFocusRecivedItem = nullptr;
+		m_lastFocusRecivedItem = nullptr;
+		m_lastFocusLostItem_id = ALife::INVALID_OBJECT_ID;
 	}
 
 	if (CUICellItem::m_mouse_selected_item == cell)

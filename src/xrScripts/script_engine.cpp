@@ -14,6 +14,7 @@
 #include "script_process.h"
 #include "script_thread.h"
 #include "lua_ext.h"
+#include "exports/script_ini_file.h"
 
 #include "script_callback_ex.h"
 #include <luabind/class_info.hpp>
@@ -58,9 +59,69 @@ CScriptEngine::~CScriptEngine			()
 	while (!m_script_processes.empty())
 		remove_script_process(m_script_processes.begin()->first);
 
+	Close();
+	ClearIniCache();
+
 #ifdef DEBUG
 	flush_log					();
 #endif // DEBUG
+}
+
+CScriptIniFile* CScriptEngine::GetCachedIni(const char* Name)
+{
+	if (Name == nullptr || Name[0] == 0)
+	{
+		return nullptr;
+	}
+
+	xrCriticalSectionGuard Guard(IniCacheLock);
+	auto It = IniCache.find(Name);
+	if (It != IniCache.end())
+	{
+		return It->second;
+	}
+
+	CScriptIniFile* File = new CScriptIniFile(Name);
+	File->CacheOwner = this;
+	IniCache.emplace(Name, File);
+	return File;
+}
+
+void CScriptEngine::ReleaseCachedIni(CScriptIniFile* File)
+{
+	if (File == nullptr)
+	{
+		return;
+	}
+
+	{
+		xrCriticalSectionGuard Guard(IniCacheLock);
+		auto It = std::find_if(IniCache.begin(), IniCache.end(), [File](const auto& Entry)
+		{
+			return Entry.second == File;
+		});
+		if (It == IniCache.end())
+		{
+			return;
+		}
+		IniCache.erase(It);
+		File->CacheOwner = nullptr;
+	}
+	xr_delete(File);
+}
+
+void CScriptEngine::ClearIniCache()
+{
+	xr_hash_map<xr_string, CScriptIniFile*> OldCache;
+	{
+		xrCriticalSectionGuard Guard(IniCacheLock);
+		OldCache.swap(IniCache);
+	}
+	for (auto& [Name, File] : OldCache)
+	{
+		File->CacheOwner = nullptr;
+		xr_delete(File);
+	}
 }
 
 void CScriptEngine::unload				()
@@ -291,6 +352,7 @@ void CScriptEngine::init()
 	{
 		PROF_EVENT("ScriptEngine: new VM");
 		CScriptStorage::reinit();
+		ClearIniCache();
 	}
 
 	{

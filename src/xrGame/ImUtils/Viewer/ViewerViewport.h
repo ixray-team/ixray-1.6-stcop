@@ -2,13 +2,12 @@
 
 namespace ImUtils::Viewer::ViewerViewport
 {
-	struct SCenteredCrop
+	struct SViewportFit
 	{
-		Fvector2 Min;
-		Fvector2 Max;
+		Fvector2 Offset;
+		Fvector2 Size;
 	};
 
-	SCenteredCrop CenteredCoverCrop(float sourceWidth, float sourceHeight, float destinationWidth, float destinationHeight);
+	SViewportFit FitWithin(float SourceWidthValue, float SourceHeightValue, float DestinationWidthValue, float DestinationHeightValue);
 	Fvector2 FitToSquare(const Fvector2& point, float sourceWidth, float sourceHeight);
-	Fvector2 ApplyCrop(const SCenteredCrop& crop, const Fvector2& point);
 }

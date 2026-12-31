@@ -9,21 +9,17 @@
 #include "stdafx.h"
 #include "pch_script.h"
 #include "script_ini_file.h"
+#include "../script_engine.h"
+#include <luabind/detail/convert_to_lua.hpp>
 
 using namespace luabind;
 
-extern XRCORE_API xr_hash_map<xr_string, CInifile*>* cached_ini_map;
-
-CScriptIniFile* get_cached_ini(const char* name)
+int GetCachedIniEntry(lua_State* L)
 {
-	if (name == nullptr || cached_ini_map == nullptr)
-		return nullptr;
-	auto iterator = cached_ini_map->find(name);
-	if (iterator != cached_ini_map->end())
-		return static_cast<CScriptIniFile*>(iterator->second);
-	CInifile*& file = (*cached_ini_map)[name];
-	file = new CScriptIniFile(name);
-	return static_cast<CScriptIniFile*>(file);
+	CScriptEngine* Engine = static_cast<CScriptEngine*>(lua_touserdata(L, lua_upvalueindex(1)));
+	CScriptIniFile* File = Engine != nullptr ? Engine->GetCachedIni(lua_tostring(L, 1)) : nullptr;
+	luabind::detail::convert_to_lua(L, File);
+	return 1;
 }
 
 CScriptIniFile *get_system_ini()
@@ -174,7 +170,6 @@ void CScriptIniFile::script_register(lua_State *L)
 		def("is_cs",				&is_cs),
 		def("is_soc",				&is_soc),
 
-		def("get_cached_ini",		&get_cached_ini),
 		def("system_ini",			&get_system_ini),
 		def("external_ini",			&get_external_ini),
 		def("reload_system_ini",	&reload_system_ini),
@@ -185,4 +180,13 @@ void CScriptIniFile::script_register(lua_State *L)
 #endif // XRGAME_EXPORTS
 		def("create_ini_file",		&create_ini_file,	adopt<0>())
 	];
+
+	CScriptEngine* Owner = CScriptEngine::EngineFromState(L);
+	if (Owner == nullptr)
+	{
+		return;
+	}
+	lua_pushlightuserdata(L, Owner);
+	lua_pushcclosure(L, GetCachedIniEntry, 1);
+	lua_setglobal(L, "get_cached_ini");
 }

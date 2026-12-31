@@ -447,7 +447,8 @@ void CEffect_Rain::UpdateItems()
 	{
 		return;
 	}
-	if (!Device.IsEditorMode() && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
+	const bool ParallelLevel = g_pGameLevel != nullptr && g_pGameLevel->IsParallel();
+	if (!Device.IsEditorMode() && !ParallelLevel && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
 	{
 		return;
 	}
@@ -620,6 +621,14 @@ void CEffect_Rain::InvalidateState()
 	m_rainVolume = 0.0f;
 }
 
+
+#if defined(IXRAY_UNIT_TEST)
+u32 CEffect_Rain::ActiveItemCountForTest()
+{
+	xrCriticalSectionGuard Guard(rainCS);
+	return IsEnabled ? u32(std::count_if(items.begin(), items.end(), [](const Item& Drop) { return Drop.RemainingDistance >= 0.f; })) : 0;
+}
+#endif
 
 void CEffect_Rain::Statistics(CGameFont& Font)
 {

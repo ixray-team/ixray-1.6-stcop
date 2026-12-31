@@ -204,12 +204,25 @@ static void HudMotionPlayerClearAdditive()
 	state.AdditiveName = nullptr;
 }
 
+static bool HudMotionPlayerIsTransition(const CHudItem* hud_item)
+{
+	if (hud_item == nullptr)
+	{
+		return true;
+	}
+	const u8 state = hud_item->GetState();
+	return state == CHUDState::eShowing || state == CHUDState::eHiding;
+}
+
 static void HudMotionPlayerIdle(CHudItem* hud_item)
 {
 	auto& state = imgui_hud_motion_player;
 	const bool additive = state.Playing && state.AdditiveMotion.valid() && state.ArmsMotion == state.AdditiveMotion;
 	HudMotionPlayerStop();
-	hud_item->PlayAnimIdle();
+	if (!HudMotionPlayerIsTransition(hud_item) && !hud_item->IsHidden())
+	{
+		hud_item->PlayAnimIdle();
+	}
 
 	if (additive && g_player_hud != nullptr && g_player_hud->GetModel() != nullptr)
 	{
@@ -219,6 +232,10 @@ static void HudMotionPlayerIdle(CHudItem* hud_item)
 
 static void HudMotionPlayerPlay(CHudItem* hud_item, attachable_hud_item* item, const shared_str& motion, bool paused, EHudMixType mix = EHudMixType::eMixHands)
 {
+	if (HudMotionPlayerIsTransition(hud_item))
+	{
+		return;
+	}
 	auto& state = imgui_hud_motion_player;
 	const player_hud_motion* anm = item->m_hand_motions.find_motion(motion);
 	if (anm == nullptr || anm->m_animations.empty())
@@ -271,6 +288,10 @@ static void HudMotionPlayerPlay(CHudItem* hud_item, attachable_hud_item* item, c
 
 static void HudMotionPlayerPlayAdditive(CHudItem* hud_item, attachable_hud_item* item, bool paused)
 {
+	if (HudMotionPlayerIsTransition(hud_item))
+	{
+		return;
+	}
 	auto& state = imgui_hud_motion_player;
 	IKinematicsAnimated* Arms = g_player_hud->GetModel();
 	CMotionDef* Def = Arms != nullptr && !item->m_model_combined && state.AdditiveMotion.valid() ? Arms->LL_GetMotionDef(state.AdditiveMotion) : nullptr;
@@ -1148,6 +1169,7 @@ void RenderHudMotionPlayer()
 		state.Variant = 0;
 	}
 
+	ImGui::BeginDisabled(HudMotionPlayerIsTransition(hud_item));
 	ImGui::SetNextItemWidth(std::min(ImGui::GetFontSize() * 14.f, ImGui::GetContentRegionAvail().x));
 	const bool motionCombo = ImGui::BeginCombo("##motion", state.Selected >= 0 && !item->AdditiveAlias(motions[state.Selected].m_alias_name) ? motions[state.Selected].m_alias_name.c_str() : "-");
 	ImUtils::Viewer::CViewerSession* session = ImUtils::Viewer::ViewerSessionAt(0);
@@ -1191,11 +1213,12 @@ void RenderHudMotionPlayer()
 
 		ImGui::EndCombo();
 	}
+	ImGui::EndDisabled();
 
 	const ImGuiStyle& Style = ImGui::GetStyle();
 	HudMotionPlayerToolbarItem(ImGui::CalcTextSize("Pause").x + Style.FramePadding.x * 2.f);
 	const bool additive = state.AdditiveMotion.valid();
-	ImGui::BeginDisabled(state.Selected < 0 && !additive);
+	ImGui::BeginDisabled((state.Selected < 0 && !additive) || HudMotionPlayerIsTransition(hud_item));
 	if (ImGui::Button(state.Playing && !state.Paused ? "Pause" : "Play"))
 	{
 		const shared_str motion = additive ? state.AdditiveName : motions[state.Selected].m_alias_name;

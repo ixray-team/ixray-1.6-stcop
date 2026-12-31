@@ -38,16 +38,25 @@ void CUIInventoryWnd::SendMessage(CUIWindow *pWnd, s16 msg, void *pData)
 	inherited::SendMessage(pWnd, msg, pData);
 }
 
+CInventoryOwner* CUIInventoryWnd::GetInventoryOwner()
+{
+	CObject* CurrentEntity = Level().CurrentEntity();
+	if (CurrentEntity == nullptr)
+	{
+		CurrentEntity = Level().CurrentViewEntity();
+	}
+	return CurrentEntity != nullptr ? CurrentEntity->cast_inventory_owner() : nullptr;
+}
+
 void CUIInventoryWnd::InitInventory()
 {
-	CObject* current_entity = Level().CurrentEntity();
-	CInventoryOwner* pInvOwner = current_entity != nullptr ? current_entity->cast_inventory_owner() : nullptr;
-	if (!pInvOwner)
+	CInventoryOwner* pInvOwner = GetInventoryOwner();
+	InventoryOwnerId = pInvOwner != nullptr ? pInvOwner->object_id() : ALife::INVALID_OBJECT_ID;
+	if (pInvOwner == nullptr)
 	{
+		ClearAllLists();
 		return;
 	}
-
-	m_pInvOwner					= pInvOwner;
 
 	InitInventoryContents		(GetActorList());
 

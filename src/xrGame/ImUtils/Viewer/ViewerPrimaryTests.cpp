@@ -16,6 +16,7 @@
 #include "../../GameTask.h"
 #include "../../InventoryOwner.h"
 #include "../../Inventory.h"
+#include "../../InventoryWeaponSlotLayout.h"
 #include "../../HudItem.h"
 #include "../../Weapon.h"
 #include "../../MainMenu.h"
@@ -32,6 +33,9 @@
 #include "../../../xrServerEntities/character_info.h"
 #include "../../ScriptsSubsystems/StoryID/StoryIDManager.h"
 #include "../../saved_game_wrapper.h"
+#include "../../level_graph.h"
+#include "../../space_restrictor.h"
+#include "../../../xrCore/xr_ini.h"
 #include "../../ai/stalker/ai_stalker.h"
 #include "../../stalker_animation_manager.h"
 #include "../../stalker_animation_data.h"
@@ -531,6 +535,105 @@ namespace ViewerLifecycleDetail
 
 	bool PrimaryReady();
 
+	bool IsNoWeaponRestrictor(CSpaceRestrictor& restrictor)
+	{
+		if (strstr(restrictor.cName().c_str(), "noweap") != nullptr)
+			return true;
+		CInifile* ini = restrictor.spawn_ini();
+		return ini != nullptr && ini->section_exist("logic") && strstr(ini->read_if_exists<str_c>("logic", "active", ""), "no_weapon") != nullptr;
+	}
+
+	bool MovePrimaryOutsideNoWeaponZone(ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle)
+	{
+		if (Lifecycle.OMFExitZoneRequested || ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr)
+			return Lifecycle.OMFExitZoneRequested;
+		ImUtils::Viewer::CViewerSessionManager& manager = *ImUtils::Viewer::ViewerSessionDetail::Manager;
+		CActor* actor = manager.PrimaryActor;
+		const ILevelGraph* graph = ai().get_level_graph();
+		if (actor == nullptr || actor->cam_Active() == nullptr || graph == nullptr || !graph->has_nodes())
+			return false;
+		const Fvector original = actor->Position();
+		const Fsphere originalBounds = { original, 0.5f };
+		xr_vector<CSpaceRestrictor*> noWeapons;
+		for (u32 objectIndex = 0; objectIndex < manager.PrimaryLevel->Objects.o_count(); ++objectIndex)
+		{
+			CSpaceRestrictor* restrictor = manager.PrimaryLevel->Objects.o_get_by_iterator(objectIndex)->cast_restrictor();
+			if (restrictor == nullptr || restrictor->CFORM() == nullptr || !IsNoWeaponRestrictor(*restrictor))
+				continue;
+			noWeapons.push_back(restrictor);
+			if (restrictor->inside(originalBounds))
+			{
+				Msg("* [editor-checks] no-weapon restrictor '%s' contains the original position; position=[%.3f %.3f %.3f] radius=%.3f",
+					restrictor->cName().c_str(), VPUSH(restrictor->Position()), restrictor->Radius());
+			}
+		}
+		u32 selectedVertex = u32(-1);
+		Fvector selectedPosition = {};
+		float nearestDistance = flt_max;
+		for (u32 vertex = 0; vertex < graph->header().vertex_count(); ++vertex)
+		{
+			if (!graph->valid_vertex_id(vertex))
+				continue;
+			Fvector candidate = graph->vertex_position(vertex);
+			candidate.y += 0.1f;
+			Fsphere bounds = { candidate, 0.5f };
+			bool insideNoWeapon = false;
+			for (const CSpaceRestrictor* restrictor : noWeapons)
+			{
+				if (!restrictor->inside(bounds))
+					continue;
+				insideNoWeapon = true;
+				break;
+			}
+			if (insideNoWeapon)
+				continue;
+			const float distance = original.distance_to_sqr(candidate);
+			if (distance >= nearestDistance)
+				continue;
+			selectedVertex = vertex;
+			selectedPosition = candidate;
+			nearestDistance = distance;
+		}
+		if (graph->valid_vertex_id(selectedVertex))
+		{
+			Lifecycle.OMFExitActor.Position = original;
+			Lifecycle.OMFExitActor.Yaw = actor->cam_Active()->yaw;
+			Lifecycle.OMFExitActor.Pitch = actor->cam_Active()->pitch;
+			Lifecycle.OMFExitActor.Captured = true;
+			Lifecycle.OMFExitZoneRequested = true;
+			actor->SetActorPosition(selectedPosition);
+			Msg("* [editor-checks] moved the primary actor from [%.3f %.3f %.3f] to graph vertex %u at [%.3f %.3f %.3f] outside every no-weapon restrictor; distance=%.3f",
+				VPUSH(original), selectedVertex, VPUSH(selectedPosition), sqrtf(nearestDistance));
+			return true;
+		}
+		Lifecycle.OMFExitZoneRequested = true;
+		Msg("! [editor-checks] no graph vertex outside the registered no-weapon restrictors was found");
+		return false;
+	}
+
+	void RestorePrimaryWeaponExit(ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle)
+	{
+		if (!Lifecycle.OMFExitActor.Captured)
+		{
+			Lifecycle.OMFExitZoneRequested = false;
+			return;
+		}
+		if (ImUtils::Viewer::ViewerSessionDetail::Manager != nullptr && ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel != nullptr)
+		{
+			ImUtils::Viewer::CPrimaryEditorContextGuard primary;
+			CActor* actor = ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryActor;
+			if (actor != nullptr && actor->cam_Active() != nullptr)
+			{
+				actor->SetActorPosition(Lifecycle.OMFExitActor.Position);
+				actor->cam_Active()->Set(Lifecycle.OMFExitActor.Yaw, Lifecycle.OMFExitActor.Pitch, 0.f);
+				actor->cam_Active()->prev_yaw = Lifecycle.OMFExitActor.Yaw;
+				actor->cam_Active()->prev_pitch = Lifecycle.OMFExitActor.Pitch;
+			}
+		}
+		Lifecycle.OMFExitActor = {};
+		Lifecycle.OMFExitZoneRequested = false;
+	}
+
 	bool PreparePrimaryHudItem(u32 Wait, ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle)
 	{
 		if (!PrimaryReady() || ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr)
@@ -545,6 +648,8 @@ namespace ViewerLifecycleDetail
 		}
 		if (actor == nullptr || manager.PrimaryPlayerHud == nullptr || (!EngineExternal().ShadowOfChernobylMode() && manager.PrimaryPlayerHud->GetModel() == nullptr))
 			return false;
+		if (EngineExternal().ShadowOfChernobylMode() && manager.PrimaryPlayerHud->GetModel() == nullptr)
+			return true;
 		if (actor->IsTalking())
 		{
 			actor->StopTalk();
@@ -561,45 +666,68 @@ namespace ViewerLifecycleDetail
 		}
 		PIItem active = inventory.ActiveItem();
 		CHudItem* activeHud = active != nullptr ? active->cast_hud_item() : nullptr;
-		if (activeHud != nullptr)
+		CWeapon* activeWeapon = active != nullptr ? active->cast_weapon() : nullptr;
+		const bool activeHidden = activeWeapon != nullptr && (activeWeapon->IsHidden() || activeWeapon->IsHiding());
+		if (activeHud != nullptr && !activeHidden)
 		{
-			CWeapon* weapon = active->cast_weapon();
-			if (weapon != nullptr)
-				return weapon->show_crosshair();
-			return activeHud->HudItemData() != nullptr;
+			const bool ready = activeWeapon != nullptr ? activeWeapon->show_crosshair() : activeHud->HudItemData() != nullptr;
+			if (!ready && Wait % 120 == 0)
+			{
+				Msg("* [editor-checks] active HUD '%s' is not ready: state=%u next=%u pending=%d zoom=%d zoom-hide=%d laser=%d attachments=%u hud-data=%p crosshair=%d movement=0x%x",
+					active->object().cNameSect().c_str(), activeHud->GetState(), activeHud->GetNextState(), activeHud->IsPending(), activeHud->IsZoomed(), activeWeapon != nullptr && activeWeapon->ZoomHideCrosshair(),
+					activeWeapon != nullptr && activeWeapon->m_bTacticalLaserStatus, activeWeapon != nullptr ? u32(activeWeapon->m_flash_lasers.size()) : 0, activeHud->HudItemData(), ready, actor->GetMovementState(eReal));
+			}
+			return ready;
 		}
-		if (inventory.GetNextActiveSlot() != NO_ACTIVE_SLOT && inventory.ItemFromSlot(inventory.GetNextActiveSlot()) != nullptr)
+		if (activeHidden && Wait % 120 == 0)
+		{
+			const attachable_hud_item* attached = g_player_hud != nullptr ? g_player_hud->attached_item(0) : nullptr;
+			const attachable_hud_item* second = g_player_hud != nullptr ? g_player_hud->attached_item(1) : nullptr;
+			const CHudItem* secondItem = second != nullptr ? second->m_parent_hud_item : nullptr;
+			Msg("* [editor-checks] active weapon '%s' is hidden or hiding: state=%u next=%u active-slot=%u next-slot=%u; selecting another existing item instead of toggling the same slot",
+				active->object().cNameSect().c_str(), activeWeapon->GetState(), activeWeapon->GetNextState(), inventory.GetActiveSlot(), inventory.GetNextActiveSlot());
+			Msg("* [editor-checks] hide motion='%s' definition=%p time=%u/%u/%u now=%u running=%d started=%u attached=%p/%p parent=%p/%p focus=%d hud-view=%d overlay=%d anim-state=%u",
+				activeWeapon->m_current_motion.c_str(), activeWeapon->m_current_motion_def, activeWeapon->m_dwMotionStartTm, activeWeapon->m_dwMotionCurrTm, activeWeapon->m_dwMotionEndTm, Device.dwTimeGlobal,
+				activeWeapon->m_bStopAtEndAnimIsRunning, activeWeapon->m_startedMotionState, activeWeapon->HudItemData(), attached, activeWeapon,
+				attached != nullptr ? attached->m_parent_hud_item : nullptr, actor->IsFocused(), actor->HUDview(), activeWeapon->OverlayActive(), activeWeapon->AnimState());
+			if (secondItem != nullptr)
+			{
+				Msg("* [editor-checks] second-hand '%s' state=%u next=%u pending=%d motion='%s' definition=%p time=%u/%u now=%u running=%d overlay=%d anim-state=%u",
+					secondItem->HudSection().c_str(), secondItem->GetState(), secondItem->GetNextState(), secondItem->IsPending(), secondItem->m_current_motion.c_str(), secondItem->m_current_motion_def,
+					secondItem->m_dwMotionCurrTm, secondItem->m_dwMotionEndTm, Device.dwTimeGlobal, secondItem->m_bStopAtEndAnimIsRunning,
+					secondItem->OverlayActive(), secondItem->AnimState());
+			}
+		}
+		if (inventory.GetNextActiveSlot() != NO_ACTIVE_SLOT && inventory.GetNextActiveSlot() != inventory.GetActiveSlot() && inventory.ItemFromSlot(inventory.GetNextActiveSlot()) != nullptr)
 			return false;
 
-		constexpr u16 Slots[] = { INV_SLOT_2, INV_SLOT_3, KNIFE_SLOT, BINOCULAR_SLOT };
-		constexpr EGameActions Actions[] = { kWPN_2, kWPN_3, kWPN_1, kWPN_6 };
+		constexpr u16 Slots[] = { INV_SLOT_2, INV_SLOT_3, KNIFE_SLOT, BINOCULAR_SLOT, PISTOL_SLOT_NEW };
 		for (u32 index = 0; index < std::size(Slots); ++index)
 		{
 			PIItem item = inventory.ItemFromSlot(Slots[index]);
-			if (item == nullptr || item->cast_hud_item() == nullptr)
+			const EGameActions action = static_cast<EGameActions>(InventoryWeaponSlotToGameAction(Slots[index]));
+			if (item == nullptr || item == active || item->cast_hud_item() == nullptr || action == kWeaponCycleNoGameAction)
 				continue;
 			if (inventory.IsSlotBlocked(item))
 			{
-				if (Lifecycle.WeaponRestoreActor != actor)
+				bool zoneHidden = false;
+				if (ai().get_script_engine() != nullptr)
 				{
-					u16 BlockedSlots = 0;
-					const u16 LastSlot = std::min<u16>(inventory.LastSlot(), LAST_SLOT);
-					for (u16 Slot = inventory.FirstSlot(); Slot <= LastSlot; ++Slot)
-					{
-						PIItem SlotItem = inventory.ItemFromSlot(Slot);
-						if (SlotItem != nullptr && inventory.IsSlotBlocked(SlotItem))
-							BlockedSlots |= u16(1u << Slot);
-					}
-					Lifecycle.WeaponRestoreActor = actor;
-					Lifecycle.WeaponRestoreMask = BlockedSlots;
-					actor->SetWeaponHideState(BlockedSlots, false);
-					Msg("* [editor-checks] requested the stock weapon restoration once for blocked slots 0x%04X of the current primary actor", BlockedSlots);
+					luabind::functor<bool> checkZone;
+					zoneHidden = ai().script_engine().functor("bind_stalker.check_for_weapon_hide_by_zones", checkZone) && checkZone();
+				}
+				if (zoneHidden)
+					MovePrimaryOutsideNoWeaponZone(Lifecycle);
+				if (Wait % 120 == 0)
+				{
+					Msg("* [editor-checks] waiting for the game to release blocked weapon slot %u without changing its lock count; can=%d movement=0x%x holder=%p focus=%d external=%d talking=%d zone-hide=%d exit-requested=%d", Slots[index],
+						inventory.m_slots[Slots[index]].CanBeActivated(), actor->GetMovementState(eReal), actor->Holder(), actor->IsCameraFocusInputLocked(), actor->input_external_handler_installed(), actor->IsTalking(), zoneHidden, Lifecycle.OMFExitZoneRequested);
 				}
 				return false;
 			}
 			for (int key = 0; key < SDL_SCANCODE_COUNT; ++key)
 			{
-				if (!is_binded(Actions[index], key))
+				if (!is_binded(action, key))
 					continue;
 				if (Wait % 120 == 0)
 				{
@@ -607,7 +735,7 @@ namespace ViewerLifecycleDetail
 						item->BaseSlot(), item->CurrSlot(), inventory.m_slots[Slots[index]].CanBeActivated(), inventory.IsSlotBlocked(item),
 						manager.PrimaryLevel->game->local_player != nullptr && manager.PrimaryLevel->game->local_player->IsSkip(),
 						actor->IsCameraFocusInputLocked(), actor->input_external_handler_installed(), actor->HudAnimator() != nullptr && actor->HudAnimator()->IsAnyAnimatorActive(),
-						get_binded_action(key), manager.PrimaryLevel->is_block_action(Actions[index]), GImGUIManager->IsCapturingInputs(), actor->IsTalking(), actor->GetMovementState(eReal), actor->Holder(),
+						get_binded_action(key), manager.PrimaryLevel->is_block_action(static_cast<EGameActions>(action)), GImGUIManager->IsCapturingInputs(), actor->IsTalking(), actor->GetMovementState(eReal), actor->Holder(),
 						g_player_hud->allow_activation(item->cast_hud_item()), inventory.ItemFromSlot(inventory.GetNextActiveSlot()));
 				}
 				manager.PrimaryLevel->IR_OnKeyboardPress(key);
@@ -951,6 +1079,8 @@ int ImUtils::Viewer::CViewerSession::RunHudIsolationProbeNow()
 
 void ImUtils::Viewer::CViewerSession::RestoreHudProbeState()
 {
+	ViewerLifecycleDetail::RestorePrimaryWeaponExit(Lifecycle);
+	RestorePrimaryLifetimeSwitch();
 	if (Lifecycle.OriginalDifficulty >= 0)
 		g_SingleGameDifficulty = static_cast<ESingleGameDifficulty>(Lifecycle.OriginalDifficulty);
 	const auto restore = [](CObject* object, SViewerLifecycleTestState::SHudMovementState& state)
@@ -979,13 +1109,6 @@ void ImUtils::Viewer::CViewerSession::RestoreHudProbeState()
 	if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryLevel != nullptr)
 	{
 		CPrimaryEditorContextGuard primary;
-		if (Lifecycle.WeaponRestoreMask != 0 && ViewerSessionDetail::Manager->PrimaryActor == Lifecycle.WeaponRestoreActor && Lifecycle.WeaponRestoreActor != nullptr)
-		{
-			Lifecycle.WeaponRestoreActor->SetWeaponHideState(Lifecycle.WeaponRestoreMask, true);
-			Msg("* [editor-checks] restored the primary actor's original blocked-slot mask 0x%04X", Lifecycle.WeaponRestoreMask);
-		}
-		Lifecycle.WeaponRestoreMask = 0;
-		Lifecycle.WeaponRestoreActor = nullptr;
 		restore(ViewerSessionDetail::Manager->PrimaryLevel->Objects.net_Find(PrimaryNpcId), Lifecycle.HudPrimaryMovement);
 		restoreActor(ViewerSessionDetail::Manager->PrimaryActor, Lifecycle.HudPrimaryActor);
 	}
@@ -1056,10 +1179,12 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 
 void ImUtils::Viewer::CViewerSession::SetLifecycleStage(SViewerLifecycleTestState::EStage stage)
 {
+	ViewerLifecycleDetail::RestorePrimaryWeaponExit(Lifecycle);
 	Lifecycle.Stage = stage;
 	Lifecycle.Ticks = 0;
 	Lifecycle.CheckIndex = 0;
 	Lifecycle.CheckWait = 0;
+	Lifecycle.OMFNoModelWait = 0;
 	Lifecycle.Ui.Active = false;
 	Lifecycle.WaitObserved = false;
 	Lifecycle.PrimaryLifetimeWait = 0;
@@ -1085,6 +1210,8 @@ void ImUtils::Viewer::CViewerSession::FinishLifecycleTest(bool passed, const cha
 		Engine.External.EditorStates[static_cast<u8>(EditorUI::LevelInspector)] = Lifecycle.PrimaryInspectorWindowOpen;
 		Lifecycle.PrimaryInspectorHud = nullptr;
 	}
+	if (Lifecycle.OriginalWeatherCycle[0] != 0 && IsActive())
+		SetWeatherCycleNow(Lifecycle.OriginalWeatherCycle);
 	Msg("* [lifecycle] %s: editor=%s, %s", passed ? "PASS" : "FAIL", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor), reason);
 	Lifecycle.Active = false;
 	Lifecycle.Ui.Active = false;
@@ -1132,6 +1259,11 @@ void ImUtils::Viewer::CViewerSession::TickLifecycleTest()
 	{
 	case SViewerLifecycleTestState::EStage::WaitViewer:
 	{
+		if (WindowState.ShowScenePicker && !Lifecycle.Ui.Active)
+		{
+			UiProbeStart("Open selected scene", "Saved scenes");
+			return;
+		}
 		if (!IsActive() || ActivePreset().EditorKind != Lifecycle.ExpectedEditor)
 			return;
 		Msg("* [lifecycle] editor '%s' remains active", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));

@@ -270,6 +270,9 @@ LONG WINAPI UnhandledFilter	(_EXCEPTION_POINTERS *pExceptionInfo)
 
 IC void handler_base(const char* reason_string)
 {
+#if defined(IXRAY_UNIT_TEST)
+	Platform::WalkStack([](const char* Frame, void*) { Msg("* [crash-handler] %s", Frame); }, nullptr);
+#endif
 	bool skip;
 	Debug.backend("Error handler is invoked!", reason_string, nullptr, nullptr, DEBUG_INFO, skip);
 }

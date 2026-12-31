@@ -12,6 +12,7 @@ public:
 	ref_light				sun_original;
 	ref_light				sun_adapted;
 	light*					rain_light = nullptr;
+	xr_atomic_u32 Revision = 0;
 	light_Package			package;
 public:
 	void					add_light			(light*		L	);

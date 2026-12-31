@@ -116,25 +116,15 @@ namespace PAPI{
 		Particles& operator=(const Particles& other) = delete;
 		Particles(Particles&& other) noexcept
 		{
-			buff_arr = other.buff_arr;
-			pos_arr = other.pos_arr;
-			posB_arr = other.posB_arr;
-			posI_arr = other.posI_arr;
-			vel_arr = other.vel_arr;
-			velI_arr = other.velI_arr;
-			rot_vel_arr = other.rot_vel_arr;
-			rot_velS_arr = other.rot_velS_arr;
-			size_arr = other.size_arr;
-			sizeI_arr = other.sizeI_arr;
-			sizeMod_arr = other.sizeMod_arr;
-			rot_arr = other.rot_arr;
-			color_arr = other.color_arr;
-			age_arr = other.age_arr;
-			frame_arr = other.frame_arr;
-			flags_arr = other.flags_arr;
+			*this = std::move(other);
 		}
 		Particles& operator=(Particles&& other) noexcept
 		{
+			if (this == &other)
+			{
+				return *this;
+			}
+			Free();
 			buff_arr = other.buff_arr;
 			pos_arr = other.pos_arr;
 			posB_arr = other.posB_arr;
@@ -153,24 +143,7 @@ namespace PAPI{
 			age_arr = other.age_arr;
 			frame_arr = other.frame_arr;
 			flags_arr = other.flags_arr;
-			other.buff_arr = nullptr;
-			other.pos_arr = nullptr;
-			other.posB_arr = nullptr;
-			other.posI_arr = nullptr;
-			other.vel_arr = nullptr;
-			other.velI_arr = nullptr;
-			other.rot_vel_arr = nullptr;
-			other.rot_velS_arr = nullptr;
-			other.size_arr = nullptr;
-			other.sizeI_arr = nullptr;
-			other.sizeMod_arr = nullptr;
-			other.rot_arr = nullptr;
-			other.rotI_arr = nullptr;
-			other.color_arr = nullptr;
-			other.colorMod_arr = nullptr;
-			other.age_arr = nullptr;
-			other.frame_arr = nullptr;
-			other.flags_arr = nullptr;
+			other.Reset();
 			return *this;
 		}
 
@@ -196,8 +169,17 @@ namespace PAPI{
 			constexpr size_t frame_elem_size = age_elem_size + ElemSize(frame_arr);
 			constexpr size_t flags_elem_size = frame_elem_size + ElemSize(flags_arr);
 			
+			if (Num == 0)
+			{
+				Free();
+				return;
+			}
 			u8* buff = xr_alloc<u8>(Num*flags_elem_size);
-			
+			if (buff == nullptr)
+			{
+				return;
+			}
+			Free();
 			buff_arr = (LITBUFF*)buff;
 			pos_arr = (Fvector*)(buff+buff_elem_size*Num);
 			posB_arr = (Fvector*)(buff+pos_elem_size*Num);
@@ -218,6 +200,28 @@ namespace PAPI{
 			flags_arr = (Flags16*)(buff+frame_elem_size*Num);
 		}
 
+		IC void Reset()
+		{
+			buff_arr = nullptr;
+			pos_arr = nullptr;
+			posB_arr = nullptr;
+			posI_arr = nullptr;
+			vel_arr = nullptr;
+			velI_arr = nullptr;
+			rot_vel_arr = nullptr;
+			rot_velS_arr = nullptr;
+			size_arr = nullptr;
+			sizeI_arr = nullptr;
+			sizeMod_arr = nullptr;
+			rot_arr = nullptr;
+			rotI_arr = nullptr;
+			color_arr = nullptr;
+			colorMod_arr = nullptr;
+			age_arr = nullptr;
+			frame_arr = nullptr;
+			flags_arr = nullptr;
+		}
+
 		IC void Free()
 		{
 			if (buff_arr)
@@ -231,10 +235,15 @@ namespace PAPI{
 				VERIFY(!(buff_arr || pos_arr || posB_arr || posI_arr || vel_arr || velI_arr || rot_vel_arr || rot_velS_arr || size_arr
 					|| sizeI_arr || sizeMod_arr || rot_arr || rotI_arr || color_arr || colorMod_arr || age_arr || frame_arr || flags_arr));
 			}
+			Reset();
 		}
 
 		IC void CopyData(const Particles& Src, size_t ElemNum)
 		{
+			if (ElemNum == 0)
+			{
+				return;
+			}
 #define DataMemcpy(X) std::memcpy(X, Src.X, ElemSize(X)*ElemNum)
 			//DataMemcpy(buff_arr);
 			DataMemcpy(pos_arr);

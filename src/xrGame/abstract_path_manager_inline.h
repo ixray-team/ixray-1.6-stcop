@@ -168,9 +168,15 @@ IC	bool CPathManagerTemplate::failed() const
 TEMPLATE_SPECIALIZATION
 IC	void CPathManagerTemplate::set_evaluator(_VertexEvaluator *evaluator)
 {
-	if ((evaluator != m_evaluator) || !m_evaluator->actual())
-		m_actuality			= false;
-	m_evaluator				= evaluator;
+	if ((evaluator != m_evaluator) || (m_evaluator != nullptr && !m_evaluator->actual()))
+	{
+		m_actuality = false;
+		invalidate_failed_info();
+		m_current_index = _index_type(-1);
+		m_intermediate_index = _index_type(-1);
+		m_path.clear();
+	}
+	m_evaluator = evaluator;
 }
 
 TEMPLATE_SPECIALIZATION

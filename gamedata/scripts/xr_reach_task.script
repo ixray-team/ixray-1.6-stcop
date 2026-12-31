@@ -176,7 +176,7 @@ function PatrolManager:get_npc_command(npc)
 	--'получим данные командира
 	local commander = level.object_by_id(self.npc_list[self.commander_id].soldier)
 	if commander == nil then
-		abort("commander is nil!!!")
+		return npc:level_vertex_id(), npc:direction(), self.current_state
 	end
 	local dir = commander:direction()
 

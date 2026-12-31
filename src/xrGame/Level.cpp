@@ -306,9 +306,10 @@ CLevel::~CLevel()
 		demo_record->ReleaseGrab();
 	}
 
-	if (physics_world())
+	if (Services.Physics != nullptr || !LevelDesc.Parallel)
 	{
-		destroy_physics_world();
+		if (physics_world() != nullptr)
+			destroy_physics_world();
 	}
 	xr_delete(m_ph_commander_physics_worldstep);
 
@@ -1695,6 +1696,16 @@ bool CLevel::IsClient ()
 
 void CLevel::ReleaseAlifeScriptBindings()
 {
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	for (u32 Index = 0; Index < Objects.o_count(); ++Index)
+	{
+		CObject* Item = Objects.o_get_by_iterator(Index);
+		CGameObject* Object = Item != nullptr ? Item->cast_game_object() : nullptr;
+		if (Object != nullptr)
+		{
+			Object->clear();
+		}
+	}
 	xr_delete(m_upgrade_manager);
 	xr_delete(m_electronics_problems_manager);
 }
@@ -1775,3 +1786,14 @@ void CLevel::SetMonsterLogicDraw(bool Enabled)
 {
 	MonsterEnemySharingDebug().SetEnabled(Enabled);
 }
+
+#if defined(IXRAY_UNIT_TEST)
+void CLevel::SetScriptEngineForTest(CScriptEngine* Engine)
+{
+	if (g_ai_space != nullptr)
+	{
+		g_ai_space->m_script_engine = Engine;
+	}
+	g_pScriptEngine = Engine;
+}
+#endif

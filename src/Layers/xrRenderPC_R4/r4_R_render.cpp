@@ -442,7 +442,7 @@ void CRender::render_menu() {
 		Target->u_setrt(Target->rt_Generic, 0, 0, 0);		// LDR RT
 		rmNormal();
 
-		g_pGamePersistent->OnRenderPPUI_main();	// PP-UI
+		g_pGamePersistent->OnRenderPPUI_main(!IsSecondaryScene);	// PP-UI
 	}
 
 	// Distort
@@ -450,7 +450,7 @@ void CRender::render_menu() {
 		Target->u_setrt(Target->rt_Generic_1, 0, 0, 0);		// Now RT is a distortion mask
 		rmNormal();
 		GRHI->ClearTarget(Target->rt_Generic_1->pRT, ERTColor::Gray);
-		g_pGamePersistent->OnRenderPPUI_PP();	// PP-UI
+		g_pGamePersistent->OnRenderPPUI_PP(!IsSecondaryScene);	// PP-UI
 	}
 
 	// Actual Display
@@ -572,8 +572,8 @@ void CRender::Render()
 
 	// A scene without a sun light (procedural/sandbox levels) gets the default
 	// down-facing sun: the deferred pipeline dereferences sun_adapted freely.
-	if (RImplementation.Lights.sun_adapted._get() == nullptr)
-		RImplementation.Lights.LoadEditor();
+	if (Lights.sun_adapted._get() == nullptr)
+		Lights.LoadEditor();
 
 	if (m_bFirstFrameAfterReset)
 	{

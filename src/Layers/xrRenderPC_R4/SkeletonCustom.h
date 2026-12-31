@@ -211,6 +211,9 @@ public:
 	static void SyncTireDeformation();
 	const xr_atomic_u32* BindTire(u16 Bone, const TireShape& Shape) override;
 	void SetTireContacts(u16 Bone, const TireContacts& Contacts) override;
+#if defined(IXRAY_UNIT_TEST)
+	void ReadTireTestStats(TireTestStats& Stats) const override;
+#endif
 	void PrepareTireShaders()
 	{
 		if (Tires)

@@ -141,6 +141,15 @@ void CLightShadows::add_element	(NODE& N)
 
 void CLightShadows::calculate	()
 {
+	const u32 Revision = RImplementation.Lights.Revision.load(std::memory_order_acquire);
+	if (CachedLightsRevision != Revision)
+	{
+		for (cache_item& Item : cache)
+			xr_free(Item.tris);
+		cache.clear();
+		shadows.clear();
+		CachedLightsRevision = Revision;
+	}
 	if (casters.empty())		return;
 
 	bool bRTS = false;

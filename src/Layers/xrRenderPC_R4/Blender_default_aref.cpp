@@ -74,7 +74,7 @@ void CBlender_default_aref::Compile(CBlender_Compile& C)
 	} 
 	else 
 	{
-		if (C.L_textures.size()<2)	Debug.fatal	(DEBUG_INFO,"Not enought textures for shader, base tex: %s",*C.L_textures[0]);
+		C.EnsureTextureSlots(3);
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:

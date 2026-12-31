@@ -19,6 +19,7 @@
 #include "alife_simulator.h"
 #include "alife_time_manager.h"
 #include "../xrScripts/script_callback_ex.h"
+#include "../xrCore/Platform/OSCrash.h"
 
 #define BODY_REMOVE_TIME		600000
 
@@ -371,7 +372,14 @@ void CEntity::ChangeTeam(int team, int squad, int group)
 {
 	if ((team == g_Team()) && (squad == g_Squad()) && (group == g_Group())) return;
 
-	VERIFY2					(g_Alive(), "Try to change team of a dead object");
+	if (!g_Alive())
+	{
+		Msg("! [entity-team] id=%u name='%s' team=%d squad=%d group=%d", ID(), cName().c_str(), team, squad, group);
+#if USE_CXX_STACKTRACE
+		Platform::WalkCxxStack([](const char* frame, void*) { Msg("* [entity-team] %s", frame); }, nullptr);
+#endif
+		return;
+	}
 	VERIFY					(m_registered_member);
 
 	// remove from current team

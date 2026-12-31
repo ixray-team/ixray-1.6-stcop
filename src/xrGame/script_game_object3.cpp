@@ -397,6 +397,26 @@ void CScriptGameObject::ChangeTeam(u8 team, u8 squad, u8 group)
 {
 	if (CCreature* custom_monster = object().cast_creature())
 	{
+#ifdef DEBUG
+		if (!custom_monster->g_Alive())
+		{
+			lua_State* state = ai().script_engine().lua();
+			const int top = lua_gettop(state);
+			lua_getglobal(state, "debug");
+			if (lua_istable(state, -1))
+			{
+				lua_getfield(state, -1, "traceback");
+				if (lua_isfunction(state, -1))
+				{
+					lua_pushliteral(state, "dead team change");
+					lua_pushinteger(state, 2);
+					if (lua_pcall(state, 2, 1, 0) == 0)
+						Msg("! [script-team] %s", lua_tostring(state, -1));
+				}
+			}
+			lua_settop(state, top);
+		}
+#endif
 		custom_monster->ChangeTeam(team, squad, group);
 	}
 	else

@@ -46,7 +46,14 @@ void CMovementManager::process_level_path()
 				break;
 			}
 
-			build_level_path();
+			if (level_path().failed())
+			{
+				level_path_builder().process();
+			}
+			else
+			{
+				build_level_path();
+			}
 
 			if (!m_build_at_once)
 			{
@@ -55,6 +62,11 @@ void CMovementManager::process_level_path()
 		}
 		case ePathStateContinueLevelPath:
 		{
+			if (level_path().failed() || level_path().path().empty())
+			{
+				m_path_state = ePathStateBuildLevelPath;
+				break;
+			}
 			level_path().select_intermediate_vertex();
 
 			m_path_state = ePathStateBuildDetailPath;

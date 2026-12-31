@@ -34,6 +34,11 @@ namespace ViewerLifecycleDetail
 bool PrimaryReady();
 }
 
+namespace ViewerPrimaryTestDetail
+{
+CSE_ALifeDynamicObject* FindServerStalker(const CActor* actor);
+}
+
 namespace ImUtils::Viewer::ViewerSessionDetail
 {
 bool FindLocalClientID(xrServer* server, ClientID& out);
@@ -216,13 +221,28 @@ int CViewerSession::PreparePrimaryLifetimeProbe(bool requireUnscripted)
 	if (!Lifecycle.PrimaryLifetimeRequested)
 	{
 		Lifecycle.PrimaryLifetimeRequested = true;
-		Msg("* [primary-regression] waiting for an animated primary NPC without moving the actor or changing the ALife switch set");
+		Msg("* [primary-regression] waiting for an animated primary NPC without moving the actor or spawning a duplicate player");
+	}
+	if (!requireUnscripted && Lifecycle.PrimaryLifetimeWait == 1)
+	{
+		if (CSE_ALifeDynamicObject* object = ViewerPrimaryTestDetail::FindServerStalker(g_actor))
+		{
+			PrimaryNpcId = object->ID;
+			if (!Lifecycle.PrimaryLifetimeSwitchCaptured)
+			{
+				Lifecycle.PrimaryLifetimeSwitchCentre = ai().alife().switch_centre();
+				Lifecycle.PrimaryLifetimeSwitchCaptured = true;
+			}
+			ai().alife().set_switch_centre(object->o_Position);
+			ai().get_alife()->update_switch();
+			Msg("* [primary-regression] brought existing offline NPC %u ('%s') online through the stock switch", PrimaryNpcId, object->name());
+		}
 	}
 	if (Lifecycle.PrimaryLifetimeWait % 120 == 0)
 	{
 		Msg("* [primary-regression] waiting for a suitable NPC: level=%s objects=%u wait=%u", level.name().c_str(), level.Objects.o_count(), Lifecycle.PrimaryLifetimeWait);
 	}
-	if (requireUnscripted && !Lifecycle.PrimaryRegressionSpawned && Lifecycle.PrimaryLifetimeWait >= 120)
+	if ((requireUnscripted || PrimaryNpcId == ALife::INVALID_OBJECT_ID) && !Lifecycle.PrimaryRegressionSpawned && Lifecycle.PrimaryLifetimeWait >= 120)
 	{
 		if (!SpawnPrimaryRegressionNpc())
 		{
@@ -232,8 +252,23 @@ int CViewerSession::PreparePrimaryLifetimeProbe(bool requireUnscripted)
 	return 0;
 }
 
+void CViewerSession::RestorePrimaryLifetimeSwitch()
+{
+	if (!Lifecycle.PrimaryLifetimeSwitchCaptured)
+		return;
+	if (ViewerSessionDetail::Manager != nullptr && ViewerSessionDetail::Manager->PrimaryLevel != nullptr)
+	{
+		CPrimaryEditorContextGuard primary;
+		if (ai().get_alife() != nullptr)
+			ai().alife().set_switch_centre(Lifecycle.PrimaryLifetimeSwitchCentre);
+	}
+	Lifecycle.PrimaryLifetimeSwitchCaptured = false;
+	Lifecycle.PrimaryLifetimeSwitchCentre = {};
+}
+
 void CViewerSession::RestorePrimaryNavigationRegression()
 {
+	RestorePrimaryLifetimeSwitch();
 	auto& probe = Lifecycle.PrimaryNavigation;
 	if (!probe.Captured || ViewerSessionDetail::Manager == nullptr || ViewerSessionDetail::Manager->PrimaryLevel == nullptr)
 	{
@@ -250,9 +285,15 @@ void CViewerSession::RestorePrimaryNavigationRegression()
 		stalker->movement().set_path_type(static_cast<MovementManager::EPathType>(probe.PathType));
 		stalker->movement().set_movement_type(static_cast<MonsterSpace::EMovementType>(probe.MovementType));
 		stalker->movement().enable_movement(probe.Enabled);
-		if (probe.Destination != u32(-1))
+		const ILevelGraph* Graph = ai().get_level_graph();
+		if (probe.Destination != u32(-1) && Graph != nullptr && Graph->has_nodes() && Graph->valid_vertex_id(probe.Destination) && stalker->movement().restrictions().accessible(probe.Destination))
 		{
 			stalker->movement().set_level_dest_vertex(probe.Destination);
+		}
+		else if (probe.Destination != u32(-1))
+		{
+			stalker->movement().set_path_type(MovementManager::ePathTypeNoPath);
+			stalker->movement().level_path().make_inactual();
 		}
 		stalker->movement().update(0);
 	}

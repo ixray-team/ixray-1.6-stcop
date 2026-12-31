@@ -34,6 +34,39 @@ bool CItemManager::is_useful		(const CGameObject *object) const
 	return					(m_object->useful(this,object));
 }
 
+bool CItemManager::ShouldCheckAccessibility() const
+{
+	return !m_stalker || !m_stalker->memory().enemy().selected();
+}
+
+bool CItemManager::IsAccessible(const CGameObject* Object) const
+{
+	if (Object == nullptr || !ai().get_level_graph())
+		return false;
+
+	const u32 LevelVertexId = Object->ai_location().level_vertex_id();
+	if (!ai().level_graph().valid_vertex_id(LevelVertexId))
+		return false;
+
+	if (!ShouldCheckAccessibility())
+		return true;
+
+	if (!m_object->movement().restrictions().accessible(Object->Position()))
+		return false;
+
+	if (!m_object->movement().restrictions().accessible(LevelVertexId))
+		return false;
+
+	if (m_stalker != nullptr)
+	{
+		const CInventoryItem* InventoryItem = const_cast<CGameObject*>(Object)->cast_inventory_item();
+		if (InventoryItem != nullptr && !m_stalker->movement().restrictions().accessible(InventoryItem->object().Position()))
+			return false;
+	}
+
+	return true;
+}
+
 bool CItemManager::useful			(const CGameObject *object) const
 {
 	if (object->getDestroy())
@@ -67,31 +100,8 @@ bool CItemManager::useful			(const CGameObject *object) const
 	if (m_stalker && !m_stalker->can_take(inventory_item))
 		return (false);
 
-	if (m_stalker && !m_stalker->memory().enemy().selected())
-	{
-		if (!m_object->movement().restrictions().accessible(object->Position()))
-			return (false);
-
-		if (!m_object->movement().restrictions().accessible(object->ai_location().level_vertex_id()))
-			return (false);
-
-		if (!m_stalker->movement().restrictions().accessible(inventory_item->object().Position()))
-			return (false);
-	}
-	else if (!m_stalker)
-	{
-		if (!m_object->movement().restrictions().accessible(object->Position()))
-			return (false);
-
-		if (!m_object->movement().restrictions().accessible(object->ai_location().level_vertex_id()))
-			return (false);
-	}
-
-	if ( !ai().get_level_graph() )
-		return				(false);
-
-	if ( !ai().level_graph().valid_vertex_id(object->ai_location().level_vertex_id()) )
-		return				(false);
+	if (!IsAccessible(object))
+		return (false);
 
 	if ( !ai().level_graph().inside( object->ai_location().level_vertex_id(), inventory_item->object().Position()) )
 		return				(false);
@@ -101,13 +111,9 @@ bool CItemManager::useful			(const CGameObject *object) const
 
 float CItemManager::do_evaluate		(const CGameObject *object) const
 {
-	VERIFY3					(
-		m_object->movement().restrictions().accessible(
-			object->ai_location().level_vertex_id()
-		),
-		*m_object->cName(),
-		*object->cName()
-	);
+	if (ShouldCheckAccessibility() && !IsAccessible(object))
+		return flt_max;
+
 	return					(m_object->evaluate(this,object));
 }
 
@@ -124,24 +130,21 @@ void CItemManager::update()
 {
 	PROF_EVENT("Memory Manager/items::update")
 
-#ifdef DEBUG
-	OBJECTS::const_iterator	I = m_objects.begin();
-	OBJECTS::const_iterator	E = m_objects.end();
-	for ( ; I != E; ++I)
-		VERIFY3				(
-			m_object->movement().restrictions().accessible(
-				(*I)->ai_location().level_vertex_id()
-			),
-			*m_object->cName(),
-			*(*I)->cName()
-		);
-#endif // DEBUG
+	if (ShouldCheckAccessibility())
+	{
+		auto IsNotAccessibleLambda = [this](const CGameObject* Object)
+		{
+			return !IsAccessible(Object);
+		};
+		m_objects.erase(std::remove_if(m_objects.begin(), m_objects.end(), IsNotAccessibleLambda), m_objects.end());
+	}
 
 	inherited::update		();
 
 	VERIFY3					(
 		!selected() ||
-		m_object->movement().restrictions().accessible(selected()->ai_location().level_vertex_id()),
+		!ShouldCheckAccessibility() ||
+		IsAccessible(selected()),
 		*m_object->cName(),
 		selected() ? *selected()->cName() : "<no selected item>"
 	);

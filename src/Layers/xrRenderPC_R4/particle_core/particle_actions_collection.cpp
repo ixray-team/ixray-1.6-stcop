@@ -981,51 +981,43 @@ void* PAExplosion::GetVariableImpl(u8 VarID)
 // Follow the next particle in the list
 void PAFollow::Execute(ParticleHolder *pHolder, const float dt, float& tm_max)
 {
+	if (pHolder == nullptr || pHolder->p_count == 0)
+	{
+		return;
+	}
 	float magdt = magnitude * dt;
 	float max_radiusSqr = max_radius * max_radius;
-	
+
 	auto PosArr = pHolder->particles.pos_arr;
 	auto VelArr = pHolder->particles.vel_arr;
-	if(max_radiusSqr < P_MAXFLOAT)
+	if (PosArr != nullptr && VelArr != nullptr)
 	{
-		for(u32 i = 0; i < pHolder->p_count - 1; i++)
+		for (u32 i = 0; i + 1 < pHolder->p_count; ++i)
 		{
 			auto& Pos = PosArr[i];
-			auto& PosNext = PosArr[i+1];
+			auto& PosNext = PosArr[i + 1];
 			auto& Vel = VelArr[i];
-			
+
 			// Accelerate toward the particle after me in the list.
 			Fvector tohim(PosNext - Pos); // tohim = p1 - p0
 			float tohimlenSqr = tohim.square_magnitude();
-			
-			if(tohimlenSqr < max_radiusSqr)
+
+			if (tohimlenSqr < max_radiusSqr)
 			{
 				// Compute force exerted between the two bodies
 				Vel += tohim * (magdt / (_sqrt(tohimlenSqr) * (tohimlenSqr + epsilon)));
 			}
 		}
 	}
-	else
-	{
-		for(u32 i = 0; i < pHolder->p_count - 1; i++)
-		{
-			auto& Pos = PosArr[i];
-			auto& PosNext = PosArr[i+1];
-			auto& Vel = VelArr[i];
-			
-			// Accelerate toward the particle after me in the list.
-			Fvector tohim(PosNext - Pos); // tohim = p1 - p0
-			float tohimlenSqr = tohim.square_magnitude();
-			
-			// Compute force exerted between the two bodies
-			Vel += tohim * (magdt / (_sqrt(tohimlenSqr) * (tohimlenSqr + epsilon)));
-		}
-	}
-	
-	if (AlighRotVelocityToVelocity)
+
+	if (AlighRotVelocityToVelocity && VelArr != nullptr)
 	{
 		auto RotVelArr = pHolder->particles.rot_vel_arr;
-		for(u32 i = 0; i < pHolder->p_count; i++)
+		if (RotVelArr == nullptr)
+		{
+			return;
+		}
+		for (u32 i = 0; i < pHolder->p_count; i++)
 		{
 			auto& vel = VelArr[i];
 			if (!fis_zero(vel.magnitude()))

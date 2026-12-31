@@ -19,6 +19,7 @@ public:
 	virtual void				Load			(const char* N, IReader *data, u32 dwFlags) override;
 	virtual void				Copy			(dxRender_Visual *pFrom	) override;
 	virtual void				Release			() override;
+	bool IsShaderCompatible(const ref_shader& shader) const override;
 
 	Fvisual();
 	virtual ~Fvisual() override;

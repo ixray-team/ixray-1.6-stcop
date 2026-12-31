@@ -659,6 +659,15 @@ public:
 	virtual void ForceUpdateHUD();
 
 	bool SwitchZoom(u32 flags);
+#if defined(IXRAY_UNIT_TEST)
+	static bool ValidShellSectionForTest(const shared_str& section) { return ValidShellSection(section); }
+	void SpawnShellForTest(const shared_str& section, const Fvector& position, const Fvector& velocity)
+	{
+		Fmatrix pose = Fidentity;
+		pose.c = position;
+		SpawnShell(section, { .Pose = pose, .LinearVelocity = velocity, .RefreshPoint = false });
+	}
+#endif
 
 	IC bool					IsZoomEnabled		()	const		{return m_zoom_params.m_bZoomEnabled;}
 	virtual	void			ZoomInc				();

@@ -82,8 +82,8 @@ public:
 	virtual void		Statistics				(CGameFont* F) override;
 
 	virtual bool		OnRenderPPUI_query		() override;
-	virtual void		OnRenderPPUI_main		() override;
-	virtual void		OnRenderPPUI_PP			() override;
+	virtual void		OnRenderPPUI_main		(bool DrawPrimaryUI = true) override;
+	virtual void		OnRenderPPUI_PP			(bool DrawPrimaryUI = true) override;
 	virtual void		LoadTitle				(bool change_tip = false, shared_str map_name = "") override;
 	void				ShowLoadTip				(const shared_str& map_name, bool IsReseeded);
 	bool				IsLoadTipShown			= false;

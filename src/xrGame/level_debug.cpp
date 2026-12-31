@@ -263,10 +263,13 @@ struct DrawInfoPredicate {
 	}
 
 	void operator() (const CLevelDebug::SInfoItem &s) {
-		UI().Font().pFontMedium->SetAligment(CGameFont::alLeft);
-		UI().Font().pFontMedium->SetColor	(s.color);
-		UI().Font().pFontMedium->OutSet	(x, y-=delta_height);
-		UI().Font().pFontMedium->OutNext	(*(s.text));
+		CGameFont* Font = UI().Font().pFontMedium;
+		if (Font == nullptr || s.text.c_str() == nullptr)
+			return;
+		Font->SetAligment(CGameFont::alLeft);
+		Font->SetColor	(s.color);
+		Font->OutSet	(x, y-=delta_height);
+		Font->OutNext	(s.text.c_str());
 	}
 };
 

@@ -2,25 +2,7 @@
 #include <regex>
 #include "FS_internal.h"
 #include "xrDebug_macros.h"
-#include "IniCache.h"
 #include "IniReadAhead.h"
-
-XRCORE_API xr_hash_map<xr_string, CInifile*>* cached_ini_map = nullptr;
-
-void ClearCachedIniFiles()
-{
-	if (cached_ini_map == nullptr)
-	{
-		return;
-	}
-
-	xr_hash_map<xr_string, CInifile*> CachedIniFiles;
-	CachedIniFiles.swap(*cached_ini_map);
-	for (auto& Entry : CachedIniFiles)
-	{
-		xr_delete(Entry.second);
-	}
-}
 
 static constexpr const char* DLTX_DELETE = "DLTX_DELETE";
 
@@ -321,22 +303,6 @@ CInifile::~CInifile()
 	{
 		if (!save_as())
 			Msg("!Can't save inifile: %s", m_file_name);
-	}
-
-	if (cached_ini_map == nullptr || !(g_AppInfo.IsPrimaryThread() || g_AppInfo.IsAsyncLoadThread()))
-	{
-		return;
-	}
-
-	auto iter = std::find_if(cached_ini_map->begin(), cached_ini_map->end(),
-		[this](const auto& left) {
-			return left.second == this;
-		}
-	);
-
-	if (iter != cached_ini_map->end())
-	{
-		cached_ini_map->erase(iter);
 	}
 }
 

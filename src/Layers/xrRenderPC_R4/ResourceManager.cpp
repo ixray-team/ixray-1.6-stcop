@@ -125,7 +125,11 @@ bool	reclaim		(xr_vector<T*>& vec, const T* ptr)
 //--------------------------------------------------------------------------------------------------------------
 IBlender* CResourceManager::_GetBlender		(const char* Name)
 {
-	R_ASSERT(Name && Name[0]);
+	if (Name == nullptr || Name[0] == 0)
+	{
+		Msg("! Shader name is missing; using the default fallback");
+		return nullptr;
+	}
 
 	char* N = (char*)(Name);
 	map_Blender::iterator I = m_blenders.find	(N);
@@ -185,38 +189,35 @@ void	CResourceManager::ED_UpdateBlender	(const char* Name, IBlender* data)
 void	CResourceManager::_ParseList(sh_list& dest, const char* names)
 {
 	if (nullptr==names || 0==names[0])
- 		names 	= "$null";
+		names = "$null";
 
-	ZeroMemory			(&dest, sizeof(dest));
-	char*	P			= (char*) names;
-	FixedVector<char,128>	N;
-
-	while (*P)
+	dest.clear();
+	xr_string Name;
+	auto Append = [&dest, &Name]
 	{
-		if (*P == ',') {
-			// flush
-			N.push_back	(0);
-			_strlwr		(N.begin());
-
-			fix_texture_name( N.begin() );
-//. andy			if (strext(N.begin())) *strext(N.begin())=0;
-			dest.push_back(N.begin());
-			N.clear		();
-		} else {
-			N.push_back	(*P);
+		if (Name.size() >= sizeof(string_path))
+		{
+			Msg("! Shader resource name exceeds the filesystem path capacity; using '$null'");
+			dest.push_back("$null");
 		}
-		P++;
-	}
-	if (N.size())
-	{
-		// flush
-		N.push_back	(0);
-		_strlwr		(N.begin());
+		else
+		{
+			_strlwr(Name.data());
+			fix_texture_name(Name.data());
+			dest.push_back(Name.c_str());
+		}
+		Name.clear();
+	};
 
-		fix_texture_name( N.begin() );
-//. andy		if (strext(N.begin())) *strext(N.begin())=0;
-		dest.push_back(N.begin());
+	for (const char* Current = names; *Current; ++Current)
+	{
+		if (*Current == ',')
+			Append();
+		else
+			Name.push_back(*Current);
 	}
+	if (!Name.empty())
+		Append();
 }
 
 ref_selement CResourceManager::_CreateElement(ShaderElement& S)
@@ -326,6 +327,7 @@ ref_shader CResourceManager::_cpp_Create(IBlender* B, const char* s_shader, cons
 		S.E[5]				= _CreateElement	(E);
 	}
 	
+	S.InputTextures = C.L_textures;
 	ref_shader ResultShader = _CreateShader(&S);
 	return ResultShader;
 }

@@ -112,6 +112,9 @@ public:
 	void							OnFrame			();
 	void							UpdateItems		();
 	void InvalidateState();
+#if defined(IXRAY_UNIT_TEST)
+	u32 ActiveItemCountForTest();
+#endif
 	void Statistics(CGameFont& Font);
 	float GetRainVolume() const { return m_rainVolume; }
 

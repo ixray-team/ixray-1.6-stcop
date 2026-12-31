@@ -250,7 +250,10 @@ struct 	ENGINE_API	motions_value
 	IReader*			KeysChunk = nullptr;
 	void*				KeysCopy = nullptr;
 
-						motions_value		() = default;
+						motions_value		();
+#if defined(IXRAY_UNIT_TEST)
+	static xr_atomic_u32 LiveInstancesForTest;
+#endif
 						~motions_value		();
 						motions_value		(const motions_value&) = delete;
 	motions_value&		operator=			(const motions_value&) = delete;
@@ -276,7 +279,7 @@ class 	ENGINE_API	motions_container
 {
 	struct SharedEntry
 	{
-		motions_value*		Value = nullptr;
+		xr_shared_ptr<motions_value> Value;
 		xr_atomic_bool		IsReady = false;
 		xrCriticalSection	LoadGuard;
 	};
@@ -287,13 +290,13 @@ class 	ENGINE_API	motions_container
 	SharedMotionsMap	container;
 	xrSRWLock			ContainerGuard;
 
-	motions_value*		Dock				(shared_str Key, vecBones* Bones, IReader* Data, const char* FileName);
+	xr_shared_ptr<motions_value> Dock				(shared_str Key, vecBones* Bones, IReader* Data, const char* FileName);
 public:
 						motions_container	();
 						~motions_container	();
 	bool				has					(shared_str key);
-	motions_value*		dock				(shared_str key, IReader *data, vecBones* bones);
-	motions_value*		dock_file			(shared_str key, const char* FileName, vecBones* bones);
+	xr_shared_ptr<motions_value> dock				(shared_str key, IReader *data, vecBones* bones);
+	xr_shared_ptr<motions_value> dock_file			(shared_str key, const char* FileName, vecBones* bones);
 	void				dump				();
 	void				clean				(bool force_destroy);
 };
@@ -304,13 +307,14 @@ class 	ENGINE_API	shared_motions
 {
 private:
 	motions_value*		p_;
+	xr_shared_ptr<motions_value> Owner;
 protected:
 	// ref-counting
-	void				destroy			()							{	if (0==p_) return;	if (0==--p_->m_dwReference)	p_=0;	}
+	void				destroy			()							{	if (0==p_) return;	if (0==--p_->m_dwReference)	{ p_=0; Owner.reset(); }	}
 public:
-	bool				create			(shared_str key, IReader *data, vecBones* bones);//{	motions_value* v = g_pMotionsContainer->dock(key,data,bones); if (0!=v) v->m_dwReference++; destroy(); p_ = v;	}
-	bool				create_from_file(shared_str key, const char* FileName, vecBones* bones);
-	bool				create			(shared_motions const &rhs);//	{	motions_value* v = rhs.p_; if (0!=v) v->m_dwReference++; destroy(); p_ = v;	}
+	bool				create			(shared_str key, IReader *data, vecBones* bones, motions_container* Container = nullptr);
+	bool				create_from_file(shared_str key, const char* FileName, vecBones* bones, motions_container* Container = nullptr);
+	bool				create			(shared_motions const &rhs);
 public:
 	// construction
 						shared_motions	()							{	p_ = 0;											}

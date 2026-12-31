@@ -8,6 +8,8 @@
 // or taken from a prebuilt level (no procedural surface at all).
 namespace Sandbox
 {
+	constexpr int MaxTerrainCells = 254;
+
 	enum class ETerrainKind
 	{
 		Flat,

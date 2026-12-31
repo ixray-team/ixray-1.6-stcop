@@ -138,7 +138,7 @@ void CCar::SWheel::RecordTireContact(u64 Step, u32 Generation, const Fvector& No
 	if (Tire.Step != Step || Tire.Contacts.Generation != Generation)
 	{
 		Tire.Step = Step;
-		Tire.Contacts = { Generation };
+		Tire.Contacts = IKinematics::TireContacts{ Generation };
 		Tire.Depth[0] = Tire.Depth[1] = -1.f;
 		collision_element->XFORM().transform_dir(Tire.Axis, Tire.LocalAxis);
 	}
@@ -717,7 +717,7 @@ void CCar::SWheel::BindTireDeformation()
 void CCar::SWheel::Load(LPCSTR section)
 {
 	IKinematics		*K			=PKinematics(car->Visual())		;
-	CInifile		*ini		=K->LL_UserData()				;
+	CInifile		*ini		=car->Definitions()				;
 	VERIFY						(ini)							;
 
 	suspension_distance = 0.0f;
@@ -727,7 +727,7 @@ void CCar::SWheel::Load(LPCSTR section)
 	suspension_inertia = 0.5f;
 	broken_radius_factor = 1.f;
 	broken_axis_play = 1.f;
-	Tire = {};
+	Tire = STireDeformation{};
 	auto ReadTire = [&](const char* Section)
 	{
 		Tire.Configured = ini->read_if_exists<bool>(Section, "tire_deformation", Tire.Configured);
@@ -1979,7 +1979,7 @@ void CCar::SWheelSteer::Init()
 	}
 	pwheel->wheel_state = wheel_idle;
 	pos_right=pos_right>0.f ? -1.f : 1.f;
-	float steering_torque = pKinematics->LL_UserData()->read_if_exists<float>("car_definition", "steering_torque", 1.0f);
+	float steering_torque = pwheel->car->Definitions()->read_if_exists<float>("car_definition", "steering_torque", 1.0f);
 	pwheel->ApplySteerAxisTorque(steering_torque);
 	pwheel->joint->SetNativeParam(CPhysicsJoint::EParam::FudgeFactor, 0, (1.f/steering_torque) * 70.f);
 	pwheel->ApplySteerAxisVel(0.f);
@@ -2162,8 +2162,7 @@ void CCar::SWheelBreak::Init(float BrakeRadius)
 }
 void CCar::SWheelBreak::Load(LPCSTR section)
 {
-	IKinematics		*K			=PKinematics(pwheel->car->Visual())												;
-	CInifile		*ini		=K->LL_UserData()																;
+	CInifile* ini = pwheel->car->Definitions();
 	VERIFY						(ini)																			;
 	// Read into the unscaled values so a later Load() never treats a value
 	// already scaled by Init() as the configured torque.
@@ -2254,3 +2253,33 @@ void CCar::SWheelBreak::Neutral()
 {
 	pwheel->ApplyDriveAxisVelTorque(0.f, pwheel->car->m_axle_friction);
 }
+
+#if defined(IXRAY_UNIT_TEST)
+u32 CCar::EnableTireTest()
+{
+	u32 Bound = 0;
+	for (auto& [Id, Wheel] : m_wheels_map)
+	{
+		if (Wheel.Tire.ContactGeneration == nullptr)
+		{
+			Wheel.Tire.Configured = true;
+			Wheel.BindTireDeformation();
+		}
+		if (Wheel.Tire.ContactGeneration != nullptr)
+			++Bound;
+	}
+	return Bound;
+}
+
+void CCar::ReadTireTestStats(IKinematics::TireTestStats& Stats) const
+{
+	for (const auto& [Id, Wheel] : m_wheels_map)
+	{
+		Stats.PhysicsGeneration = Wheel.Tire.GetGeneration();
+		if (Wheel.Tire.Contacts.Planes[0].Normal.square_magnitude() > EPS)
+			++Stats.PhysicsContactWheels;
+	}
+	if (IKinematics* Model = PKinematics(Visual()))
+		Model->ReadTireTestStats(Stats);
+}
+#endif

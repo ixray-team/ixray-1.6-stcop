@@ -5,6 +5,7 @@
 
 #include "StdAfx.h"
 #include "ViewerRenderer.h"
+#include "ViewerViewport.h"
 
 #include "../../../xrEngine/device.h"
 
@@ -20,7 +21,7 @@ namespace ImUtils::Viewer
 namespace ViewerRendererDetail
 {
 	// Resolves the selected scene, with optional stock UI, into the panel-sized target.
-	// Preserve the scene aspect ratio and cover the panel without black borders.
+	// Preserve the complete scene and its aspect ratio, with letterboxing when necessary.
 	const char ResolveShaderSource[] =
 		"Texture2D SceneTex : register(t0);\n"
 		"SamplerState SceneSamp : register(s0);\n"
@@ -239,10 +240,8 @@ void CViewerRenderer::ResolveFromSceneTexture(IRHIShaderResourceView* sceneSRV)
 
 	const float sourceWidth = float(sceneSRV->GetSurface()->GetWidth());
 	const float sourceHeight = float(sceneSRV->GetSurface()->GetHeight());
-	const float scale = std::max(float(Width) / sourceWidth, float(Height) / sourceHeight);
-	const float contentWidth = sourceWidth * scale;
-	const float contentHeight = sourceHeight * scale;
-	RHIViewport viewport((float(Width) - contentWidth) * 0.5f, (float(Height) - contentHeight) * 0.5f, contentWidth, contentHeight);
+	const auto Fit = ViewerViewport::FitWithin(sourceWidth, sourceHeight, float(Width), float(Height));
+	RHIViewport viewport(Fit.Offset.x, Fit.Offset.y, Fit.Size.x, Fit.Size.y);
 	if (LoggedSourceWidth != u32(sourceWidth) || LoggedSourceHeight != u32(sourceHeight) || LoggedViewportWidth != Width || LoggedViewportHeight != Height)
 	{
 		LoggedSourceWidth = u32(sourceWidth);

@@ -41,6 +41,7 @@ public:
 	u32						MODE				;
 	u32						dwFrame				;
 	u32						dwFrameSmooth		;
+	u32 LightsRevision = u32(-1);
 
 	// 
 	xr_vector<Item>			track				;	// everything what touches
@@ -137,5 +138,9 @@ private:
 	//	Updates only if makes a desizion that update is necessary
 	void smart_update(IRenderable* O);
 };
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateStaticLightSourceInvalidationForTest();
+#endif
 
 #endif // !defined(AFX_LIGHTTRACK_H__89914D61_AC0B_4C7C_BA8C_D7D810738CE7__INCLUDED_)

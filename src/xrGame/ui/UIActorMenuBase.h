@@ -194,6 +194,7 @@ protected:
 	bool						OnItemSelected				(CUICellItem* itm);
 	bool						OnItemDeselected			(CUICellItem* itm);
 	bool						OnItemDrop					(CUICellItem* itm);
+	PIItem						LastFocusedDropItem			() const;
 	bool						OnItemFocusReceive			(CUICellItem* itm);
 	bool						OnItemDbClick				(CUICellItem* itm);
 

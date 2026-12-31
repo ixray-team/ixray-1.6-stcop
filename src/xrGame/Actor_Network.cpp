@@ -65,6 +65,16 @@ Fvector g_start_position {};
 CActor* g_actor = nullptr;
 CActor* g_actor_single = nullptr;
 
+namespace ActorNetworkDetail
+{
+	CUITaskWnd* TaskWindow(CActor& actor)
+	{
+		IGame_Level& level = actor.OwningLevel();
+		CUIGameCustom* gameUI = level.Services.Hud != nullptr ? static_cast<CHUDManager*>(level.Services.Hud)->GetGameUI() : (&level == g_pGameLevel ? CurrentGameUI() : nullptr);
+		return gameUI != nullptr && gameUI->PdaMenu() != nullptr ? gameUI->PdaMenu()->pUITaskWnd : nullptr;
+	}
+}
+
 CActor* Actor()
 {
 	if (IsGameTypeSingle()) {
@@ -1516,7 +1526,7 @@ void CActor::save(NET_Packet& output_packet)
 	inherited::save(output_packet);
 	CInventoryOwner::save(output_packet);
 	output_packet.w_u8(u8(m_bOutBorder));
-	CUITaskWnd* task_wnd = HUD().GetGameUI()->PdaMenu()->pUITaskWnd;
+	CUITaskWnd* task_wnd = ActorNetworkDetail::TaskWindow(*this);
 	if (task_wnd)
 	{
 		output_packet.w_u8(task_wnd->IsTreasuresEnabled() ? 1 : 0);
@@ -1561,7 +1571,7 @@ void CActor::load(IReader& input_packet)
 	inherited::load(input_packet);
 	CInventoryOwner::load(input_packet);
 	m_bOutBorder=!!(input_packet.r_u8());
-	CUITaskWnd* task_wnd = HUD().GetGameUI()->PdaMenu()->pUITaskWnd;
+	CUITaskWnd* task_wnd = ActorNetworkDetail::TaskWindow(*this);
 	if (task_wnd)
 	{
 		task_wnd->TreasuresEnabled(!!input_packet.r_u8());
@@ -1629,28 +1639,33 @@ void CActor::Serialize(ISaveObject& Object)
 
 		BEGIN_CHUNK(Object,"CActor::PDA")
 		{
-			CUITaskWnd* task_wnd = HUD().GetGameUI()->PdaMenu()->pUITaskWnd;
-			bool Value;
-			if (Object.IsSave()) {
-
-				Value = task_wnd->IsTreasuresEnabled();
+			CUITaskWnd* task_wnd = ActorNetworkDetail::TaskWindow(*this);
+			bool Value = true;
+			if (Object.IsSave())
+			{
+				Value = task_wnd == nullptr || task_wnd->IsTreasuresEnabled();
 				Object << Value;
-				Value = task_wnd->IsQuestNpcsEnabled();
+				Value = task_wnd == nullptr || task_wnd->IsQuestNpcsEnabled();
 				Object << Value;
-				Value = task_wnd->IsSecondaryTasksEnabled();
+				Value = task_wnd == nullptr || task_wnd->IsSecondaryTasksEnabled();
 				Object << Value;
-				Value = task_wnd->IsPrimaryObjectsEnabled();
+				Value = task_wnd == nullptr || task_wnd->IsPrimaryObjectsEnabled();
 				Object << Value;
 			}
-			else {
+			else
+			{
 				Object << Value;
-				task_wnd->TreasuresEnabled(Value);
+				if (task_wnd != nullptr)
+					task_wnd->TreasuresEnabled(Value);
 				Object << Value;
-				task_wnd->QuestNpcsEnabled(Value);
+				if (task_wnd != nullptr)
+					task_wnd->QuestNpcsEnabled(Value);
 				Object << Value;
-				task_wnd->SecondaryTasksEnabled(Value);
+				if (task_wnd != nullptr)
+					task_wnd->SecondaryTasksEnabled(Value);
 				Object << Value;
-				task_wnd->PrimaryObjectsEnabled(Value);
+				if (task_wnd != nullptr)
+					task_wnd->PrimaryObjectsEnabled(Value);
 			}
 		}
 

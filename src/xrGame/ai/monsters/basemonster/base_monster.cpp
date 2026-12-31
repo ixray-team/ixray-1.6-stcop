@@ -54,6 +54,7 @@
 #include "../../../level_graph.h"
 #ifdef DEBUG
 #include "debug_text_tree.h"
+#include "../../../../xrCore/Platform/OSCrash.h"
 #endif
 
 #ifndef MASTER_GOLD
@@ -603,12 +604,15 @@ void CBaseMonster::ChangeTeam(int team, int squad, int group)
 {
 	if ((team == g_Team()) && (squad == g_Squad()) && (group == g_Group())) return;
 
+	if (!g_Alive())
+	{
 #ifdef DEBUG
-	if (!g_Alive()) {
-		ai().script_engine().print_stack	();
-		VERIFY2								(g_Alive(),"you are trying to change team of a dead entity");
+#if USE_CXX_STACKTRACE
+		Platform::WalkCxxStack([](const char* frame, void*) { Msg("* [monster-team] %s", frame); }, nullptr);
+#endif
+#endif
+		return;
 	}
-#endif // DEBUG
 
 	// remove from current team
 	monster_squad().remove_member	((u8)g_Team(),(u8)g_Squad(),(u8)g_Group(),this);

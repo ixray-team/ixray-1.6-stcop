@@ -24,6 +24,7 @@ void CLight_DB::Load			(IReader *fs)
 	sun_adapted			= nullptr;
 
 	rain_light			= new light;
+	rain_light->LightOwner = this;
 	rain_light->set_type(IRender_Light::DIRECT);
 
 	{
@@ -156,12 +157,14 @@ void	CLight_DB::LoadHemi	()
 
 		FS.r_close(F);
 	}
+	Revision.fetch_add(1, std::memory_order_release);
 }
 
 void CLight_DB::LoadEditor()
 {
 	xr_delete(rain_light);
 	rain_light = new light;
+	rain_light->LightOwner = this;
 	rain_light->set_type(IRender_Light::DIRECT);
 
 	const Fvector Right = { 1.f, 0.f, 0.f };
@@ -182,6 +185,7 @@ void CLight_DB::LoadEditor()
 	L->direction.set(Down);
 	L->right.set(Right);
 	sun_adapted = L;
+	Revision.fetch_add(1, std::memory_order_release);
 }
 
 void			CLight_DB::Unload	()
@@ -196,6 +200,7 @@ void			CLight_DB::Unload	()
 		rain_light->destroy(false);
 		rain_light = nullptr;
 	}
+	Revision.fetch_add(1, std::memory_order_release);
 }
 
 light*			CLight_DB::Create	()
@@ -204,6 +209,8 @@ light*			CLight_DB::Create	()
 	L->flags.bStatic	= false;
 	L->flags.bActive	= false;
 	L->flags.bShadow	= true;
+	L->LightOwner = this;
+	Revision.fetch_add(1, std::memory_order_release);
 	return				L;
 }
 

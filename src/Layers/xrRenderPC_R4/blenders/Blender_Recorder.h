@@ -116,6 +116,14 @@ public:
 	
 	void				r_dx10Texture(const char* ResourceName,	const char* texture);
 	void				r_dx10Texture(const char* ResourceName,	shared_str texture) { return r_dx10Texture(ResourceName, texture.c_str());};
+	void				EnsureTextureSlots(u32 count)
+	{
+		if (L_textures.size() >= count)
+			return;
+		const shared_str fallback = L_textures.empty() ? shared_str("$null") : L_textures.front();
+		Msg("! Shader requires %u texture slots; missing slots use the base texture or null fallback", count);
+		L_textures.resize(count, fallback);
+	}
 	u32					r_dx10Sampler(const char* ResourceName);
 	void				r_Matrix(const char* name);
 	void				r_End(bool clear = true);

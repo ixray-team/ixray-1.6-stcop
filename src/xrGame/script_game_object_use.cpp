@@ -3,6 +3,7 @@
 #include "script_game_object.h"
 #include "UsableScriptObject.h"
 #include "GameObject.h"
+#include "Level.h"
 #include "../xrScripts/script_storage_space.h"
 #include "../xrScripts/script_engine.h"
 #include "ai/stalker/ai_stalker.h"
@@ -69,6 +70,8 @@ Fvector CScriptGameObject::GetCurrentDirection()
 CScriptGameObject::CScriptGameObject(CGameObject *game_object) : m_game_object(game_object), m_door(0)
 {
 	R_ASSERT2(m_game_object, "Null actual object passed!");
+	ObjectId = m_game_object->ID();
+	LevelOwner = m_game_object->OwnerLevel;
 }
 
 CScriptGameObject::~CScriptGameObject()
@@ -94,31 +97,31 @@ CScriptGameObject *CScriptGameObject::Parent() const
 
 int	CScriptGameObject::clsid() const
 {
-	return object().clsid();
+	return FindObject() != nullptr ? object().clsid() : -1;
 }
 
 const char* CScriptGameObject::Name() const
 {
-	return *object().cName();
+	CGameObject* Resolved = FindObject();
+	return Resolved != nullptr ? *Resolved->cName() : "<destroyed>";
 }
 
 shared_str CScriptGameObject::cName() const
 {
-	return object().cName();
+	CGameObject* Resolved = FindObject();
+	return Resolved != nullptr ? Resolved->cName() : shared_str("<destroyed>");
 }
 
 const char* CScriptGameObject::Section() const
 {
-	if (m_game_object == nullptr)
-	{
-		return 0;
-	}
-
-	return *object().cNameSect();
+	CGameObject* Resolved = FindObject();
+	return Resolved != nullptr ? *Resolved->cNameSect() : nullptr;
 }
 
 void CScriptGameObject::Kill(CScriptGameObject* who, bool bypass_actor_check /*AVO: added for actor before death callback*/)
 {
+	if (FindObject() == nullptr || (who != nullptr && who->FindObject() == nullptr))
+		return;
 	if (CEntity* l_tpEntity = object().cast_entity())
 	{
 		if (!l_tpEntity->AlreadyDie())
@@ -143,6 +146,8 @@ void CScriptGameObject::KillNotBypassActorCheck(CScriptGameObject* who)
 
 bool CScriptGameObject::Alive() const
 {
+	if (FindObject() == nullptr)
+		return false;
 	if (CEntity* entity = object().cast_entity())
 	{
 		return entity->g_Alive();
@@ -154,6 +159,8 @@ bool CScriptGameObject::Alive() const
 
 ALife::ERelationType CScriptGameObject::GetRelationType(CScriptGameObject* who)
 {
+	if (FindObject() == nullptr || who == nullptr || who->FindObject() == nullptr)
+		return ALife::eRelationTypeDummy;
 	CEntityAlive* l_tpEntityAlive1 = object().cast_entity_alive();
 	if (l_tpEntityAlive1 == nullptr)
 	{
@@ -241,9 +248,12 @@ void CScriptGameObject::SetCallback(GameObject::ECallbackType type)
 
 void CScriptGameObject::set_fastcall(const luabind::functor<bool> &functor, const luabind::object &object)
 {
-	CPHScriptGameObjectCondition* c = new CPHScriptGameObjectCondition(object,functor,m_game_object);
+	CGameObject* NativeObject = FindObject();
+	if (NativeObject == nullptr)
+		return;
+	CPHScriptGameObjectCondition* c = new CPHScriptGameObjectCondition(object,functor,NativeObject);
 	CPHDummiAction* a = new CPHDummiAction();
-	CPHSriptReqGObjComparer cmpr(m_game_object);
+	CPHSriptReqGObjComparer cmpr(NativeObject);
 	Level().ph_commander_scripts().remove_calls(&cmpr);
 	Level().ph_commander_scripts().add_call(c, a);
 }

@@ -199,6 +199,14 @@ public:
 
 	bool LeftMouseButtonPressed();
 
+#if defined(IXRAY_UNIT_TEST)
+	void AdvanceRoutesForTest(u32 delta)
+	{
+		dwCurTime += delta;
+		RoutesUpdate();
+	}
+#endif
+
 private:
 	bool FillVendorInfo(const CInputDevice& device, CInputDeviceVendorInfo& info) noexcept;
 	bool GetConnectedInputKeyboards(CInputDevice(&pool)[DEF_XR_INPUT_MAX_INPUT_CONNECTED_DEVICES_COUNT], unsigned char max_keyboards = DEF_XR_INPUT_MAX_INPUT_CONNECTED_KEYBOARD_COUNT) noexcept;

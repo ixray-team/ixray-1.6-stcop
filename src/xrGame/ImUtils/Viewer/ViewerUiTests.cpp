@@ -51,7 +51,7 @@ void CViewerSession::UiProbeStart(const char* control, const char* windowName)
 	{
 		ViewerUiTestsDetail::QueueButton(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, false);
 	}
-	char PreviousWindow[64] = {};
+	string_path PreviousWindow = {};
 	xr_strcpy(PreviousWindow, Lifecycle.Ui.Window);
 	if (windowName == nullptr && ImGui::GetCurrentContext() != nullptr && ImGui::GetCurrentContext()->NavWindow != nullptr)
 	{
@@ -67,10 +67,23 @@ void CViewerSession::UiProbeStart(const char* control, const char* windowName)
 	Lifecycle.Ui.WindowSeen = Lifecycle.Ui.Window[0] != 0 && ImGui::FindWindowByName(Lifecycle.Ui.Window) != nullptr;
 }
 
+void CViewerSession::UiProbeHover(const char* control)
+{
+	if (control == nullptr)
+	{
+		Lifecycle.Ui.Active = false;
+		ViewerUiTestsDetail::QueuePointer(Lifecycle.Ui, 0.f, 0.f, false);
+		return;
+	}
+	UiProbeStart(control);
+	Lifecycle.Ui.HoverOnly = true;
+}
+
 void CViewerSession::UiProbeObserve(const char* control, bool activated)
 {
 	SViewerUiProbeState& probe = Lifecycle.Ui;
-	if (!Lifecycle.Active || !probe.Active || probe.Activated || probe.Editor != ActivePreset().EditorKind || xr_strcmp(probe.Control, control) != 0)
+	const bool ScenePicker = WindowState.ShowScenePicker && xr_strcmp(probe.Control, "Open selected scene") == 0;
+	if (!Lifecycle.Active || !probe.Active || probe.Activated || (!ScenePicker && probe.Editor != ActivePreset().EditorKind) || xr_strcmp(probe.Control, control) != 0)
 	{
 		return;
 	}
@@ -83,7 +96,10 @@ void CViewerSession::UiProbeObserve(const char* control, bool activated)
 	const ImVec2 maximum = ImGui::GetItemRectMax();
 	const bool visible = ImGui::IsItemVisible();
 	const ImGuiWindow* window = ImGui::GetCurrentWindow();
-	if (!visible || !window->ClipRect.Contains(ImRect(minimum, maximum)))
+	const bool partiallyVisibleCombo = 0 == xr_strcmp(control, "Weather cycle");
+	const ImRect ItemRect(minimum, maximum);
+	const bool FullyVisible = window->ClipRect.Contains(ItemRect);
+	if (!visible || (!FullyVisible && !window->ClipRect.Overlaps(ItemRect)))
 	{
 		if (Lifecycle.CheckWait % 120 == 0)
 		{
@@ -115,7 +131,23 @@ void CViewerSession::UiProbeObserve(const char* control, bool activated)
 		ImGui::SetScrollHereY(0.5f);
 		return;
 	}
-	probe.Center = {(minimum.x + maximum.x) * 0.5f, (minimum.y + maximum.y) * 0.5f};
+	if (probe.HoverOnly && !window->ClipRect.Contains(ImRect(minimum, maximum)))
+	{
+		ImGui::SetScrollHereY(0.5f);
+	}
+	ImRect VisibleRect = ItemRect;
+	VisibleRect.ClipWith(window->ClipRect);
+	const ImVec2 VisibleCenter = VisibleRect.GetCenter();
+	probe.Center = { VisibleCenter.x, VisibleCenter.y };
+	if (probe.HoverOnly || (partiallyVisibleCombo && !FullyVisible))
+	{
+		probe.Center.x = clampr(probe.Center.x, window->ClipRect.Min.x + 4.f, window->ClipRect.Max.x - 4.f);
+		probe.Center.y = clampr(probe.Center.y, window->ClipRect.Min.y + 4.f, window->ClipRect.Max.y - 4.f);
+	}
+	if (probe.HoverOnly && ImGui::IsItemHovered())
+	{
+		probe.Hovered = true;
+	}
 	probe.RectangleSeen = true;
 	probe.WindowSeen = ImGui::GetCurrentContext()->CurrentWindow != nullptr;
 	if (!probe.ExplicitWindow)
@@ -123,7 +155,10 @@ void CViewerSession::UiProbeObserve(const char* control, bool activated)
 		xr_strcpy(probe.Window, ImGui::GetCurrentWindow()->Name);
 	}
 	ImGui::SetWindowFocus();
-	ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+	if (!probe.HoverOnly)
+	{
+		ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
+	}
 	if (probe.Pressed && !ImGui::IsItemHovered())
 	{
 		if (Lifecycle.CheckWait % 60 == 0)
@@ -183,6 +218,16 @@ void CViewerSession::UiProbeTick()
 		if (Lifecycle.CheckWait == 10 || Lifecycle.CheckWait == 120)
 		{
 			Msg("! [editor-checks] control '%s' has no rectangle: editor=%u active-editor=%u capture=%d gui=%d windows=%d", probe.Control, u32(probe.Editor), u32(ActivePreset().EditorKind), GImGUIManager->IsCapturingInputs(), GImGUIManager->IsGUIRendering(), ImGui::GetCurrentContext()->Windows.Size);
+		}
+		return;
+	}
+	if (probe.HoverOnly)
+	{
+		ViewerUiTestsDetail::QueuePointer(probe, probe.Center.x, probe.Center.y, false);
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		if (std::abs(mouse.x - probe.Center.x) < 1.f && std::abs(mouse.y - probe.Center.y) < 1.f && probe.Hovered)
+		{
+			probe.Activated = true;
 		}
 		return;
 	}

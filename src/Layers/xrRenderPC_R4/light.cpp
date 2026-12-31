@@ -2,6 +2,7 @@
 
 #include "../../xrEngine/EngineAPI.h"
 #include "light.h"
+#include "Light_DB.h"
 
 static xr_atomic_u64 g_SpotShadowCacheLightSerial = 0;
 
@@ -54,6 +55,8 @@ light::light()
 
 light::~light	()
 {
+	CLight_DB* Owner = LightOwner != nullptr ? LightOwner : &RImplementation.Lights;
+	Owner->Revision.fetch_add(1, std::memory_order_release);
 	for (int f=0; f<6; f++)	xr_delete(omnipart[f]);
 	set_active		(false);
 
@@ -70,6 +73,8 @@ void light::destroy(bool deffered)
 {
 
 	set_active(false);
+	CLight_DB* Owner = LightOwner != nullptr ? LightOwner : &RImplementation.Lights;
+	Owner->Revision.fetch_add(1, std::memory_order_release);
 	if(deffered)
 	{
 		if(std::find(RImplementation.v_all_lights_dque.begin(),RImplementation.v_all_lights_dque.end(), this)==RImplementation.v_all_lights_dque.end())

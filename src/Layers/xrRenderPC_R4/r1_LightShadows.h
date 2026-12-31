@@ -45,6 +45,7 @@ public:
 	};
 private:
 	IRenderable*			current;
+	u32 CachedLightsRevision = u32(-1);
 	xr_vector<caster*>		casters_pool;
 	xr_vector<caster*>		casters;
 	xr_vector<shadow>		shadows;

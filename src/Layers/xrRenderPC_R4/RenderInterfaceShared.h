@@ -3,13 +3,17 @@
 
 IRenderVisual* CRender::getVisual(int id)
 {
-	VERIFY(id<int(Visuals.size()));
+	if (id < 0 || id >= int(Visuals.size()))
+		return nullptr;
 	return Visuals[id];
 }
 
 ref_shader CRender::getShader(int id)
 {
-	VERIFY(id<int(ShadersLevel.size()));
+	if (id < 0 || id >= int(ShadersLevel.size()))
+	{
+		return getShaderShared("default/default");
+	}
 	return ShadersLevel[id];
 }
 
@@ -34,8 +38,7 @@ ref_shader CRender::getShaderShared(shared_str id)
 
 IRender_Portal* CRender::getPortal(int id)
 {
-	VERIFY(id<int(Portals.size()));
-	return Portals[id];
+	return id >= 0 && id < int(Portals.size()) ? Portals[id] : nullptr;
 }
 
 IRender_Sector* CRender::getSector(int id)

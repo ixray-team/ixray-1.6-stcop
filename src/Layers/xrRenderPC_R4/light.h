@@ -8,6 +8,7 @@
 #	include "light_smapvis.h"
 #endif
 
+class CLight_DB;
 class light :	
 	public IRender_Light
 {
@@ -23,6 +24,8 @@ public:
 		u32 bOccq:		1;
 		u32 HasBeamParams : 1 = 0;
 	} flags;
+
+	CLight_DB* LightOwner = nullptr;
 
 	Fvector			position	;
 	Fvector			direction	;

@@ -52,6 +52,25 @@ void CDetailPathManager::reinit			()
 	m_distance_to_target_actual	= false;
 }
 
+void CDetailPathManager::RejectInaccessibleDestination(const Fvector& dest_position)
+{
+	if (!HasLoggedFailure || Device.dwTimeGlobal - LastFailureLogTime >= 1000)
+	{
+		HasLoggedFailure = true;
+		LastFailureLogTime = Device.dwTimeGlobal;
+		Msg("! DetailPathManager rejected an inaccessible destination for object %s: [%f,%f,%f]", *m_restricted_object->object().cName(), VPUSH(dest_position));
+	}
+	m_actuality = false;
+	m_failed = true;
+	BuildFailureReason = "destination inaccessible";
+	m_dest_position = dest_position;
+	m_corrected_dest_position = dest_position;
+	m_dest_vertex_id = u32(-1);
+	m_path.clear();
+	m_current_travel_point = u32(-1);
+	m_distance_to_target_actual = false;
+}
+
 bool CDetailPathManager::valid			() const
 {
 	bool					b = true;

@@ -41,9 +41,8 @@ CScriptBinderObjectWrapper::CScriptBinderObjectWrapper(luabind::object object) :
 
 void CScriptBinderObjectWrapper::FinishInitialization()
 {
-	auto L = ai().script_engine().lua();
-	// The game object owns this wrapper until net_Destroy; keep its Lua self alive for the same lifetime.
 	auto& Self = luabind::detail::wrap_access::ref(*this);
+	auto L = Self.state();
 	Self.get(L);
 	Self.m_strong_ref.set(L);
 	I_ASSERT(lua_type(L, -1) == LUA_TUSERDATA);

@@ -28,18 +28,18 @@ Stages 1–5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CAppli
 | --- | --- | --- |
 | 1 | `EngineLoadStage1` | `Core._initialize("IXRay")`, `InitSettings` |
 | 2 | `EngineLoadStage2` | `Device`, `Engine.Initialize`, `CInput`, string table |
-| 2b | `CreateRendererList` | tokens `renderer_r1`, `renderer_r2`, `renderer_r4` for present renderer libraries |
+| 2b | `CreateRendererList` | tokens `renderer_r4_static` and `renderer_r4` when the R4 library is present |
 | 2c | `new CConsole` | before user script |
 | 3 | `EngineLoadStage3` | `Console->Initialize`; select config filename (`user.ltx`, `user_dedicated.ltx`, or `-ltx`) |
-| 3b | `ConfigureRenderer` | `-r4`, `-r2`, or config renderer applied before DLL load |
-| 3c | `Engine.External.Initialize` | selected renderer DLL (R4/R2/R1; DS0 for dedicated) + `xrGame` |
+| 3b | `ConfigureRenderer` | `-r4` selects dynamic lighting; the default or `renderer_r4_static` selects static lighting before DLL load |
+| 3c | `Engine.External.Initialize` | selected R4 library (DS0 for dedicated) + `xrGame` |
 | 4 | `EngineLoadStage4` | see below |
 | 4b | `LoadCustomSettings` | execute `ixray_settings/default_settings*.ltx` |
 | 5 | `EngineLoadStage5` | `pApp`, `g_pGamePersistent`, spatial DBs |
 
 `InitSettings`: `$game_config$/system.ltx` → `pSettings`, `game.ltx` → `pGameIni`. Missing file aborts. FS root: `-fsltx` or `fsgame.ltx`.
 
-Stage 4 order: `InitSound1` (`-nosound`) → `execUserScript` (`default_controls`, config file) → `InitSound2` → `-start` / `-load` → `CFontManager` → `Device.InitRenderDevice(Engine.External.GetAPI())` (creates `GRHI`; D3D11 for R4, D3D9 otherwise) → `Device.Create`.
+Stage 4 order: `InitSound1` (`-nosound`) → `execUserScript` (`default_controls`, config file) → `InitSound2` → `-start` / `-load` → `CFontManager` → `Device.InitRenderDevice(Engine.External.GetAPI())` (creates `GRHI` for D3D11) → `Device.Create`.
 
 Stage 5:
 
@@ -95,7 +95,7 @@ Shutdown in `EngineLoopAndDestroy`: spatial DBs, `DEL_INSTANCE(g_pGamePersistent
 
 Press **Ctrl+Shift+J** to write the engine's thread stacks to `$logs$/thread_stacks_<timestamp>_<ticks>.txt`. Holding the keys produces one file; release and press again for another. After capture completes, a dialog reports success or failure and shows the output path. The file records individual thread capture errors.
 
-A separate Windows thread registers the shortcut after the game window is initialized, so it can respond even when the main loop is hung. The shortcut is system-wide while the game runs; registration failure is recorded in the log. The report includes thread IDs, addresses, modules, and available function names and source lines; matching PDB files provide names. Threads are captured one at a time and may exit or be inaccessible. The process pauses each other thread while walking its stack, which can block if the thread holds a lock needed for stack walking.
+A separate Windows thread registers the shortcut after the game window is initialized, so it can respond even when the main loop is hung. Its owner uses an atomic stop flag and joins the worker during shutdown, including repeated start/stop cycles. The shortcut is system-wide while the game runs; registration failure is recorded in the log. The report includes thread IDs, addresses, modules, and available function names and source lines; matching PDB files provide names. Threads are captured one at a time and may exit or be inaccessible. The process pauses each other thread while walking its stack, which can block if the thread holds a lock needed for stack walking. The `thread_stack_listener_lifecycle` self-test covers 64 restart cycles, idempotent stops and restoration of the normal listener.
 
 Post-build check: press the shortcut in the menu, in a level, and while the main thread is blocked; verify multiple thread IDs and readable frames in the text file. Hold the keys and confirm only one file is created, then release and press again. Verify an error dialog appears when the output folder is unavailable.
 

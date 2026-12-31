@@ -11,13 +11,20 @@
 #include "../xrEngine/device.h"
 #include "../xrEngine/x_ray.h"
 #include "../xrEngine/Autotest.h"
+#include "../xrEngine/FontManager.h"
+#include "../xrEngine/string_table.h"
+#include "../../xrUI/ui_base.h"
 #include "../../xrCore/FS_internal.h"
 #include "../xrEngine/std_classes.h"
 #include "../level_graph.h"
 #include "../ParticlesObject.h"
 #include "../level_path_manager.h"
 #include "../Level.h"
+#include "../Actor.h"
 #include "../GamePersistent.h"
+#include "../xrServer.h"
+#include "../SaveObjectHelpers.h"
+#include "../MainMenu.h"
 #include "../map_location.h"
 #include "../map_manager.h"
 #include "../GametaskManager.h"
@@ -42,8 +49,11 @@ extern CALifeSimulator* alife();
 #include "../xrCore/OffsetAllocator.h"
 #include "../xrCore/LocatorAPI_defs.h"
 #include "../xrCore/TaskPool.h"
+#include "../xrCore/IniReadAhead.h"
+#include "../../xrCore/ThreadStackDump.h"
 #include "../xrPhysics/PHCollideValidator.h"
 #include "../xrPhysics/PHItemList.h"
+#include "../xrPhysics/IPHWorld.h"
 #include "../xrSound/Sound.h"
 #include "../xrSound/New/SoundMixer.h"
 #include "../xrEngine/xr_object.h"
@@ -62,21 +72,47 @@ extern CALifeSimulator* alife();
 #include "../xrNetServer/BaseClient.h"
 #include "../xrScripts/script_engine.h"
 #include "../xrCore/Kernel/EngineExternal.h"
+#include "../xrCore/Template/TimeUtils.h"
 #include "../xrScripts/exports/script_ini_file.h"
 #include "../script_binder.h"
+#include "../script_binder_object_wrapper.h"
 #include "../saved_game_wrapper.h"
 #include "../entity_alive.h"
 #include "../DamagableItem.h"
 #include "../xrNetServer/BaseServer.h"
 #include "../xrServerEntities/xrServer_Objects_ALife_All.h"
+#include "../alife_object_registry.h"
 #include "../xrServerEntities/object_factory.h"
 #include "../xrServerEntities/object_item_script.h"
 #include "../ui/UIGameTutorial.h"
+#include "../ui/UIGameCustom.h"
 #include "../RocketLauncher.h"
 #include "../space_restriction_manager.h"
+#include "../space_restrictor.h"
 #include "../InventoryOwner.h"
+#include "../Inventory.h"
+#include "../item_manager.h"
+#include "../memory_manager.h"
+#include "../ai/stalker/ai_stalker.h"
+#include "../ai/monsters/basemonster/base_monster.h"
+#include "../ai/monsters/ai_monster_squad.h"
+#include "../ai/monsters/dog/dog.h"
+#include "../ai/monsters/group_states/group_state_attack.h"
+#include "../movement_manager.h"
+#include "../level_path_builder.h"
+#include "../detail_path_manager.h"
+#include "../patrol_path_manager.h"
+#include "../stalker_movement_manager_smart_cover.h"
+#include "../restricted_object.h"
 #include "../script_movement_action.h"
 #include "../script_entity_action.h"
+#include "../inventory_item_object.h"
+#include "../eatable_item_object.h"
+#include "../EntityCondition.h"
+#include "../HUDManager.h"
+#include "../ui/UIActorMenuBase.h"
+#include "../ui/UICellItem.h"
+#include "../ui/UIInventoryWnd.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -136,9 +172,24 @@ int RunAll(bool includeDeviceTests, const char* onlyName)
 		Msg("* [selftest] begin %s", Test.Name);
 		xrLogger::FlushLog();
 		const bool Ok = Test.Fn();
-		Msg("* [selftest] %-24s: %s", Test.Name, Ok ? "pass" : "FAIL");
+		bool ContextValid = true;
+		if (g_pGameLevel != nullptr && !g_pGameLevel->IsParallel())
+		{
+			const CAI_Space* Owner = g_pGameLevel->Services.AI;
+			const ILevelGraph* Graph = Owner != nullptr ? Owner->get_level_graph() : nullptr;
+			if (Graph == nullptr || !Graph->has_nodes())
+				Msg("! [selftest] %s left the primary level without an AI-map: owner=%p global=%p graph=%p", Test.Name, Owner, g_ai_space, Graph);
+			IPHWorld* Physics = g_pGameLevel->Services.Physics;
+			IPHWorld* CurrentPhysics = GetCurrentPhysicsWorld();
+			if (CurrentPhysics != Physics || (Physics != nullptr && Physics->IsFreezed()))
+			{
+				ContextValid = false;
+				Msg("! [selftest] %s left primary physics inconsistent: owner=%p global=%p frozen=%d", Test.Name, Physics, CurrentPhysics, Physics != nullptr && Physics->IsFreezed());
+			}
+		}
+		Msg("* [selftest] %-24s: %s", Test.Name, Ok && ContextValid ? "pass" : "FAIL");
 		xrLogger::FlushLog();
-		if (!Ok)
+		if (!Ok || !ContextValid)
 			++Failed;
 	}
 	Msg("* [selftest] %d ran, %d failed, %d skipped", Ran, Failed, int(TestRegistry().size()) - Ran);
@@ -163,7 +214,7 @@ void RunStartupTests()
 		{
 			"mask_string_roundtrip", "desc_validate_rules", "terrain_meshes", "heightmap_pgm", "cform_roundtrip", "cylinder_degenerate_intersections", "static_light_degenerate_trace", "ini_editable_parent_sections", "physics_list_membership", "fs_alias_lifetime",
 			"aimap_roundtrip", "aimap_out_of_box_clamps", "offset_allocator", "viewer_history_stream", "viewer_cpu_pool", "viewer_editor_terrain_presets",
-			"tutorial_render_ordering", "loading_screen_render_ordering", "network_processor_registration", "parallel_job_removal", "viewport_resize_crop", "map_registry_fallback",
+			"tutorial_render_ordering", "loading_screen_render_ordering", "network_processor_registration", "parallel_job_removal", "viewport_fit", "map_registry_fallback",
 		};
 		for (const char* name : BootTests)
 			Failed += RunAll(false, name);
@@ -394,13 +445,13 @@ namespace SelfTestDetail
 static bool CheckTerrainMesh(const Sandbox::STerrainParams& params, const char* what)
 {
 	Sandbox::STerrainMesh Mesh = Sandbox::BuildTerrainMesh(params);
-	const int Cells = std::max(1, iFloor(params.Size / params.Cell + 0.5f));
+	const int Cells = std::min(std::max(1, iFloor(params.Size / params.Cell + 0.5f)), Sandbox::MaxTerrainCells);
 	const u32 ExpectedVerts = u32((Cells + 1) * (Cells + 1));
 	const u32 ExpectedTris = u32(Cells * Cells * 2);
 	SELFTEST_CHECK(Mesh.Verts.size() == ExpectedVerts, "%s: expected %u verts, got %u", what, ExpectedVerts, u32(Mesh.Verts.size()));
 	SELFTEST_CHECK(Mesh.Tris.size() == ExpectedTris, "%s: expected %u tris, got %u", what, ExpectedTris, u32(Mesh.Tris.size()));
 
-	const float Half = float(Cells) * params.Cell * 0.5f;
+	const float Half = params.Size * 0.5f;
 	SELFTEST_CHECK(std::fabs(Mesh.Bounds.min.x + Half) < 1e-4f && std::fabs(Mesh.Bounds.max.x - Half) < 1e-4f, "%s: X bounds mismatch", what);
 	SELFTEST_CHECK(std::fabs(Mesh.Bounds.min.z + Half) < 1e-4f && std::fabs(Mesh.Bounds.max.z - Half) < 1e-4f, "%s: Z bounds mismatch", what);
 
@@ -436,6 +487,14 @@ SELFTEST(terrain_meshes, false)
 		if (!SelfTestDetail::CheckTerrainMesh(Params, Sandbox::AnalyticPresetName(Params.Analytic)))
 			return false;
 	}
+	Params.Kind = Sandbox::ETerrainKind::Flat;
+	Params.Size = 64.f;
+	Params.Cell = 0.25f;
+	if (!SelfTestDetail::CheckTerrainMesh(Params, "64m grid capped for 16-bit indices"))
+		return false;
+	Params.Size = 0.25f;
+	if (!SelfTestDetail::CheckTerrainMesh(Params, "single tiny terrain quad"))
+		return false;
 	return true;
 }
 
@@ -911,6 +970,9 @@ SELFTEST_COP(smart_cover_lifetime, true)
 	SELFTEST_CHECK(ObjectFirstRegistry.get_covers() == nullptr, "the fixture must not build spatial cover data from the active level");
 	{
 		smart_cover::object Object;
+		Fvector Centre;
+		Object.Center(Centre);
+		SELFTEST_CHECK(Object.CFORM() == nullptr && Object.Radius() == 0.f && Centre.similar(Object.Position()), "a cover without collision must use position and a zero radius instead of dereferencing a null CFORM");
 		luabind::object NoLoopholes;
 		const smart_cover::cover* Cover = ObjectFirstRegistry.add_smart_cover("cover_barricade_0", Object, true, true, NoLoopholes);
 		SELFTEST_CHECK(Cover != nullptr && Object.HasCover(), "the stock cover must bind its owning object without an AI-map");
@@ -1357,6 +1419,13 @@ SELFTEST(viewer_history_stream, false)
 		history.Discard();
 	}
 	SELFTEST_CHECK(history.Open(persistent, false) && !history.IsTemporary(), "temporary cleanup must not change the saved scene history");
+	error.clear();
+	const auto persistentBytes = std::filesystem::file_size(persistent, error);
+	const u64 persistentCursor = history.CurrentId();
+	SELFTEST_CHECK(!error && persistentBytes != 0, "persistent history must have a nonempty file before repeated saving");
+	SELFTEST_CHECK(history.SaveAs(persistent) && history.CurrentId() == persistentCursor && !history.IsTemporary(), "saving a persistent history onto itself must preserve its records and cursor");
+	SELFTEST_CHECK(std::filesystem::file_size(persistent, error) == persistentBytes && !error, "repeated saving must not remove or truncate the history file");
+	SELFTEST_CHECK(history.Restore(persistentCursor - 1, state), "the latest record must remain readable after repeated saving");
 	string_path readOnly;
 	FS.update_path(readOnly, _app_data_root_, "_selftest\\viewer_history\\readonly.bin");
 	SELFTEST_CHECK(createFixture(readOnly), "read-only history fixture must be created");
@@ -1390,6 +1459,71 @@ SELFTEST(viewer_cpu_pool, false)
 	SELFTEST_CHECK(pool.Resize(128, false), "an unchanged size is valid even when resizing is disabled");
 	pool.Shutdown();
 	return true;
+}
+
+SELFTEST(viewer_uv_quad_layout, true)
+{
+	ImUtils::Viewer::CViewerGpuPool pool;
+	if (!pool.Init(64 * 1024))
+		return false;
+	u8 reservedBytes[28] = {};
+	ImUtils::Viewer::CViewerGpuPool::SBuffer reserved = pool.CreateVertexBuffer(reservedBytes, sizeof(reservedBytes));
+	if (!reserved.IsValid())
+	{
+		pool.Shutdown();
+		return false;
+	}
+	SRuntimeBufferSlice vertices;
+	SRuntimeBufferSlice indices;
+	IRenderVisual* visual = Render->CreateUvPreviewQuad(&pool, vertices, indices);
+	if (visual == nullptr)
+	{
+		pool.Destroy(reserved);
+		pool.Shutdown();
+		return false;
+	}
+	IRender_interface::SRuntimeGeometryLayout layout;
+	bool valid = Render->GetRuntimeGeometryLayoutForTest(visual, layout) && layout.VertexStride == 36 && layout.VertexCount == 4 && layout.IndexCount == 6 &&
+		vertices.Offset % layout.VertexStride != 0 && layout.VertexBase == 0 && layout.VertexOffset == vertices.Offset &&
+		layout.IndexBase == 0 && layout.IndexOffset == indices.Offset && visual->getVisData().sphere.R > 0.f;
+	if (valid)
+	{
+		struct SUvExpectedVertex
+		{
+			Fvector Pos;
+			u32 Norm;
+			u32 Tang;
+			u32 Binorm;
+			u32 Color;
+			s16 U;
+			s16 V;
+			s16 LightU;
+			s16 LightV;
+		};
+		static_assert(sizeof(SUvExpectedVertex) == 36);
+		SUvExpectedVertex uploaded[4] = {};
+		u16 uploadedIndices[6] = {};
+		constexpr Fvector positions[] = { {-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, 1.f, 0.f}, {1.f, -1.f, 0.f} };
+		constexpr s16 texcoords[][2] = { {0, 1024}, {0, 0}, {1024, 0}, {1024, 1024} };
+		constexpr u16 expectedIndices[] = {0, 1, 2, 0, 2, 3};
+		valid = vertices.Buffer->Read(uploaded, layout.VertexOffset + layout.VertexBase * layout.VertexStride, sizeof(uploaded)) &&
+			indices.Buffer->Read(uploadedIndices, layout.IndexOffset + layout.IndexBase * sizeof(u16), sizeof(uploadedIndices));
+		for (u32 index = 0; valid && index < std::size(uploaded); ++index)
+		{
+			valid = uploaded[index].Pos == positions[index] && uploaded[index].U == texcoords[index][0] && uploaded[index].V == texcoords[index][1] &&
+				uploaded[index].LightU == 0 && uploaded[index].LightV == 0;
+		}
+		valid = valid && memcmp(uploadedIndices, expectedIndices, sizeof(expectedIndices)) == 0;
+		if (!valid)
+			Msg("! [selftest] UV pool offset=%u vBase=%u stride=%u vbOffset=%u ibOffset=%u iBase=%u", vertices.Offset, layout.VertexBase, layout.VertexStride, layout.VertexOffset, layout.IndexOffset, layout.IndexBase);
+	}
+	Render->model_Delete(visual);
+	pool.Release(vertices);
+	pool.Release(indices);
+	pool.Destroy(reserved);
+	pool.Shutdown();
+	SELFTEST_CHECK(valid, "UV preview GPU layout, bytes or offset-base calculation is incorrect");
+	return valid;
 }
 
 SELFTEST(particle_definition_clone, true)
@@ -1450,6 +1584,12 @@ SELFTEST(particle_definition_clone, true)
 	Render->destroy_particle_definition(original);
 	Render->destroy_particle_definition(clone);
 	Render->destroy_particle_definition(restored);
+	return true;
+}
+
+SELFTEST(particle_storage_lifetime, true)
+{
+	SELFTEST_CHECK(::Render != nullptr && ::Render->ValidateParticleStorageForTest(), "particle SoA storage must preserve ownership and tolerate empty follow actions");
 	return true;
 }
 
@@ -1540,7 +1680,6 @@ SELFTEST(missing_vertex_fallback, true)
 
 SELFTEST(load_tip_missing_helper, true)
 {
-	CAI_Space Space;
 	struct SContextRestore
 	{
 		CAI_Space* Ai;
@@ -1549,6 +1688,7 @@ SELFTEST(load_tip_missing_helper, true)
 		string64 GameType;
 		~SContextRestore()
 		{
+			Level().SetScriptEngineForTest(Script);
 			g_ai_space = Ai;
 			g_pScriptEngine = Script;
 			GamePersistent().IsLoadTipShown = TipShown;
@@ -1556,11 +1696,10 @@ SELFTEST(load_tip_missing_helper, true)
 		}
 	} Context{ g_ai_space, g_pScriptEngine, GamePersistent().IsLoadTipShown, {} };
 	xr_strcpy(Context.GameType, g_pGamePersistent->m_game_params.m_game_type);
-	g_ai_space = &Space;
-	g_pScriptEngine = nullptr;
-	Space.init(true);
-	CScriptEngine* Script = Space.get_script_engine();
-	SELFTEST_CHECK(Script != nullptr, "the fresh VM is required for the load-tip check");
+	CAI_Space* Space = Context.Ai;
+	SELFTEST_CHECK(Space != nullptr, "the existing AI space is required for the load-tip check");
+	CScriptEngine* Script = Space->get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the existing VM is required for the load-tip check");
 	luabind::object helper;
 	if (Script->function_object("loadscreen.get_tip_number", helper, LUA_TFUNCTION))
 	{
@@ -1568,6 +1707,7 @@ SELFTEST(load_tip_missing_helper, true)
 		return true;
 	}
 	xr_strcpy(g_pGamePersistent->m_game_params.m_game_type, "single");
+	Level().SetScriptEngineForTest(nullptr);
 	GamePersistent().ShowLoadTip("marsh", false);
 	SELFTEST_CHECK(!GamePersistent().IsLoadTipShown, "a missing load-tip helper must not abort loading");
 	return true;
@@ -1587,36 +1727,162 @@ SELFTEST(ini_include_without_base, false)
 
 SELFTEST(script_ini_exports, true)
 {
-	CAI_Space Space;
 	struct SContextRestore
 	{
+		IGame_Level* Level;
+		SLevelServices Services;
 		CAI_Space* Ai;
 		CScriptEngine* Script;
 		~SContextRestore()
 		{
+			if (Level != nullptr)
+				Level->Services = Services;
 			g_ai_space = Ai;
 			g_pScriptEngine = Script;
 		}
-	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = nullptr;
-	Space.init(true);
-	CScriptEngine* Script = Space.get_script_engine();
-	SELFTEST_CHECK(Script != nullptr, "the fresh VM must expose INI bindings");
-	const luabind::object Globals = luabind::get_globals(Script->lua());
+	} Context{ g_pGameLevel, g_pGameLevel != nullptr ? g_pGameLevel->Services : SLevelServices{}, g_ai_space, g_pScriptEngine };
+	CAI_Space* Space = Context.Ai;
+	SELFTEST_CHECK(Space != nullptr, "the existing AI space must expose INI bindings");
+	CScriptEngine* Script = Space->get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the existing VM must expose INI bindings");
+	lua_State* Lua = Script->lua();
+	SELFTEST_CHECK(CScriptEngine::EngineFromState(Lua) == Script, "the VM registry must resolve the same INI cache owner");
+	struct SLuaIniHandle
+	{
+		lua_State* State = nullptr;
+		int Reference = LUA_NOREF;
+		~SLuaIniHandle()
+		{
+			Reset();
+		}
+		void Reset()
+		{
+			if (State != nullptr && Reference != LUA_NOREF)
+			{
+				luaL_unref(State, LUA_REGISTRYINDEX, Reference);
+			}
+			State = nullptr;
+			Reference = LUA_NOREF;
+		}
+	};
+	auto CallIni = [](lua_State* State, const char* Binding, const char* Path, SLuaIniHandle& Handle) -> CScriptIniFile*
+	{
+		const int StackTop = lua_gettop(State);
+		lua_getglobal(State, Binding);
+		Msg("* [selftest] %s binding type=%d", Binding, lua_type(State, -1));
+		lua_pushstring(State, Path);
+		if (lua_pcall(State, 1, 1, 0) != 0)
+		{
+			const char* Error = lua_tostring(State, -1);
+			Msg("! [selftest] %s call failed: %s", Binding, Error != nullptr ? Error : "<non-string error>");
+			lua_settop(State, StackTop);
+			return nullptr;
+		}
+		if (!lua_isuserdata(State, -1))
+		{
+			Msg("! [selftest] %s returned Lua type %d instead of an INI object", Binding, lua_type(State, -1));
+			lua_settop(State, StackTop);
+			return nullptr;
+		}
+		CScriptIniFile* File = luabind::detail::pointer_converter<luabind::detail::Direction::lua_to_cpp>().apply(State, luabind::detail::by_pointer<CScriptIniFile>(), -1);
+		if (File == nullptr)
+		{
+			Msg("! [selftest] %s returned an incompatible native object", Binding);
+			lua_settop(State, StackTop);
+			return nullptr;
+		}
+		lua_pushvalue(State, -1);
+		Handle.State = State;
+		Handle.Reference = luaL_ref(State, LUA_REGISTRYINDEX);
+		lua_settop(State, StackTop);
+		return File;
+	};
 	try
 	{
-		const luabind::object Cached = luabind::call_function<luabind::object>(Globals["get_cached_ini"], "misc\\dialog_manager.ltx");
-		SELFTEST_CHECK(Cached.type() == LUA_TUSERDATA, "get_cached_ini must return an INI object");
-		const luabind::object Direct = luabind::call_function<luabind::object>(Globals["ini_file"], "misc\\dialog_manager.ltx");
-		SELFTEST_CHECK(Direct.type() == LUA_TUSERDATA, "ini_file must be callable as an INI factory");
-		CScriptIniFile* Ini = luabind::object_cast<CScriptIniFile*>(Direct);
+		SLuaIniHandle CachedReference;
+		CScriptIniFile* CachedNative = CallIni(Lua, "get_cached_ini", "misc\\dialog_manager.ltx", CachedReference);
+		SELFTEST_CHECK(CachedNative != nullptr && CachedNative == Script->GetCachedIni("misc\\dialog_manager.ltx"), "native and Lua INI caches must belong to the same VM");
+		SLuaIniHandle DirectReference;
+		CScriptIniFile* Ini = CallIni(Lua, "ini_file", "misc\\dialog_manager.ltx", DirectReference);
 		SELFTEST_CHECK(Ini != nullptr && Ini->line_count("list") != 0, "the INI factory must load actual game data");
+		const bool IsCop = EngineExternal().CallOfPripyatMode();
+		SLuaIniHandle CachedJobReference;
+		CScriptIniFile* CachedJobNative = IsCop ? CallIni(Lua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", CachedJobReference) : nullptr;
+		if (IsCop)
+		{
+			SELFTEST_CHECK(CachedJobNative != nullptr && CachedJobNative->section_exist("logic@zat_b42_controller"), "the cached NPC job must retain its logic section");
+			SLuaIniHandle DirectJobReference;
+			CScriptIniFile* Job = CallIni(Lua, "ini_file", "scripts\\zaton\\zat_b42_controller.ltx", DirectJobReference);
+			SELFTEST_CHECK(Job != nullptr && Job->section_exist("logic@zat_b42_controller"), "the INI factory must load an NPC job through the ordinary VFS path");
+		}
 		const char* IniName = "system.ltx";
 		CScriptIniFile Upgrades(IniName);
 		SELFTEST_CHECK(Upgrades.section_count() != 0, "an INI with relative includes must retain a valid path during its complete load");
 		SELFTEST_CHECK(Upgrades.fname() != nullptr && strstr(Upgrades.fname(), IniName) != nullptr, "the loaded INI must retain its canonical filename");
 		SELFTEST_CHECK(Upgrades.Reload() && Upgrades.section_count() != 0, "reloading must preserve a valid include callback and the loaded sections");
+		if (EngineExternal().CallOfPripyatMode())
+		{
+			string_path JobPath, OtherPath;
+			FS.update_path(JobPath, _game_config_, "scripts\\zaton\\zat_b42_controller.ltx");
+			FS.update_path(OtherPath, _game_config_, "scripts\\jupiter\\smart\\jup_b25.ltx");
+			g_IniReadAhead->Start({ JobPath, OtherPath });
+			CInifile JobFile(JobPath, true, true, false);
+			SELFTEST_CHECK(JobFile.section_exist("logic@zat_b42_controller"), "read-ahead must preserve the requested NPC job identity");
+			CInifile OtherFile(OtherPath, true, true, false);
+			SELFTEST_CHECK(OtherFile.section_exist("exclusive"), "a second INI must not inherit the first file's contents");
+			g_IniReadAhead->Stop();
+			CAI_Space Other;
+			if (g_pGameLevel != nullptr)
+			{
+				g_pGameLevel->Services.AI = nullptr;
+				g_pGameLevel->Services.ScriptEngine = nullptr;
+			}
+			g_ai_space = &Other;
+			g_pScriptEngine = nullptr;
+			Other.init(true);
+			SELFTEST_CHECK(Other.get_script_engine() != Script, "the concurrent INI fixture must own a distinct Lua VM");
+			lua_State* OtherLua = Other.get_script_engine()->lua();
+			SLuaIniHandle OtherJobReference;
+			CScriptIniFile* OtherCachedFile = CallIni(OtherLua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", OtherJobReference);
+			SELFTEST_CHECK(OtherCachedFile != nullptr && OtherCachedFile->section_exist("logic@zat_b42_controller"), "the second VM must load the correct NPC job");
+			SELFTEST_CHECK(OtherCachedFile != CachedJobNative, "independent Lua VMs must not share mutable INI ownership");
+			SELFTEST_CHECK(CachedJobNative->section_exist("logic@zat_b42_controller"), "creating a second VM must retain the primary cached INI");
+			CScriptIniFile* Closed = Script->GetCachedIni("scripts\\zaton\\zat_b42_controller.ltx");
+			SELFTEST_CHECK(Closed == CachedJobNative && Closed->section_exist("logic@zat_b42_controller"), "the native cache must return an existing INI");
+			Closed->close();
+			Closed = Script->GetCachedIni("scripts\\zaton\\zat_b42_controller.ltx");
+			SELFTEST_CHECK(Closed != nullptr && Closed->section_exist("logic@zat_b42_controller"), "closing a native cached INI must remove only its own cache entry");
+			CachedJobReference.Reset();
+			CachedJobNative = CallIni(Lua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", CachedJobReference);
+			SELFTEST_CHECK(CachedJobNative == Closed, "the reopened primary INI must be shared with its owning Lua VM");
+			xr_atomic_bool WorkerFailed = false;
+			std::thread Worker([&]
+			{
+				for (u32 Index = 0; Index < 8; ++Index)
+				{
+					SLuaIniHandle Reference;
+					CScriptIniFile* File = CallIni(OtherLua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", Reference);
+					if (File != OtherCachedFile || File->section_exist("logic@zat_b42_controller") == false)
+						WorkerFailed = true;
+				}
+			});
+			bool MainValid = true;
+			for (u32 Index = 0; Index < 8; ++Index)
+			{
+				SLuaIniHandle Reference;
+				CScriptIniFile* File = CallIni(Lua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", Reference);
+				MainValid = MainValid && File == CachedJobNative && File->section_exist("logic@zat_b42_controller");
+			}
+			Worker.join();
+			SELFTEST_CHECK(MainValid && !WorkerFailed.load(), "independent Lua VMs must retain intact cached NPC INI objects");
+			OtherJobReference.Reset();
+			Other.get_script_engine()->init();
+			OtherLua = Other.get_script_engine()->lua();
+			SELFTEST_CHECK(CachedJobNative->section_exist("logic@zat_b42_controller"), "reinitializing the second VM must not destroy a primary Lua reference");
+			SLuaIniHandle RestartedJobReference;
+			CScriptIniFile* RestartedJob = CallIni(OtherLua, "get_cached_ini", "scripts\\zaton\\zat_b42_controller.ltx", RestartedJobReference);
+			SELFTEST_CHECK(RestartedJob != nullptr && RestartedJob->section_exist("logic@zat_b42_controller"), "the restarted VM must retain a usable INI binding");
+		}
 	}
 	catch (const std::exception& Error)
 	{
@@ -1628,7 +1894,6 @@ SELFTEST(script_ini_exports, true)
 
 SELFTEST(destroyed_object_logic_storage, true)
 {
-	CAI_Space Space;
 	struct SContextRestore
 	{
 		CAI_Space* Ai;
@@ -1639,11 +1904,10 @@ SELFTEST(destroyed_object_logic_storage, true)
 			g_pScriptEngine = Script;
 		}
 	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = nullptr;
-	Space.init(true);
-	CScriptEngine* Script = Space.get_script_engine();
-	SELFTEST_CHECK(Script != nullptr, "the destroyed-object logic check requires a fresh VM");
+	CAI_Space* Space = Context.Ai;
+	SELFTEST_CHECK(Space != nullptr, "the destroyed-object logic check requires an existing AI space");
+	CScriptEngine* Script = Space->get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the destroyed-object logic check requires an existing VM");
 	Script->process_file_if_exists("xr_logic", true);
 	const luabind::object Globals = luabind::get_globals(Script->lua());
 	if (Globals["db"].type() != LUA_TTABLE)
@@ -1686,7 +1950,6 @@ return true
 
 SELFTEST_COP(simulation_target_contract, true)
 {
-	CAI_Space Space;
 	struct SContextRestore
 	{
 		CAI_Space* Ai;
@@ -1697,11 +1960,10 @@ SELFTEST_COP(simulation_target_contract, true)
 			g_pScriptEngine = Script;
 		}
 	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = nullptr;
-	Space.init(true);
-	CScriptEngine* Script = Space.get_script_engine();
-	SELFTEST_CHECK(Script != nullptr, "the simulation target test requires a fresh VM");
+	CAI_Space* Space = Context.Ai;
+	SELFTEST_CHECK(Space != nullptr, "the simulation target test requires an existing AI space");
+	CScriptEngine* Script = Space->get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the simulation target test requires an existing VM");
 	Script->process_file_if_exists("simulation_objects", true);
 	Script->process_file_if_exists("sim_board", true);
 
@@ -1727,6 +1989,7 @@ assert(not simulation_objects.is_valid_squad_target(invalid))
 assert(not simulation_objects.is_valid_squad_target(nil))
 
 local registry = simulation_objects.get_sim_obj_registry()
+local previousRegistryObjects = registry.objects
 registry.objects = { valid, invalid }
 local squad = {
 	id = 1,
@@ -1738,7 +2001,7 @@ local squad = {
 local board = sim_board.get_sim_board()
 assert(board:get_squad_target(squad) == valid)
 
-registry.objects = {}
+registry.objects = previousRegistryObjects
 local previousAlife = alife
 alife = function()
 	return {
@@ -1770,7 +2033,6 @@ return true
 
 SELFTEST_COP(reach_task_missing_commander, true)
 {
-	CAI_Space Space;
 	struct SContextRestore
 	{
 		CAI_Space* Ai;
@@ -1781,11 +2043,10 @@ SELFTEST_COP(reach_task_missing_commander, true)
 			g_pScriptEngine = Script;
 		}
 	} Context{ g_ai_space, g_pScriptEngine };
-	g_ai_space = &Space;
-	g_pScriptEngine = nullptr;
-	Space.init(true);
-	CScriptEngine* Script = Space.get_script_engine();
-	SELFTEST_CHECK(Script != nullptr, "the reach-task test requires a fresh VM");
+	CAI_Space* Space = Context.Ai;
+	SELFTEST_CHECK(Space != nullptr, "the reach-task test requires an existing AI space");
+	CScriptEngine* Script = Space->get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the reach-task test requires an existing VM");
 	Script->process_file_if_exists("simulation_objects", true);
 	Script->process_file_if_exists("xr_conditions", true);
 	Script->process_file_if_exists("xr_reach_task", true);
@@ -1828,6 +2089,7 @@ for index = 1, 32 do
 	end
 end
 assert(patrols ~= nil)
+local previousPatrol = patrols["1_to_2"]
 patrols["1_to_2"] = {
 	get_npc_command = function()
 		return 0, npc:direction(), "patrol"
@@ -1854,6 +2116,17 @@ local previousObjectById = level.object_by_id
 level.object_by_id = function()
 	return nil
 end
+local manager = xr_reach_task.PatrolManager("missing_commander_test")
+manager.commander_id = 99
+manager.npc_list[99] = { soldier = 99 }
+manager.npc_list[100] = { soldier = 100, dir = vector():set(1, 0, 0), dist = 0 }
+npc.id = function()
+	return 100
+end
+local fallbackVertex, fallbackDirection, fallbackState = manager:get_npc_command(npc)
+local direction = npc:direction()
+assert(fallbackVertex == 0 and fallbackState == "patrol")
+assert(fallbackDirection.x == direction.x and fallbackDirection.y == direction.y and fallbackDirection.z == direction.z)
 local previousSend = utils.send_to_nearest_accessible_vertex
 utils.send_to_nearest_accessible_vertex = function()
 	return 0
@@ -1864,6 +2137,7 @@ xr_conditions.surge_started = function()
 end
 
 local registry = simulation_objects.get_sim_obj_registry()
+local previousSmart = registry.objects[3]
 registry.objects[3] = {
 	clsid = function()
 		return clsid.smart_terrain
@@ -1871,7 +2145,7 @@ registry.objects[3] = {
 }
 action:soldier_execute()
 assert(movement == move.stand)
-registry.objects[3] = nil
+registry.objects[3] = previousSmart
 movement = -1
 action.time_to_update = 0
 action:soldier_execute()
@@ -1882,6 +2156,7 @@ level.vertex_position = previousVertexPosition
 level.object_by_id = previousObjectById
 utils.send_to_nearest_accessible_vertex = previousSend
 xr_conditions.surge_started = previousSurge
+patrols["1_to_2"] = previousPatrol
 return true
 )Lua";
 	lua_State* state = Script->lua();
@@ -1908,18 +2183,27 @@ SELFTEST(script_engine_ownership, true)
 	}
 	struct SScriptContextRestore
 	{
-		CAI_Space* PreviousAi = g_ai_space;
-		CScriptEngine* PreviousScript = g_pScriptEngine;
+		IGame_Level* PreviousLevel;
+		SLevelServices PreviousServices;
+		CAI_Space* PreviousAi;
+		CScriptEngine* PreviousScript;
 		~SScriptContextRestore()
 		{
+			if (PreviousLevel != nullptr)
+				PreviousLevel->Services = PreviousServices;
 			g_ai_space = PreviousAi;
 			g_pScriptEngine = PreviousScript;
 		}
-	} Context;
+	} Context{ g_pGameLevel, g_pGameLevel != nullptr ? g_pGameLevel->Services : SLevelServices{}, g_ai_space, g_pScriptEngine };
 
 	const CObjectItemScript* item = dynamic_cast<const CObjectItemScript*>(object_factory().FindItem(TEXT2CLSID("MAIN_MNU")));
 	SELFTEST_CHECK(item != nullptr, "main-menu script class is not registered");
 	ImUtils::Viewer::EnsureViewerSession();
+	if (Context.PreviousLevel != nullptr)
+	{
+		Context.PreviousLevel->Services.AI = nullptr;
+		Context.PreviousLevel->Services.ScriptEngine = nullptr;
+	}
 	CScriptEngine* secondary = nullptr;
 	{
 		CAI_Space Secondary;
@@ -1937,9 +2221,16 @@ SELFTEST(script_engine_ownership, true)
 		lua_State* Coroutine = lua_newthread(secondary->lua());
 		SELFTEST_CHECK(CScriptEngine::EngineFromState(Coroutine) == secondary, "a coroutine must resolve its owning engine rather than the active viewer");
 		lua_pop(secondary->lua(), 1);
+		if (Context.PreviousLevel != nullptr)
+			Context.PreviousLevel->Services = Context.PreviousServices;
 		g_ai_space = &Secondary;
 		ImUtils::Viewer::RestoreViewerPrimaryContext();
 		SELFTEST_CHECK(g_pScriptEngine == Context.PreviousScript && g_ai_space == Context.PreviousAi, "viewer work must restore the primary script context");
+		if (Context.PreviousLevel != nullptr)
+		{
+			Context.PreviousLevel->Services.AI = nullptr;
+			Context.PreviousLevel->Services.ScriptEngine = nullptr;
+		}
 		g_ai_space = &Secondary;
 		g_pScriptEngine = nullptr;
 		CScriptStorage::print_error(secondary->lua(), LUA_ERRRUN);
@@ -2410,6 +2701,135 @@ SELFTEST(vehicle_body_impact_surfaces, true)
 	return ValidateBodyImpactSurfacesForTest();
 }
 
+SELFTEST(script_binder_self_owner, true)
+{
+	struct SScriptContextRestore
+	{
+		IGame_Level* PreviousLevel;
+		SLevelServices PreviousServices;
+		CAI_Space* PreviousAi;
+		CScriptEngine* PreviousScript;
+		~SScriptContextRestore()
+		{
+			if (PreviousLevel != nullptr)
+				PreviousLevel->Services = PreviousServices;
+			g_ai_space = PreviousAi;
+			g_pScriptEngine = PreviousScript;
+		}
+	} Context{ g_pGameLevel, g_pGameLevel != nullptr ? g_pGameLevel->Services : SLevelServices{}, g_ai_space, g_pScriptEngine };
+
+	ImUtils::Viewer::EnsureViewerSession();
+	if (Context.PreviousLevel != nullptr)
+	{
+		Context.PreviousLevel->Services.AI = nullptr;
+		Context.PreviousLevel->Services.ScriptEngine = nullptr;
+	}
+	CScriptEngine* OwnerScript = Context.PreviousScript;
+	SELFTEST_CHECK(OwnerScript != nullptr, "the fixture requires the existing primary Lua VM");
+	if (Context.PreviousLevel != nullptr && Context.PreviousLevel->CurrentViewEntity() != nullptr)
+	{
+		CGameObject* Existing = Context.PreviousLevel->CurrentViewEntity()->cast_game_object();
+		SELFTEST_CHECK(Existing != nullptr && Existing->lua_game_object()->FindObject() == Existing, "the real actor must resolve by ID in its own level");
+		SELFTEST_CHECK(Existing->lua_game_object()->ID() == Existing->ID(), "the script identity must match the real actor ID");
+	}
+
+	CAI_Space Other;
+	g_ai_space = &Other;
+	g_pScriptEngine = nullptr;
+	Other.init(true);
+	CScriptEngine* OtherScript = Other.get_script_engine();
+	SELFTEST_CHECK(OtherScript != nullptr && OtherScript != OwnerScript, "the fixture requires two independent Lua VMs");
+	if (Context.PreviousLevel != nullptr)
+	{
+		Context.PreviousLevel->Services.AI = &Other;
+		Context.PreviousLevel->Services.ScriptEngine = OtherScript;
+	}
+	SELFTEST_CHECK(g_pScriptEngine == OtherScript, "the other VM must be active while the owner creates its binder");
+
+	class CBinderGameObjectProbe final : public CGameObject
+	{
+	public:
+		CBinderGameObjectProbe()
+		{
+			m_spawned = true;
+			cName_set("selftest_inventory_box");
+			cNameSect_set("inventory_box");
+		}
+	};
+	struct SBinderCleanup
+	{
+		xr_unique_ptr<CBinderGameObjectProbe>& Object;
+		~SBinderCleanup()
+		{
+			if (Object == nullptr)
+				return;
+			xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+			Object->setDestroy(true);
+			IGame_Level* Owner = Object->OwnerLevel;
+			(void)Object.release();
+			if (Owner != nullptr)
+			{
+				Owner->Objects.Update(true);
+			}
+		}
+	};
+	auto ObjectOwner = xr_make_unique<CBinderGameObjectProbe>();
+	CBinderGameObjectProbe& Object = *ObjectOwner;
+	SBinderCleanup Cleanup{ ObjectOwner };
+	SELFTEST_CHECK(Context.PreviousLevel != nullptr && Context.PreviousLevel->Objects.net_Find(0xBAAD) == nullptr, "the stale-object fixture needs an unused object ID");
+	Object.OwnerLevel = Context.PreviousLevel;
+	Object.setID(0xBAAD);
+	SELFTEST_CHECK(Object.OwnerLevel->Objects.RegisterExternal(Object), "the fixture must be registered in its owning object list");
+	Object.OwnerLevel->Objects.net_Register(&Object);
+	SELFTEST_CHECK(Object.lua_game_object()->FindObject() == &Object, "a live script wrapper must resolve through its owning level registry");
+
+	constexpr char Fixture[] = R"Lua(
+class "__selftest_binder" (object_binder)
+function __selftest_binder:__init(obj) super(obj) end
+function __selftest_binder:update(delta) self.updated = delta end
+function __selftest_bind_owner(obj) obj:bind_object(__selftest_binder(obj)) end
+)Lua";
+	const int LoadResult = luaL_loadbuffer(OwnerScript->lua(), Fixture, sizeof(Fixture) - 1, "@script_binder_self_owner");
+	const int CallResult = LoadResult == 0 ? lua_pcall(OwnerScript->lua(), 0, 0, 0) : LoadResult;
+	if (CallResult != 0)
+	{
+		const char* Error = lua_tostring(OwnerScript->lua(), -1);
+		Msg("! [selftest] script binder fixture failed: %s", Error != nullptr ? Error : "<non-string Lua error>");
+	}
+	SELFTEST_CHECK(CallResult == 0, "the real object_binder fixture must compile and initialize");
+	luabind::call_function<void>(OwnerScript->lua(), "__selftest_bind_owner", Object.lua_game_object());
+
+	auto* Wrapper = dynamic_cast<CScriptBinderObjectWrapper*>(Object.object());
+	SELFTEST_CHECK(Wrapper != nullptr, "the stock bind_object path must create a native wrapper");
+	SELFTEST_CHECK(Wrapper->m_object == Object.lua_game_object(), "the native binder must refer to its owning game object");
+	auto& Self = luabind::detail::wrap_access::ref(*Wrapper);
+	SELFTEST_CHECK(Self.state() == OwnerScript->lua(), "the wrapper must retain its own VM rather than the active VM");
+	SELFTEST_CHECK(Self.m_strong_ref.is_valid(), "adopt must retain Lua self until native net_Destroy");
+	OwnerScript->collect_all_garbage();
+	const int StackTop = lua_gettop(OwnerScript->lua());
+	Self.get(OwnerScript->lua());
+	const bool Alive = !lua_isnil(OwnerScript->lua(), -1) && lua_type(OwnerScript->lua(), -1) == LUA_TUSERDATA;
+	Self.m_strong_ref.get(OwnerScript->lua());
+	const bool SameObject = Alive && lua_rawequal(OwnerScript->lua(), -1, -2);
+	lua_settop(OwnerScript->lua(), StackTop);
+	SELFTEST_CHECK(Alive, "Lua self must survive full GC while its native wrapper is alive");
+	SELFTEST_CHECK(SameObject, "weak and strong references must resolve the same binder in the owning VM");
+	Wrapper->shedule_Update(1);
+	Self.get(OwnerScript->lua());
+	lua_getfield(OwnerScript->lua(), -1, "updated");
+	const bool CallbackExecuted = lua_tonumber(OwnerScript->lua(), -1) == 1;
+	lua_settop(OwnerScript->lua(), StackTop);
+	SELFTEST_CHECK(CallbackExecuted, "the retained binder must execute its real Lua update callback");
+	CScriptGameObject* LuaObject = Object.lua_game_object();
+	Object.OwnerLevel->Objects.net_Unregister(&Object);
+	SELFTEST_CHECK(LuaObject->FindObject() == nullptr, "an unregistered object must not be dereferenced through its stale wrapper");
+	SELFTEST_CHECK(LuaObject->GetAttitude(LuaObject) == 0, "a destroyed target must degrade to neutral attitude");
+	SELFTEST_CHECK(LuaObject->object().cast_entity() == nullptr, "a detached wrapper must provide a harmless empty native object");
+	SELFTEST_CHECK(!LuaObject->Alive(), "a detached object must not report itself alive");
+	SELFTEST_CHECK(xr_strcmp(LuaObject->Name(), "<destroyed>") == 0 && LuaObject->ID() == 0xBAAD, "identity access must remain safe during teardown");
+	return true;
+}
+
 bool ValidateBodyDentsForTest();
 
 SELFTEST(vehicle_body_dents, true)
@@ -2493,6 +2913,18 @@ SELFTEST(physics_vehicle_solver, true)
 {
 	return ValidateVehicleIntegrationForTest();
 }
+
+SELFTEST(physics_island_teardown, true)
+{
+	return ValidateIslandTeardownForTest();
+}
+
+#if defined(IXR_WINDOWS)
+SELFTEST(thread_stack_listener_lifecycle, true)
+{
+	return ValidateThreadStackListenerForTest();
+}
+#endif
 
 SELFTEST(physics_suspension_bump_limit, true)
 {
@@ -2735,21 +3167,22 @@ SELFTEST(square_viewport, false)
 	return true;
 }
 
-SELFTEST(viewport_resize_crop, false)
+SELFTEST(viewport_fit, false)
 {
 	using namespace ImUtils::Viewer::ViewerViewport;
-	const auto Square = CenteredCoverCrop(1920.f, 1200.f, 600.f, 600.f);
-	SELFTEST_CHECK(std::abs(Square.Min.x - 0.1875f) < 0.0001f && std::abs(Square.Max.x - 0.8125f) < 0.0001f,
-		"the original square target must crop only the horizontal edges");
-	SELFTEST_CHECK(Square.Min.y == 0.f && Square.Max.y == 1.f, "the square target must preserve the full vertical field");
-	const auto Wide = CenteredCoverCrop(600.f, 600.f, 1000.f, 500.f);
-	SELFTEST_CHECK(Wide.Min.x == 0.f && Wide.Max.x == 1.f && std::abs(Wide.Min.y - 0.25f) < 0.0001f && std::abs(Wide.Max.y - 0.75f) < 0.0001f,
-		"a wider window must crop the square source without stretching it");
-	const auto Tall = CenteredCoverCrop(600.f, 600.f, 400.f, 800.f);
-	SELFTEST_CHECK(std::abs(Tall.Min.x - 0.25f) < 0.0001f && std::abs(Tall.Max.x - 0.75f) < 0.0001f && Tall.Min.y == 0.f && Tall.Max.y == 1.f,
-		"a taller window must crop horizontally without stretching the scene");
-	const auto Center = ApplyCrop(Wide, Fvector2{ 0.5f, 0.5f });
-	SELFTEST_CHECK(Center.x == 0.5f && Center.y == 0.5f, "crop mapping must preserve the center for overlays");
+	const auto NearLambda = [](float Value, float Expected) { return std::abs(Value - Expected) < 0.0001f; };
+	const auto Square = FitWithin(1920.f, 1200.f, 600.f, 600.f);
+	SELFTEST_CHECK(NearLambda(Square.Size.x, 600.f) && NearLambda(Square.Size.y, 375.f) && NearLambda(Square.Offset.x, 0.f) && NearLambda(Square.Offset.y, 112.5f),
+		"a wide source and its HUD must fit inside a square viewport without cropping");
+	const auto Wide = FitWithin(600.f, 600.f, 1000.f, 500.f);
+	SELFTEST_CHECK(NearLambda(Wide.Size.x, 500.f) && NearLambda(Wide.Size.y, 500.f) && NearLambda(Wide.Offset.x, 250.f) && NearLambda(Wide.Offset.y, 0.f),
+		"a wide viewport must use symmetric side bars rather than stretching the scene");
+	const auto Tall = FitWithin(600.f, 600.f, 400.f, 800.f);
+	SELFTEST_CHECK(NearLambda(Tall.Size.x, 400.f) && NearLambda(Tall.Size.y, 400.f) && NearLambda(Tall.Offset.x, 0.f) && NearLambda(Tall.Offset.y, 200.f),
+		"a tall viewport must use symmetric top and bottom bars without cropping");
+	const auto Exact = FitWithin(1486.f, 946.f, 1486.f, 946.f);
+	SELFTEST_CHECK(NearLambda(Exact.Size.x, 1486.f) && NearLambda(Exact.Size.y, 946.f) && NearLambda(Exact.Offset.x, 0.f) && NearLambda(Exact.Offset.y, 0.f),
+		"a matching viewport must retain every source pixel including the bottom HUD");
 	const Fvector2 LeftPanel = FitToSquare({ 0.f, 0.5f }, 1920.f, 1200.f);
 	const Fvector2 TopPanel = FitToSquare({ 0.5f, 0.f }, 1920.f, 1200.f);
 	SELFTEST_CHECK(LeftPanel.x == 0.f && LeftPanel.y == 0.5f, "fitting a wide scene must retain the stock UI's left panel");
@@ -2757,9 +3190,58 @@ SELFTEST(viewport_resize_crop, false)
 		"fitting a wide scene must use symmetric letterbox bars rather than cropping its content");
 	const Fvector2 InvalidFit = FitToSquare({ 0.5f, 0.5f }, 0.f, 0.f);
 	SELFTEST_CHECK(InvalidFit.x == 0.5f && InvalidFit.y == 0.5f, "zero-sized source data must retain a safe centered mapping");
-	const auto Empty = CenteredCoverCrop(0.f, 0.f, 0.f, 0.f);
-	SELFTEST_CHECK(Empty.Min.x == 0.f && Empty.Min.y == 0.f && Empty.Max.x == 1.f && Empty.Max.y == 1.f,
-		"zero-sized layout data must use a safe full-frame crop");
+	const auto Empty = FitWithin(0.f, 0.f, 0.f, 0.f);
+	SELFTEST_CHECK(fsimilar(Empty.Size.x, 1.f) && fsimilar(Empty.Size.y, 1.f) && fsimilar(Empty.Offset.x, 0.f) && fsimilar(Empty.Offset.y, 0.f),
+		"zero-sized layout data must use a finite one-pixel fallback");
+	return true;
+}
+
+SELFTEST(viewer_font_queue_isolation, true)
+{
+	CFontManager& Manager = UI().Font();
+	CFontPendingScope PreserveRealQueues(Manager);
+	if (Manager.pFontStat == nullptr)
+		Manager.InitializeFonts();
+	CGameFont* Font = Manager.pFontStat;
+	SELFTEST_CHECK(Font != nullptr, "the real stat font must be available for the viewer queue test");
+	Font->Clear();
+	Font->OutSet(16.f, 16.f);
+	Font->OutNext("MSTATE: [primary]");
+	const u32 PrimaryPending = Font->PendingStringCountForTest();
+	SELFTEST_CHECK(PrimaryPending != 0, "the primary debug string must be queued before entering a viewer");
+	CFontPendingQueue ViewerQueue;
+	u32 ViewerPending = 0;
+	{
+		CFontPendingScope SceneOnly(Manager, ViewerQueue);
+		SELFTEST_CHECK(Manager.PendingStringCountForTest() == 0, "a viewer without an actor must not inherit primary MSTATE");
+	}
+	SELFTEST_CHECK(Font->PendingStringCountForTest() == PrimaryPending, "a scene-only viewer must preserve primary debug text");
+	{
+		CFontPendingScope ViewerTick(Manager, ViewerQueue);
+		SELFTEST_CHECK(Manager.PendingStringCountForTest() == 0, "a viewer tick must not inherit the primary font queue");
+		Font->OutSet(16.f, 16.f);
+		Font->OutNext("viewer only");
+		SELFTEST_CHECK(Font->PendingStringCountForTest() != 0, "the viewer tick must retain its own queued text");
+		ViewerPending = Font->PendingStringCountForTest();
+	}
+	SELFTEST_CHECK(Font->PendingStringCountForTest() == PrimaryPending && Manager.PendingStringCountForTest() == PrimaryPending,
+		"leaving a viewer tick must restore the primary debug queue intact");
+	{
+		CFontPendingScope ViewerRender(Manager, ViewerQueue);
+		SELFTEST_CHECK(Font->PendingStringCountForTest() == ViewerPending, "the render pass must receive the viewer tick's own queue");
+		{
+			CFontPendingScope PreviewQueues(Manager);
+			SELFTEST_CHECK(Manager.PendingStringCountForTest() == 0, "an asset preview must not inherit the ordinary viewer queue");
+			Font->OutNext("preview only");
+			SELFTEST_CHECK(Font->PendingStringCountForTest() != 0, "the preview must retain its own queued text");
+			Font->Clear();
+		}
+		SELFTEST_CHECK(Font->PendingStringCountForTest() == ViewerPending, "leaving a preview must restore the viewer's own queue");
+		Font->Clear();
+	}
+	SELFTEST_CHECK(Font->PendingStringCountForTest() == PrimaryPending && Manager.PendingStringCountForTest() == PrimaryPending,
+		"leaving a viewer render must restore the primary debug queue intact");
+	Font->Clear();
 	return true;
 }
 
@@ -2828,6 +3310,140 @@ SELFTEST(map_registry_fallback, false)
 	return true;
 }
 
+namespace SelfTestDetail
+{
+class CParallelLevelTestContext final
+{
+public:
+	CLevel* Level = nullptr;
+	IGame_Level* PreviousLevel = g_pGameLevel;
+
+	CParallelLevelTestContext()
+	{
+		SLevelDesc desc;
+		desc.Parallel = true;
+		desc.Sandbox = true;
+		desc.Resources.zero();
+		pApp->SetNextLevelDesc(desc);
+		Level = static_cast<CLevel*>(NEW_INSTANCE(CLSID_GAME_LEVEL));
+		if (Level == nullptr)
+		{
+			g_pGameLevel = PreviousLevel;
+			return;
+		}
+		g_pGameLevel = Level;
+		Level->Services.AI = &Ai;
+		g_ai_space = &Ai;
+		g_pScriptEngine = nullptr;
+		Ai.init(true);
+		g_pScriptEngine = Ai.get_script_engine();
+		Level->Services.ScriptEngine = g_pScriptEngine;
+	}
+
+	~CParallelLevelTestContext()
+	{
+		if (Level != nullptr)
+		{
+			g_pGameLevel = Level;
+			g_ai_space = &Ai;
+			g_pScriptEngine = Ai.get_script_engine();
+			DEL_INSTANCE(Level);
+		}
+		g_pGameLevel = PreviousLevel;
+		g_ai_space = PreviousAi;
+		g_pScriptEngine = PreviousScript;
+	}
+
+private:
+	CAI_Space Ai;
+	CAI_Space* PreviousAi = g_ai_space;
+	CScriptEngine* PreviousScript = g_pScriptEngine;
+};
+}
+
+SELFTEST(script_binder_vm_restart, true)
+{
+	IGame_Level* PreviousLevel = g_pGameLevel;
+	CAI_Space* PreviousAi = g_ai_space;
+	CScriptEngine* PreviousScript = g_pScriptEngine;
+	SELFTEST_CHECK(PreviousScript != nullptr, "the VM restart fixture requires the primary script engine");
+	lua_State* PrimaryLua = PreviousScript->lua();
+	SELFTEST_CHECK(!Core.ParamsData.test(ECoreParams::keep_lua), "the VM restart fixture requires the ordinary script-reinitialization path");
+	{
+		xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+		SelfTestDetail::CParallelLevelTestContext Context;
+		SELFTEST_CHECK(Context.Level != nullptr && Context.Level->Services.AI != nullptr, "the VM restart fixture requires an isolated level and AI owner");
+		class CBinderProbe final : public CGameObject
+		{
+		public:
+			CBinderProbe()
+			{
+				m_spawned = true;
+				cName_set("selftest_inventory_box");
+				cNameSect_set("inventory_box");
+			}
+		};
+		struct SBinderCleanup
+		{
+			xr_unique_ptr<CBinderProbe>& Object;
+			~SBinderCleanup()
+			{
+				if (Object == nullptr)
+					return;
+				xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+				Object->setDestroy(true);
+				IGame_Level* Owner = Object->OwnerLevel;
+				(void)Object.release();
+				if (Owner != nullptr)
+					Owner->Objects.Update(true);
+			}
+		};
+		auto ObjectOwner = xr_make_unique<CBinderProbe>();
+		CBinderProbe& Object = *ObjectOwner;
+		SBinderCleanup Cleanup{ ObjectOwner };
+		Object.OwnerLevel = Context.Level;
+		Object.setID(0xBAAD);
+		SELFTEST_CHECK(Context.Level->Objects.RegisterExternal(Object), "the VM restart fixture must register its native owner");
+		Context.Level->Objects.net_Register(&Object);
+		CScriptEngine* FixtureScript = Context.Level->Services.AI->get_script_engine();
+		SELFTEST_CHECK(FixtureScript != nullptr && FixtureScript->lua() != PrimaryLua, "the VM restart fixture requires an independent VM");
+		constexpr char Fixture[] = R"Lua(
+class "__vm_restart_binder" (object_binder)
+function __vm_restart_binder:__init(obj) super(obj) end
+function __vm_restart_binder:update(delta) self.updated = delta end
+function __vm_restart_bind_owner(obj) obj:bind_object(__vm_restart_binder(obj)) end
+)Lua";
+		const int LoadResult = luaL_loadbuffer(FixtureScript->lua(), Fixture, sizeof(Fixture) - 1, "@script_binder_vm_restart");
+		const int CallResult = LoadResult == 0 ? lua_pcall(FixtureScript->lua(), 0, 0, 0) : LoadResult;
+		if (CallResult != 0)
+		{
+			const char* Error = lua_tostring(FixtureScript->lua(), -1);
+			Msg("! [selftest] VM restart fixture failed: %s", Error != nullptr ? Error : "<non-string Lua error>");
+		}
+		SELFTEST_CHECK(CallResult == 0, "the real binder fixture must compile in the isolated VM");
+		luabind::call_function<void>(FixtureScript->lua(), "__vm_restart_bind_owner", Object.lua_game_object());
+		auto* Wrapper = dynamic_cast<CScriptBinderObjectWrapper*>(Object.object());
+		SELFTEST_CHECK(Wrapper != nullptr, "the stock bind_object path must create a wrapper in the isolated VM");
+		Wrapper->shedule_Update(1);
+		auto& Self = luabind::detail::wrap_access::ref(*Wrapper);
+		const int StackTop = lua_gettop(FixtureScript->lua());
+		Self.get(FixtureScript->lua());
+		lua_getfield(FixtureScript->lua(), -1, "updated");
+		const bool CallbackExecuted = lua_tonumber(FixtureScript->lua(), -1) == 1;
+		lua_settop(FixtureScript->lua(), StackTop);
+		SELFTEST_CHECK(CallbackExecuted, "the isolated binder must execute its callback before the restart");
+		extern void restart_all(CAI_Space&, CLevel*);
+		restart_all(*Context.Level->Services.AI, Context.Level);
+		SELFTEST_CHECK(Object.object() == nullptr, "native binders must detach before their owning VM is closed");
+		SELFTEST_CHECK(PreviousScript->lua() == PrimaryLua, "restarting one level must not close the primary Lua VM");
+		Object.shedule_Update(1);
+		Object.OwnerLevel->Objects.net_Unregister(&Object);
+	}
+	SELFTEST_CHECK(g_pGameLevel == PreviousLevel && g_ai_space == PreviousAi && g_pScriptEngine == PreviousScript && PreviousScript->lua() == PrimaryLua,
+		"the isolated VM restart must restore the primary level, AI and script context");
+	return true;
+}
+
 SELFTEST(map_without_alife, false)
 {
 	struct CTestLocation : CRelationMapLocation
@@ -2835,33 +3451,24 @@ SELFTEST(map_without_alife, false)
 		CTestLocation() : CRelationMapLocation("friend_location", 1, 0) {}
 		void SetOwner(CSE_ALifeDynamicObject* owner) { m_owner_se_object = owner; }
 	};
-	SLevelDesc desc;
-	desc.Parallel = true;
-	desc.Sandbox = true;
-	desc.Resources.zero();
-	pApp->SetNextLevelDesc(desc);
-	IGame_Level* previous = g_pGameLevel;
-	CLevel* level = static_cast<CLevel*>(NEW_INSTANCE(CLSID_GAME_LEVEL));
-	SELFTEST_CHECK(level != nullptr, "a level context must be available for map-location construction");
-	if (level == nullptr)
+	IGame_Level* PreviousLevel = g_pGameLevel;
+	IPHWorld* PreviousPhysics = GetCurrentPhysicsWorld();
 	{
-		g_pGameLevel = previous;
-		return false;
+		SelfTestDetail::CParallelLevelTestContext Context;
+		SELFTEST_CHECK(Context.Level != nullptr, "a level context must be available for map-location construction");
+		SELFTEST_CHECK(Context.Level->LevelDesc.Parallel, "the loading-stage probe must use a parallel level");
+		pApp->LoadStage(1);
+		bool actual = false;
+		{
+			CSE_ALifeCreatureActor owner("actor");
+			CTestLocation location;
+			location.SetOwner(&owner);
+			actual = location.Update();
+		}
+		SELFTEST_CHECK(actual, "relation-only map work must tolerate a missing ALife simulator without deleting the location");
 	}
-	g_pGameLevel = level;
-	CAI_Space* previousAi = g_ai_space;
-	g_ai_space = nullptr;
-	bool actual = false;
-	{
-		CSE_ALifeCreatureActor owner("actor");
-		CTestLocation location;
-		location.SetOwner(&owner);
-		actual = location.Update();
-	}
-	g_ai_space = previousAi;
-	DEL_INSTANCE(level);
-	g_pGameLevel = previous;
-	SELFTEST_CHECK(actual, "relation-only map work must tolerate a missing ALife simulator without deleting the location");
+	SELFTEST_CHECK(g_pGameLevel == PreviousLevel && GetCurrentPhysicsWorld() == PreviousPhysics && (g_pGameLevel == nullptr || g_pGameLevel->Services.Physics == PreviousPhysics),
+		"a temporary parallel level without physics must not destroy or replace the primary world's fallback");
 	return true;
 }
 
@@ -2872,30 +3479,21 @@ SELFTEST(sequencer_lifetime, false)
 	globalIntro->Destroy();
 	delete globalIntro;
 
-	SLevelDesc desc;
-	desc.Parallel = true;
-	desc.Sandbox = true;
-	desc.Resources.zero();
-	pApp->SetNextLevelDesc(desc);
 	IGame_Level* previous = g_pGameLevel;
-	CLevel* level = static_cast<CLevel*>(NEW_INSTANCE(CLSID_GAME_LEVEL));
-	SELFTEST_CHECK(level != nullptr, "a level owner must be available for sequencer cleanup");
-	if (level == nullptr)
+	IPHWorld* PreviousPhysics = GetCurrentPhysicsWorld();
 	{
-		g_pGameLevel = previous;
-		return false;
+		SelfTestDetail::CParallelLevelTestContext Context;
+		SELFTEST_CHECK(Context.Level != nullptr, "a level owner must be available for sequencer cleanup");
+		CUISequencer* intro = new CUISequencer(Context.Level);
+		Context.Level->Flow.Intro = intro;
+		Context.Level->Flow.Tutorial = intro;
+		Context.Level->Flow.RetiringTutorial = intro;
+		intro->Destroy();
+		SELFTEST_CHECK(Context.Level->Flow.Intro == nullptr && Context.Level->Flow.Tutorial == nullptr && Context.Level->Flow.RetiringTutorial == nullptr,
+			"sequencer cleanup must clear every alias before its completion callback");
 	}
-	g_pGameLevel = level;
-	CUISequencer* intro = new CUISequencer(level);
-	level->Flow.Intro = intro;
-	level->Flow.Tutorial = intro;
-	level->Flow.RetiringTutorial = intro;
-	intro->Destroy();
-	SELFTEST_CHECK(level->Flow.Intro == nullptr && level->Flow.Tutorial == nullptr && level->Flow.RetiringTutorial == nullptr,
-		"sequencer cleanup must clear every alias before its completion callback");
-	DEL_INSTANCE(level);
-	g_pGameLevel = previous;
-	SELFTEST_CHECK(g_pGameLevel == previous, "sequencer and owner teardown must restore the previous level context");
+	SELFTEST_CHECK(g_pGameLevel == previous && GetCurrentPhysicsWorld() == PreviousPhysics && (g_pGameLevel == nullptr || g_pGameLevel->Services.Physics == PreviousPhysics),
+		"sequencer and owner teardown must restore the previous level and physics context");
 	return true;
 }
 
@@ -3098,6 +3696,98 @@ SELFTEST(r4_sampler_state_bounds, true)
 	}
 	SELFTEST_CHECK(Render != nullptr && Render->ValidateSamplerStatesForTest(), "invalid and oversized sampler arrays must be rejected without corrupting the D3D binding array");
 	return true;
+}
+
+SELFTEST(shader_id_fallback, true)
+{
+	if (!psDeviceFlags.test(rsR4))
+	{
+		Msg("* [selftest] shader_id_fallback: not applicable to the active renderer");
+		return true;
+	}
+	SELFTEST_CHECK(::Render != nullptr && ::Render->ValidateShaderFallbackForTest(), "missing shader and geometry identifiers must degrade without indexing empty scene tables");
+	return true;
+}
+
+SELFTEST(bullet_range_exhaustion, false)
+{
+	class CBulletManagerProbe final : public CBulletManager
+	{
+	public:
+		using CBulletManager::process_bullet;
+	};
+	CBulletManagerProbe Manager;
+	collide::rq_results Storage;
+	SBullet Bullet{};
+	Bullet.speed = 100.f;
+	Bullet.max_dist = 10.f;
+	Bullet.fly_dist = 10.f;
+	SELFTEST_CHECK(!Manager.process_bullet(Storage, Bullet, 1.f / 60.f), "a bullet that exhausted its range must terminate before the trajectory solver");
+	Bullet.fly_dist = 11.f;
+	SELFTEST_CHECK(!Manager.process_bullet(Storage, Bullet, 1.f / 60.f), "an over-range bullet must not produce a negative remaining distance");
+	Bullet.max_dist = 0.f;
+	Bullet.fly_dist = 0.f;
+	SELFTEST_CHECK(!Manager.process_bullet(Storage, Bullet, 1.f / 60.f), "an invalid zero-range bullet must terminate without a gravity assertion");
+	return true;
+}
+
+SELFTEST(death_event_without_killer, true)
+{
+	if (g_pGameLevel == nullptr || g_pGameLevel->IsParallel() || Level().Server == nullptr || Level().Server->game == nullptr || ai().get_alife() == nullptr)
+		return false;
+	CSE_ALifeCreatureAbstract ServerCreature("m_dog_e");
+	ServerCreature.m_alife_simulator = ai().get_alife();
+	ServerCreature.ID = 0xBAAD;
+	ServerCreature.set_health(1.f);
+	Level().Server->game->on_death(&ServerCreature, nullptr);
+	SELFTEST_CHECK(!ServerCreature.g_Alive(), "a missing killer must not cancel the authoritative creature death");
+	SELFTEST_CHECK(ServerCreature.get_killer_id() == ALife::INVALID_OBJECT_ID, "a missing killer must not produce a stale attribution");
+	return true;
+}
+
+SELFTEST(dead_entity_team_guard, true)
+{
+	if (g_pGameLevel == nullptr || g_pGameLevel->IsParallel())
+		return false;
+	CEntity* Entities[2] = {};
+	for (u32 Index = 0; Index < Level().Objects.o_count(); ++Index)
+	{
+		CObject* Object = Level().Objects.o_get_by_iterator(Index);
+		if (Object == nullptr)
+			continue;
+		if (CAI_Stalker* Stalker = Object->cast_stalker(); Stalker != nullptr && Stalker->g_Alive() && Entities[0] == nullptr)
+			Entities[0] = Stalker;
+		if (CBaseMonster* Monster = Object->cast_base_monster(); Monster != nullptr && Object->cast_stalker() == nullptr && Monster->g_Alive() && Entities[1] == nullptr)
+			Entities[1] = Monster;
+	}
+	SELFTEST_CHECK(Entities[0] != nullptr, "the team guard requires a real stalker");
+	if (Entities[0] == nullptr)
+		return false;
+	for (CEntity* Entity : Entities)
+	{
+		if (Entity == nullptr)
+			continue;
+		const int Team = Entity->g_Team();
+		const float Health = Entity->GetfHealth();
+		Entity->SetfHealth(0.f);
+		Entity->ChangeTeam(Team + 1, Entity->g_Squad(), Entity->g_Group());
+		SELFTEST_CHECK(Entity->g_Team() == Team, "a dead entity must not be moved to another team or re-registered in a squad");
+		Entity->SetfHealth(Health);
+		SELFTEST_CHECK(Entity->g_Alive(), "the test must restore the original entity health");
+	}
+	return true;
+}
+
+bool ValidateMonsterPreviousEnemyLifetimeForTest();
+
+SELFTEST(monster_previous_enemy_lifetime, true)
+{
+	return ValidateMonsterPreviousEnemyLifetimeForTest();
+}
+
+SELFTEST(static_light_deactivation, true)
+{
+	return ::Render != nullptr && ::Render->ValidateStaticLightDeactivationForTest();
 }
 
 SELFTEST(killer_assignment_lifecycle, false)
@@ -3335,16 +4025,19 @@ SELFTEST(scheduler_pending_cancellation, true)
 		shared_str shedule_Name() const override { return "selftest_scheduler"; }
 	};
 
+	CSheduler Scheduler;
+	Scheduler.Initialize();
 	CScheduleProbe probe;
-	probe.shedule_register();
-	probe.shedule_unregister();
+	Scheduler.Register(&probe);
+	Scheduler.Unregister(&probe);
 #ifdef DEBUG
-	SELFTEST_CHECK(!Engine.Sheduler.Registered(&probe), "register/unregister before a pump must cancel both operations");
+	SELFTEST_CHECK(!Scheduler.Registered(&probe), "register/unregister before a pump must cancel both operations");
 #endif
-	Engine.Sheduler.Update();
+	Scheduler.internal_Registration();
 #ifdef DEBUG
-	SELFTEST_CHECK(!Engine.Sheduler.Registered(&probe), "the scheduler must not retain an expired registration");
+	SELFTEST_CHECK(!Scheduler.Registered(&probe), "the scheduler must not retain an expired registration");
 #endif
+	Scheduler.Destroy();
 	return true;
 }
 
@@ -3573,6 +4266,203 @@ SELFTEST(car_part_max_health_save, false)
 	return true;
 }
 
+SELFTEST(saved_game_file_metadata, false)
+{
+	constexpr char SaveName[] = "_selftest_быстрое_сохранение_[1]";
+	string_path FileName;
+	CSavedGameWrapper::saved_game_full_name(SaveName, FileName, IXRAY_DEF_SAVE_EXTENSION);
+	struct SSaveFileCleanup
+	{
+		string_path Path;
+		~SSaveFileCleanup()
+		{
+			FS.file_delete(Path);
+		}
+	} Cleanup = {};
+	xr_strcpy(Cleanup.Path, FileName);
+
+	IWriter* Writer = FS.w_open(FileName);
+	SELFTEST_CHECK(Writer != nullptr && Writer->valid(), "the isolated Unicode quicksave fixture must be writable");
+	constexpr char Payload[] = "quicksave";
+	Writer->w(Payload, sizeof(Payload));
+	FS.w_close(Writer, true);
+
+	time_t MetadataTime = 0;
+	const size_t MetadataSize = Platform::Stat(FileName, MetadataTime);
+	SELFTEST_CHECK(MetadataSize == sizeof(Payload) && MetadataTime != 0, "Unicode quicksave metadata must match the written file");
+	std::error_code Error;
+	const std::filesystem::path DiskPath(Platform::ANSI_TO_TCHAR_U8(FileName));
+	const time_t DiskTime = xr_chrono_to_time_t(std::filesystem::last_write_time(DiskPath, Error));
+	SELFTEST_CHECK(!Error, "the operating system must provide the quicksave modification time: %s", Error.message().c_str());
+
+	string128 Mask;
+	xr_strconcat(Mask, SaveName, IXRAY_DEF_SAVE_EXTENSION);
+	FS_FileSet Files;
+	FS.file_list(Files, "$game_saves$", FS_ListFiles | FS_RootOnly, Mask);
+	SELFTEST_CHECK(Files.size() == 1, "the quicksave must be registered under its exact Unicode name");
+	const time_t RegisteredTime = Files.begin()->time_write;
+	SELFTEST_CHECK(RegisteredTime != 0 && std::abs(std::difftime(RegisteredTime, DiskTime)) <= 2.0, "the VFS must not turn a Cyrillic quicksave timestamp into the Unix epoch");
+
+	CScriptEngine* Script = ai().get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the stock load-dialog check requires the primary Lua VM");
+	Script->process_file_if_exists("ui_load_dialog", true);
+	const luabind::object Globals = luabind::get_globals(Script->lua());
+	const luabind::object Dialog = Globals["ui_load_dialog"];
+	SELFTEST_CHECK(Dialog.type() == LUA_TTABLE && Dialog["file_data"].type() == LUA_TFUNCTION, "the stock load-dialog module must expose file_data");
+	try
+	{
+		const xr_string InvalidPreview = static_cast<const char*>(luabind::call_function<const char*>(Dialog["file_data"], SaveName));
+		const xr_string ExpectedError = g_pStringTable->translate("ui_st_invalid_saved_game").c_str();
+		SELFTEST_CHECK(InvalidPreview == ExpectedError, "an invalid quicksave must be rejected before constructing its wrapper");
+	}
+	catch (const std::exception& Exception)
+	{
+		Msg("! [selftest] invalid load-dialog preview failed: %s", Exception.what());
+		return false;
+	}
+
+	FS.file_delete(FileName);
+	SELFTEST_CHECK(!FS.exist(FileName) && !std::filesystem::exists(DiskPath, Error), "deleting a quicksave must remove both its file and VFS entry");
+	SELFTEST_CHECK(!CSavedGameWrapper::saved_game_exist(SaveName) && !CSavedGameWrapper::valid_saved_game(SaveName), "a deleted quicksave must not be considered loadable");
+	SELFTEST_CHECK(!CSavedGameWrapper::saved_game_exist(nullptr) && !CSavedGameWrapper::valid_saved_game(nullptr), "an absent save name must be rejected safely");
+	CSavedGameWrapper Missing(SaveName);
+	SELFTEST_CHECK(Missing.level_id() == GameGraph::_LEVEL_ID(-1) && Missing.actor_health() == 1.f && !Missing.level_name()[0] && Missing.game_time() != 0, "a missing quicksave must have deterministic fallback metadata without a null-reader dereference");
+	try
+	{
+		const xr_string MissingPreview = static_cast<const char*>(luabind::call_function<const char*>(Dialog["file_data"], SaveName));
+		SELFTEST_CHECK(MissingPreview == "no file data", "the stock load dialog must accept a deleted save without opening a null reader");
+	}
+	catch (const std::exception& Exception)
+	{
+		Msg("! [selftest] missing load-dialog preview failed: %s", Exception.what());
+		return false;
+	}
+	MetadataTime = 123;
+	SELFTEST_CHECK(Platform::Stat(FileName, MetadataTime) == size_t(-1) && MetadataTime == 0, "a failed stat must be reported instead of publishing uninitialized metadata");
+	return true;
+}
+
+SELFTEST(saved_game_dialog_lifecycle, false)
+{
+	constexpr char SourceName[] = "_selftest_quicksave_source";
+	constexpr char FirstName[] = "_selftest_быстрое_сохранение_[1]";
+	constexpr char SecondName[] = "_selftest_быстрое_сохранение_[2]";
+	SELFTEST_CHECK(CSavedGameWrapper::valid_saved_game(SourceName), "run the stock new-game/save scenario before the dialog lifecycle test");
+	string_path SourcePath;
+	CSavedGameWrapper::saved_game_full_name(SourceName, SourcePath, IXRAY_DEF_SAVE_EXTENSION);
+	struct SDialogFixtureCleanup
+	{
+		string_path Paths[2] = {};
+		~SDialogFixtureCleanup()
+		{
+			for (const auto& Path : Paths)
+			{
+				if (Path[0])
+					FS.file_delete(Path);
+			}
+		}
+	} Cleanup;
+	CSavedGameWrapper::saved_game_full_name(FirstName, Cleanup.Paths[0], IXRAY_DEF_SAVE_EXTENSION);
+	CSavedGameWrapper::saved_game_full_name(SecondName, Cleanup.Paths[1], IXRAY_DEF_SAVE_EXTENSION);
+	const auto CopySave = [&SourcePath](const char* Destination)
+	{
+		IReader* Reader = FS.r_open(SourcePath);
+		if (Reader == nullptr || Reader->length() <= 0 || Reader->length() >= intptr_t(u32(-1)))
+		{
+			FS.r_close(Reader);
+			return false;
+		}
+		IWriter* Writer = FS.w_open(Destination);
+		if (Writer == nullptr || !Writer->valid())
+		{
+			FS.w_close(Writer);
+			FS.r_close(Reader);
+			return false;
+		}
+		Writer->w(Reader->pointer(), u32(Reader->length()));
+		FS.w_close(Writer, true);
+		FS.r_close(Reader);
+		return true;
+	};
+	SELFTEST_CHECK(CopySave(Cleanup.Paths[0]) && CopySave(Cleanup.Paths[1]), "the dialog test must create two isolated copies of a real save");
+	SELFTEST_CHECK(CSavedGameWrapper::valid_saved_game(FirstName) && CSavedGameWrapper::valid_saved_game(SecondName), "both dialog fixtures must retain the stock save format");
+	CMainMenu* Menu = MainMenu();
+	SELFTEST_CHECK(Menu != nullptr, "the real load dialog requires the main-menu holder");
+	struct SMainMenuRestore
+	{
+		CMainMenu* Menu;
+		bool WasActive;
+		bool WasPaused;
+		~SMainMenuRestore()
+		{
+			if (!WasActive && Menu->IsActive())
+				Menu->Activate(false);
+			Device.Pause(WasPaused, true, false, "selftest_restore");
+		}
+	} MenuRestore{ Menu, Menu->IsActive(), Device.Paused() };
+	if (!MenuRestore.WasActive)
+		Menu->Activate(true);
+	SELFTEST_CHECK(Menu->IsActive(), "the real load dialog requires an activated main-menu holder");
+	CScriptEngine* Script = ai().get_script_engine();
+	SELFTEST_CHECK(Script != nullptr, "the dialog lifecycle check requires the primary Lua VM");
+	Script->process_file_if_exists("ui_load_dialog", true);
+	lua_State* State = Script->lua();
+	const int Stack = lua_gettop(State);
+	lua_pushstring(State, FirstName);
+	lua_setglobal(State, "_selftest_first_save");
+	lua_pushstring(State, SecondName);
+	lua_setglobal(State, "_selftest_second_save");
+	constexpr char Fixture[] = R"Lua(
+local dialog = ui_load_dialog.load_dialog()
+local list
+local function select_save(name)
+	for index = 0, list:GetSize() - 1 do
+		local item = list:GetItemByIndex(index)
+		if item.fn:GetText() == name then
+			list:SetSelectedIndex(index)
+			return true
+		end
+	end
+	return false
+end
+local ok, message = xpcall(function()
+	dialog:FillList()
+	dialog:ShowDialog(true)
+	list = dialog.list_box
+	assert(select_save(_selftest_first_save), "first save is not selectable")
+	dialog:OnButton_del_clicked()
+	dialog:OnMsgYes()
+	assert(not valid_saved_game(_selftest_first_save), "deleted save is still valid")
+	assert(select_save(_selftest_second_save), "remaining save is not selectable")
+	dialog:OnListItemClicked()
+	local preview = ui_load_dialog.file_data(_selftest_second_save)
+	assert(string.find(preview, game.translate_string("ui_inv_time"), 1, true), "remaining save has no game-time metadata")
+end, debug.traceback)
+dialog.message_box:HideDialog()
+dialog:HideDialog()
+if not ok then
+	error(message, 0)
+end
+return true
+)Lua";
+	const int LoadResult = luaL_loadbuffer(State, Fixture, sizeof(Fixture) - 1, "@saved_game_dialog_lifecycle");
+	const int CallResult = LoadResult == 0 ? lua_pcall(State, 0, 1, 0) : LoadResult;
+	const bool Succeeded = CallResult == 0 && lua_toboolean(State, -1) != 0;
+	if (!Succeeded)
+	{
+		const char* Message = lua_tostring(State, -1);
+		Msg("! [selftest] real load-dialog lifecycle failed: %s", Message != nullptr ? Message : "no Lua error text");
+	}
+	lua_pushnil(State);
+	lua_setglobal(State, "_selftest_first_save");
+	lua_pushnil(State);
+	lua_setglobal(State, "_selftest_second_save");
+	lua_settop(State, Stack);
+	SELFTEST_CHECK(Succeeded, "the real load dialog must delete the first save and preview the second without errors");
+	SELFTEST_CHECK(!CSavedGameWrapper::saved_game_exist(FirstName) && CSavedGameWrapper::valid_saved_game(SecondName), "only the selected fixture may be deleted; the remaining save must stay valid");
+	return true;
+}
+
 SELFTEST(saved_game_wrapper, false)
 {
 	if (!CSavedGameWrapper::saved_game_exist("viewer_parallel_autosave"))
@@ -3584,6 +4474,738 @@ SELFTEST(saved_game_wrapper, false)
 	Msg("* [selftest] saved_game_wrapper: level=%s, id=%d", wrapper.level_name(), wrapper.level_id());
 	SELFTEST_CHECK(wrapper.level_id() != GameGraph::_LEVEL_ID(-1), "saved actor graph mapping must be valid");
 	SELFTEST_CHECK(0 == xr_strcmp(wrapper.level_name(), "zaton"), "the controlled save must map to zaton");
+	return true;
+}
+
+SELFTEST(inventory_open_smoke, true)
+{
+	CActor* CurrentActor = Actor();
+	SELFTEST_CHECK(CurrentActor != nullptr && CurrentActor->g_Alive(), "the inventory smoke check requires a live local actor");
+	CUIGameCustom* UserInterface = CurrentGameUI();
+	SELFTEST_CHECK(UserInterface != nullptr, "the inventory smoke check requires the stock game UI");
+	CObject* CurrentEntity = Level().CurrentEntity();
+	if (CurrentEntity == nullptr)
+	{
+		CurrentEntity = Level().CurrentViewEntity();
+	}
+	CInventoryOwner* ExpectedOwner = CurrentEntity != nullptr ? CurrentEntity->cast_inventory_owner() : nullptr;
+	SELFTEST_CHECK(ExpectedOwner != nullptr, "the stock inventory check requires a current inventory owner");
+	CUIInventoryWnd* Inventory = UserInterface->ActorMenu() == nullptr ? UserInterface->InventoryWnd() : nullptr;
+	for (u32 Iteration = 0; Iteration < 2; ++Iteration)
+	{
+		if (Inventory != nullptr)
+		{
+			SELFTEST_CHECK(Inventory->GetInventoryOwner() == ExpectedOwner, "the inventory owner must be resolved before the first Show call");
+		}
+		const bool Opened = UserInterface->ShowActorMenu();
+		bool OwnerBound = true;
+		bool IsShown = true;
+		if (Inventory != nullptr)
+		{
+			OwnerBound = Inventory->GetInventoryOwner() == ExpectedOwner;
+			IsShown = Inventory->IsShown();
+			Inventory->Update();
+			Inventory->UpdateActor();
+		}
+		UserInterface->HideActorMenu();
+		SELFTEST_CHECK(Opened && OwnerBound && IsShown, "the stock inventory must open, bind the current owner, update and close twice");
+	}
+	return true;
+}
+
+namespace LevelSelfTestFixture
+{
+	void PumpStockMessages()
+	{
+		Level().ClientReceive();
+		Level().ProcessGameEvents();
+	}
+
+	CGameObject* SpawnStockObject(const char* Section, const Fvector& Position, u32 LevelVertex, ALife::_OBJECT_ID ParentId, ALife::_OBJECT_ID& SpawnedId, u8 RestrictorType = u8(-1),
+		const CSE_ALifeSpaceRestrictor* ShapeSource = nullptr)
+	{
+		SpawnedId = ALife::INVALID_OBJECT_ID;
+		xrServer* Server = Level().Server;
+		if (Server == nullptr || Server->game == nullptr || Section == nullptr || !pSettings->section_exist(Section))
+		{
+			Msg("! [selftest] stock fixture '%s': server=%p game=%p section=%d", Section != nullptr ? Section : "<null>", Server, Server != nullptr ? Server->game : nullptr, Section != nullptr && pSettings->section_exist(Section));
+			return nullptr;
+		}
+		ClientID Client = Level().GetClientID();
+		if (Client.value() == 0 && Server->GetServerClient() != nullptr)
+			Client = Server->GetServerClient()->ID;
+		CSE_Abstract* Entity = Level().spawn_item(Section, Position, LevelVertex, ParentId, true);
+		if (Entity == nullptr)
+		{
+			Msg("! [selftest] stock fixture '%s': the factory could not create the entity", Section);
+			return nullptr;
+		}
+		if (RestrictorType != u8(-1))
+		{
+			CSE_ALifeSpaceRestrictor* Restrictor = smart_cast<CSE_ALifeSpaceRestrictor*>(Entity);
+			if (Restrictor == nullptr)
+			{
+				Msg("! [selftest] stock fixture '%s': the entity is not a space restrictor", Section);
+				F_entity_Destroy(Entity);
+				return nullptr;
+			}
+			Restrictor->m_space_restrictor_type = RestrictorType;
+			if (ShapeSource != nullptr)
+				Restrictor->shapes = ShapeSource->shapes;
+		}
+		Entity = Server->game->spawn_end(Entity, Client);
+		if (Entity == nullptr)
+		{
+			Msg("! [selftest] stock fixture '%s': the server rejected spawn for client %u", Section, Client.value());
+			return nullptr;
+		}
+		SpawnedId = Entity->ID;
+		Level().net_Update();
+		const auto WaitStart = std::chrono::steady_clock::now();
+		CObject* ClientObject = nullptr;
+		while (ClientObject == nullptr && std::chrono::steady_clock::now() - WaitStart < std::chrono::seconds(10))
+		{
+			PumpStockMessages();
+			ClientObject = Level().Objects.net_Find(Entity->ID);
+			if (ClientObject == nullptr)
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		if (ClientObject == nullptr && !Level().HasPendingGameEvents())
+		{
+			NET_Packet SpawnPacket;
+			if (EngineExternal()[EEngineExternalSystem::AdvancedSerialization])
+				SaveObjectNetPacketHelper::PrepareLocalSpawnPacket(SpawnPacket, *Entity);
+			else
+				Entity->Spawn_Write(SpawnPacket, true);
+			u16 SpawnType = 0;
+			SpawnPacket.r_begin(SpawnType);
+			Level().ProcessPacket(M_SPAWN, SpawnPacket, ALife::INVALID_OBJECT_ID, 0);
+			if (Level().Objects.net_Find(Entity->ID) == nullptr)
+				Level().Objects.Update(true);
+			ClientObject = Level().Objects.net_Find(Entity->ID);
+		}
+		Msg("* [selftest] stock fixture '%s': entity=%u client=%p", Section, SpawnedId, ClientObject);
+		return ClientObject != nullptr ? ClientObject->cast_game_object() : nullptr;
+	}
+
+	struct SServerObjectCleanup
+	{
+		xrServer* Server = nullptr;
+		ALife::_OBJECT_ID Id = ALife::INVALID_OBJECT_ID;
+		bool AlifeOwned = false;
+		SServerObjectCleanup() = default;
+		SServerObjectCleanup(const SServerObjectCleanup&) = delete;
+		SServerObjectCleanup& operator=(const SServerObjectCleanup&) = delete;
+		~SServerObjectCleanup()
+		{
+			(void)Release();
+		}
+		bool Release()
+		{
+			if (Server == nullptr)
+				return true;
+			xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+			const bool NeedsAlifeRelease = AlifeOwned;
+			CSE_Abstract* Entity = Server->ID_to_entity(Id);
+			if (AlifeOwned)
+			{
+				if (Entity != nullptr && ai().get_alife() == nullptr)
+				{
+					Msg("! [selftest] ALife fixture %u cannot be released without its simulator", Id);
+					Server = nullptr;
+					AlifeOwned = false;
+					return false;
+				}
+				if (Entity != nullptr)
+				{
+					const CSE_ALifeObject* AlifeObject = Entity->cast_alife_object();
+					if (AlifeObject != nullptr && !AlifeObject->m_bOnline)
+					{
+						ai().get_alife()->release(Entity, true);
+					}
+					else
+					{
+						NET_Packet Destroy;
+						Destroy.w_begin(M_EVENT);
+						Destroy.w_u32(Level().timeServer());
+						Destroy.w_u16(GE_DESTROY);
+						Destroy << Id;
+						Level().Send(Destroy, net_flags(true, true));
+						Level().net_Update();
+						PumpStockMessages();
+					}
+				}
+				AlifeOwned = false;
+				Entity = Server->ID_to_entity(Id);
+			}
+			if (Entity != nullptr && Entity->ID_Parent != ALife::INVALID_OBJECT_ID)
+			{
+				NET_Packet Reject;
+				CGameObject::u_EventGen(Reject, GE_OWNERSHIP_REJECT, Entity->ID_Parent);
+				Reject << Entity->ID;
+				Level().Send(Reject, net_flags(true, true));
+				Level().net_Update();
+				PumpStockMessages();
+				Entity = Server->ID_to_entity(Id);
+			}
+			if (Entity != nullptr && Entity->ID_Parent != ALife::INVALID_OBJECT_ID)
+			{
+				Msg("! [selftest] fixture %u was not detached from parent %u", Id, Entity->ID_Parent);
+				Server = nullptr;
+				return false;
+			}
+			if (Entity != nullptr)
+				Server->Perform_destroy(Entity, net_flags(true, true));
+			Level().net_Update();
+			PumpStockMessages();
+			Level().Objects.Update(true);
+			const CObject* ClientObject = Level().Objects.net_Find(Id);
+			const bool RegistryRemoved = !NeedsAlifeRelease || (ai().get_alife() != nullptr && ai().alife().objects().object(Id, true) == nullptr);
+			const bool Removed = RegistryRemoved && Server->ID_to_entity(Id) == nullptr && (ClientObject == nullptr || ClientObject->getDestroy());
+			if (!Removed)
+				Msg("! [selftest] fixture %u was not removed: server=%p client=%p destroy=%d registry=%d pending=%d postponed=%zu", Id, Server->ID_to_entity(Id), ClientObject,
+					ClientObject != nullptr && ClientObject->getDestroy(), RegistryRemoved, Level().HasPendingGameEvents(), Level().m_postponedPackets.size());
+			Server = nullptr;
+			return Removed;
+		}
+	};
+
+	CGameObject* SpawnStockAlifeMonster(const Fvector& Position, u32 LevelVertex, GameGraph::_GRAPH_ID GameVertex, SServerObjectCleanup& Cleanup)
+	{
+		Cleanup.Server = Level().Server;
+		if (Cleanup.Server == nullptr || Cleanup.Server->game == nullptr || ai().get_alife() == nullptr || !pSettings->section_exist("m_dog_e"))
+			return nullptr;
+		CSE_Abstract* Entity = ai().get_alife()->spawn_item("m_dog_e", Position, LevelVertex, GameVertex, ALife::INVALID_OBJECT_ID);
+		CSE_ALifeDynamicObject* Dynamic = Entity != nullptr ? Entity->cast_alife_dynamic_object() : nullptr;
+		if (Dynamic == nullptr)
+			return nullptr;
+		Cleanup.Id = Entity->ID;
+		Cleanup.AlifeOwned = true;
+		Dynamic->switch_online();
+		Level().net_Update();
+		CObject* ClientObject = nullptr;
+		const auto WaitStart = std::chrono::steady_clock::now();
+		while (ClientObject == nullptr && std::chrono::steady_clock::now() - WaitStart < std::chrono::seconds(10))
+		{
+			PumpStockMessages();
+			ClientObject = Level().Objects.net_Find(Cleanup.Id);
+			if (ClientObject == nullptr)
+				std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+		Msg("* [selftest] stock ALife monster: entity=%u client=%p", Cleanup.Id, ClientObject);
+		return ClientObject != nullptr ? ClientObject->cast_game_object() : nullptr;
+	}
+}
+
+bool ValidateMonsterPreviousEnemyLifetimeForTest()
+{
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel(), "the previous-enemy fixture requires the ordinary primary level");
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	CBaseMonster* Monster = nullptr;
+	CEntityAlive* RemovedEnemy = nullptr;
+	for (u32 Index = 0; Index < Level().Objects.o_count(); ++Index)
+	{
+		CObject* Object = Level().Objects.o_get_by_iterator(Index);
+		if (Object == nullptr)
+			continue;
+		if (CBaseMonster* Candidate = Object->cast_base_monster(); Candidate != nullptr && Object->cast_stalker() == nullptr && Candidate->g_Alive() && Monster == nullptr)
+			Monster = Candidate;
+		if (CEntityAlive* Candidate = Object->cast_entity_alive(); Candidate != nullptr && Object->cast_stalker() != nullptr && Candidate->g_Alive() && RemovedEnemy == nullptr)
+			RemovedEnemy = Candidate;
+	}
+	SELFTEST_CHECK(RemovedEnemy != nullptr, "the previous-enemy fixture requires an independent live stalker");
+	LevelSelfTestFixture::SServerObjectCleanup Cleanup;
+	if (Monster == nullptr && RemovedEnemy != nullptr)
+	{
+		CGameObject* Spawned = LevelSelfTestFixture::SpawnStockAlifeMonster(RemovedEnemy->Position(), RemovedEnemy->ai_location().level_vertex_id(), RemovedEnemy->ai_location().game_vertex_id(), Cleanup);
+		Monster = Spawned != nullptr ? Spawned->cast_base_monster() : nullptr;
+	}
+	SELFTEST_CHECK(Monster != nullptr && Monster->g_Alive(), "the stock ALife path must provide a real live monster on every platform");
+	const bool Passed = Monster->EnemyMan.ValidatePreviousEnemyRemovalForTest(*RemovedEnemy);
+	return Cleanup.Release() && Passed;
+}
+
+SELFTEST(monster_enemy_registry_lifetime, true)
+{
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel(), "the enemy-registry fixture requires the ordinary primary level");
+	CActor* Player = Actor();
+	SELFTEST_CHECK(Player != nullptr, "the enemy-registry fixture requires the primary actor");
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	LevelSelfTestFixture::SServerObjectCleanup CleanupAttacker;
+	LevelSelfTestFixture::SServerObjectCleanup CleanupEnemy;
+	CGameObject* AttackerObject = LevelSelfTestFixture::SpawnStockAlifeMonster(Player->Position(), Player->ai_location().level_vertex_id(), Player->ai_location().game_vertex_id(), CleanupAttacker);
+	CGameObject* EnemyObject = LevelSelfTestFixture::SpawnStockAlifeMonster(Player->Position(), Player->ai_location().level_vertex_id(), Player->ai_location().game_vertex_id(), CleanupEnemy);
+	CBaseMonster* Monster = AttackerObject != nullptr ? AttackerObject->cast_base_monster() : nullptr;
+	CEntityAlive* Enemy = EnemyObject != nullptr ? EnemyObject->cast_entity_alive() : nullptr;
+	SELFTEST_CHECK(Monster != nullptr && Enemy != nullptr, "the enemy-registry fixture requires two real ALife-spawned dogs");
+	Monster->EnemyMan.force_enemy(Enemy);
+	Monster->EnemyMan.script_enemy(*Enemy);
+	SELFTEST_CHECK(Monster->EnemyMan.get_enemy() == Enemy && Monster->EnemyMan.get_script_enemy() == Enemy, "live selected and scripted enemies must resolve through the owning level");
+	CMonsterEnemyManager RetainedState = Monster->EnemyMan;
+	SELFTEST_CHECK(CleanupEnemy.Release(), "the enemy-registry fixture must use ordinary server and client teardown");
+	Monster->EnemyMan = RetainedState;
+	Monster->EnemyMan.ResetEnemySharingState(true);
+	SELFTEST_CHECK(Monster->EnemyMan.get_script_enemy() == nullptr, "a scripted enemy ID must not resolve after registry removal, even without a timely unlink");
+	SELFTEST_CHECK(Monster->EnemyMan.get_enemy() == nullptr, "a selected enemy ID must not resolve after registry removal, even without a timely unlink");
+	SELFTEST_CHECK(!Monster->IsEnemyInCar(), "a removed target must not be cast through a stale enemy pointer");
+	Monster->EnemyMan.update();
+	const Fvector& LastKnownPosition = Monster->EnemyMan.GetTrackingPosition();
+	SELFTEST_CHECK(std::isfinite(LastKnownPosition.x) && std::isfinite(LastKnownPosition.y) && std::isfinite(LastKnownPosition.z), "last-known enemy position must remain usable after target removal");
+	return CleanupAttacker.Release() && CleanupEnemy.Release();
+}
+
+SELFTEST(monster_squad_leader_removal, true)
+{
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel(), "the monster-squad fixture requires the ordinary primary level");
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	CAI_Stalker* Stalker = nullptr;
+	for (u32 Index = 0; Index < Level().Objects.o_count(); ++Index)
+	{
+		CObject* Object = Level().Objects.o_get_by_iterator(Index);
+		if (Object == nullptr)
+		{
+			continue;
+		}
+		CAI_Stalker* Candidate = Object->cast_stalker();
+		if (Candidate != nullptr && Candidate->g_Alive())
+		{
+			Stalker = Candidate;
+			break;
+		}
+	}
+	SELFTEST_CHECK(Stalker != nullptr, "the monster-squad fixture requires a live stalker");
+	LevelSelfTestFixture::SServerObjectCleanup Cleanup;
+	CGameObject* Spawned = LevelSelfTestFixture::SpawnStockAlifeMonster(Stalker->Position(), Stalker->ai_location().level_vertex_id(), Stalker->ai_location().game_vertex_id(), Cleanup);
+	CBaseMonster* Monster = Spawned != nullptr ? Spawned->cast_base_monster() : nullptr;
+	SELFTEST_CHECK(Monster != nullptr && Monster->g_Alive(), "the monster-squad fixture requires a real ALife-spawned monster");
+	CMonsterSquad Squad;
+	Squad.RegisterMember(Monster);
+	Squad.RegisterMember(Stalker);
+	SMemberGoal Rest;
+	Rest.type = MG_Rest;
+	Rest.entity = nullptr;
+	Rest.position = Stalker->Position();
+	Rest.node = Stalker->ai_location().level_vertex_id();
+	Squad.UpdateGoal(Monster, Rest);
+	Squad.UpdateGoal(Stalker, Rest);
+	SELFTEST_CHECK(Squad.GetLeader() == Monster, "the first registered member must initially lead the squad");
+	Monster->setDestroy(true);
+	Squad.ProcessIdle();
+	SELFTEST_CHECK(Squad.GetLeader() == Stalker, "removing a pending-destruction leader must select the remaining live member");
+	SELFTEST_CHECK(Squad.GetCommand(Stalker).type == SC_NONE, "idle processing must preserve the live successor's empty command");
+	Squad.RemoveMember(Stalker);
+	SELFTEST_CHECK(Squad.GetLeader() == nullptr, "removing the final member must leave an empty squad");
+	Squad.ProcessIdle();
+	return Cleanup.Release();
+}
+
+SELFTEST(group_attack_removed_enemy, true)
+{
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel(), "the group-attack fixture requires the ordinary primary level");
+	CActor* Player = Actor();
+	SELFTEST_CHECK(Player != nullptr, "the group-attack fixture requires the primary actor");
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	LevelSelfTestFixture::SServerObjectCleanup CleanupAttacker;
+	LevelSelfTestFixture::SServerObjectCleanup CleanupEnemy;
+	CGameObject* AttackerObject = LevelSelfTestFixture::SpawnStockAlifeMonster(Player->Position(), Player->ai_location().level_vertex_id(), Player->ai_location().game_vertex_id(), CleanupAttacker);
+	CGameObject* EnemyObject = LevelSelfTestFixture::SpawnStockAlifeMonster(Player->Position(), Player->ai_location().level_vertex_id(), Player->ai_location().game_vertex_id(), CleanupEnemy);
+	CAI_Dog* Attacker = AttackerObject != nullptr ? dynamic_cast<CAI_Dog*>(AttackerObject) : nullptr;
+	CEntityAlive* Enemy = EnemyObject != nullptr ? EnemyObject->cast_entity_alive() : nullptr;
+	SELFTEST_CHECK(Attacker != nullptr && Enemy != nullptr, "the group-attack fixture requires two real ALife-spawned dogs");
+	struct CTestGroupAttack final : CStateGroupAttack<CAI_Dog>
+	{
+		CTestGroupAttack(CAI_Dog* Dog) : CStateGroupAttack<CAI_Dog>(Dog) {}
+		void SetEnemy(const CEntityAlive& Target) { m_enemy = Target.ID(); }
+		bool HasEnemy() const { return m_enemy != ALife::INVALID_OBJECT_ID; }
+		const CEntityAlive* EnemyForTest() const { return ResolveEnemy(); }
+	};
+	{
+		CTestGroupAttack State(Attacker);
+		State.SetEnemy(*Enemy);
+		SELFTEST_CHECK(State.EnemyForTest() == Enemy, "the group-attack state must resolve its enemy through the owning level");
+		Enemy->is_agresive(true);
+		Enemy->is_start_attack(true);
+		const float SavedHealth = Enemy->GetfHealth();
+		Enemy->SetfHealth(0.f);
+		State.critical_finalize();
+		const bool DeadEnemyFlagsCleared = !Enemy->is_agresive() && !Enemy->is_start_attack();
+		Enemy->SetfHealth(SavedHealth);
+		SELFTEST_CHECK(DeadEnemyFlagsCleared, "finalizing a dead enemy must clear its attack flags");
+		State.remove_links(Enemy);
+		SELFTEST_CHECK(!State.HasEnemy() && State.EnemyForTest() == nullptr, "explicit enemy removal must invalidate the stored ID");
+		State.SetEnemy(*Enemy);
+		SELFTEST_CHECK(CleanupEnemy.Release(), "the fixture must remove its enemy through the ordinary server and client teardown");
+		SELFTEST_CHECK(State.HasEnemy() && State.EnemyForTest() == nullptr, "an unregistered enemy ID must not resolve to a stale pointer");
+		State.critical_finalize();
+	}
+	return CleanupAttacker.Release() && CleanupEnemy.Release();
+}
+
+SELFTEST(eatable_item_without_ui, true)
+{
+	CActor* Consumer = Actor();
+	SELFTEST_CHECK(Consumer != nullptr && Consumer->m_inventory != nullptr, "the HUD-less eatable check requires a real actor and inventory");
+	const auto FindItem = [Consumer]() -> CEatableItem*
+	{
+		for (PIItem Candidate : Consumer->inventory().m_all)
+		{
+			CEatableItem* Eatable = Candidate != nullptr ? Candidate->cast_eatable_item() : nullptr;
+			if (Eatable != nullptr && Eatable->m_pInventory == Consumer->m_inventory && Eatable->object().H_Parent() == Consumer && Eatable->EatableDesc().m_sUseAnimator.size() == 0 && Eatable->GetMaxUses() > 0)
+				return Eatable;
+		}
+		return nullptr;
+	};
+	CEatableItem* Item = FindItem();
+	LevelSelfTestFixture::SServerObjectCleanup Cleanup;
+	if (Item == nullptr)
+	{
+		CGameObject* Spawned = LevelSelfTestFixture::SpawnStockObject("bread", Consumer->Position(), Consumer->ai_location().level_vertex_id(), Consumer->ID(), Cleanup.Id);
+		Cleanup.Server = Level().Server;
+		CEatableItem* Eatable = Spawned != nullptr ? Spawned->cast_eatable_item() : nullptr;
+		if (Eatable != nullptr && Eatable->m_pInventory == nullptr && Eatable->object().H_Parent() == nullptr)
+			Consumer->inventory().Take(&Eatable->object(), true, false, true);
+		Item = FindItem();
+	}
+	SELFTEST_CHECK(Item != nullptr, "the stock server/client path must provide a real actor-owned eatable item");
+	if (Item == nullptr)
+		return Cleanup.Release();
+	Item->SetRemainingUses(Item->GetMaxUses());
+	const u8 Uses = Item->GetRemainingUses();
+	const float Health = Consumer->GetfHealth();
+	const float Satiety = Consumer->conditions().GetSatiety();
+	const float Thirst = Consumer->conditions().GetThirst();
+	const float Sleepiness = Consumer->conditions().GetSleepiness();
+	NET_Packet ConditionState;
+	Consumer->conditions().save(ConditionState);
+	CCustomHUD* SavedHud = g_hud;
+	IGame_CustomUI* SavedGameUI = g_pGameCustom;
+	{
+		xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+		g_hud = nullptr;
+		g_pGameCustom = nullptr;
+		SELFTEST_CHECK(CurrentGameUI() == nullptr, "the fixture must exercise a genuinely absent game UI");
+		const bool Used = Item->UseBy(Consumer);
+		g_hud = SavedHud;
+		g_pGameCustom = SavedGameUI;
+		IReader ConditionReader(ConditionState.B.data.data(), ConditionState.B.data.size(), 0);
+		Consumer->conditions().load(ConditionReader);
+		Consumer->SetfHealth(Health);
+		Consumer->conditions().SetActorSatiety(Satiety);
+		Consumer->conditions().SetActorThirst(Thirst);
+		Consumer->conditions().SetActorSleepiness(Sleepiness);
+		const u8 Remaining = Item->GetRemainingUses();
+		Item->SetRemainingUses(Uses);
+		SELFTEST_CHECK(Used, "using an eatable item must succeed without an inventory UI");
+		SELFTEST_CHECK(Uses == u8(-1) ? Remaining == u8(-1) : Remaining + 1 == Uses, "the fixture must preserve ordinary finite and infinite charge behavior");
+	}
+	return Cleanup.Release();
+}
+
+SELFTEST(inventory_item_null_object, true)
+{
+	class CInventoryMenuProbe final : public CUIActorMenuBase
+	{
+	public:
+		CInventoryMenuProbe()
+		{
+			m_isItemFocusLost = false;
+		}
+
+		void SetCurrentItem(CUICellItem* Cell) override
+		{
+			m_pCurrentCellItem = Cell;
+		}
+
+		void TrackFocus(CUICellItem* Cell, PIItem Item)
+		{
+			m_cell_lastFocusRecivedItem = Cell;
+			m_lastFocusRecivedItem = Item;
+		}
+
+		void SetLastFocusLostId(ALife::_OBJECT_ID Id)
+		{
+			m_lastFocusLostItem_id = Id;
+		}
+
+		ALife::_OBJECT_ID LastFocusLostId() const
+		{
+			return m_lastFocusLostItem_id;
+		}
+
+		bool LoseFocus(CUICellItem* Cell)
+		{
+			return OnItemFocusLost(Cell);
+		}
+
+		void InvalidateCell(CUICellItem* Cell)
+		{
+			InvalidateTransientCellRefsForCell(Cell);
+		}
+
+		bool FocusReferencesCleared() const
+		{
+			return m_cell_lastFocusRecivedItem == nullptr && m_lastFocusRecivedItem == nullptr && m_lastFocusLostItem_id == ALife::INVALID_OBJECT_ID;
+		}
+
+		PIItem DropItem() const
+		{
+			return LastFocusedDropItem();
+		}
+	};
+
+	CInventoryItemObject Item;
+	CUICellItem Cell;
+	CInventoryMenuProbe Menu;
+	Cell.m_pData = &Item;
+	Menu.TrackFocus(&Cell, &Item);
+	Menu.SetLastFocusLostId(17);
+	SELFTEST_CHECK(!Item.HasObject(), "the incomplete item fixture must not have a bound game object");
+	SELFTEST_CHECK(Menu.DropItem() == nullptr, "an incomplete item must not enter the drop callback");
+	SELFTEST_CHECK(Menu.LoseFocus(&Cell), "focus loss must tolerate an incomplete item");
+	SELFTEST_CHECK(Menu.LastFocusLostId() == ALife::INVALID_OBJECT_ID, "an incomplete item must invalidate the previous focus id");
+
+	Item._construct();
+	Item.setID(4242);
+	SELFTEST_CHECK(Item.HasObject() && Item.object_id() == Item.ID(), "construction must restore the ordinary object-id path");
+	Menu.SetLastFocusLostId(17);
+	SELFTEST_CHECK(Menu.DropItem() == nullptr, "an item without an inventory must not enter the special drop path");
+	CActor* CurrentActor = Actor();
+	SELFTEST_CHECK(CurrentActor != nullptr, "the inventory drop check requires a live actor");
+	Item.m_pInventory = &CurrentActor->inventory();
+	SELFTEST_CHECK(Menu.DropItem() == &Item, "a bound item must remain eligible for the special drop path");
+	Menu.SetLastFocusLostId(Item.ID());
+	SELFTEST_CHECK(Menu.DropItem() == nullptr, "the item that lost focus must not be dropped onto itself");
+	Menu.SetLastFocusLostId(17);
+	SELFTEST_CHECK(Menu.LoseFocus(&Cell) && Menu.LastFocusLostId() == Item.ID(), "a constructed item must retain its ordinary focus id");
+	Item.m_pInventory = nullptr;
+
+	Menu.InvalidateCell(&Cell);
+	SELFTEST_CHECK(Menu.FocusReferencesCleared(), "cell invalidation must clear both the widget and inventory-item focus references");
+	SELFTEST_CHECK(Menu.DropItem() == nullptr, "an invalidated cell must not expose its former item to the drop callback");
+	Cell.m_pData = nullptr;
+	SELFTEST_CHECK(Menu.LoseFocus(&Cell) && Menu.LastFocusLostId() == ALife::INVALID_OBJECT_ID, "a cleared cell binding must reset the focus id");
+
+	PIItem StockItem = nullptr;
+	for (PIItem Candidate : CurrentActor->inventory().m_all)
+	{
+		if (Candidate != nullptr && Candidate->HasObject())
+		{
+			StockItem = Candidate;
+			break;
+		}
+	}
+	SELFTEST_CHECK(StockItem != nullptr, "the ordinary-item control requires an item in the actor's inventory");
+	Cell.m_pData = StockItem;
+	Menu.TrackFocus(&Cell, StockItem);
+	const ALife::_OBJECT_ID OtherId = StockItem->object_id() != 0 ? StockItem->object_id() - 1 : 1;
+	Menu.SetLastFocusLostId(OtherId);
+	SELFTEST_CHECK(Menu.DropItem() == StockItem, "an ordinary inventory item must keep the special drop behavior");
+	Menu.SetLastFocusLostId(StockItem->object_id());
+	SELFTEST_CHECK(Menu.DropItem() == nullptr, "an ordinary item must not be installed into itself");
+	SELFTEST_CHECK(Menu.LoseFocus(&Cell) && Menu.LastFocusLostId() == StockItem->object_id(), "the ordinary focus-loss path must remain unchanged");
+	return true;
+}
+
+SELFTEST(item_manager_stale_accessibility, true)
+{
+	class CItemManagerProbe final : public CItemManager
+	{
+	public:
+		explicit CItemManagerProbe(CCreature* Object) : CItemManager(Object) {}
+
+		void Remember(const CGameObject* Object)
+		{
+			m_objects.push_back(Object);
+		}
+
+		size_t RememberedCount() const
+		{
+			return m_objects.size();
+		}
+	};
+
+	struct SEnemyRestore
+	{
+		CAI_Stalker* Stalker;
+		const CEntityAlive* Enemy;
+
+		~SEnemyRestore()
+		{
+			if (Enemy != nullptr)
+				Stalker->memory().enemy().set_enemy(Enemy);
+			else
+				Stalker->memory().enemy().invalidate_enemy();
+		}
+	};
+
+	SELFTEST_CHECK(g_pGameLevel != nullptr && ai().get_level_graph() != nullptr && ai().level_graph().has_nodes(), "the stale item-manager check requires a loaded AI-map");
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	struct SRestrictionRestore
+	{
+		CAI_Stalker* Stalker = nullptr;
+		shared_str OutRestrictions;
+		shared_str InRestrictions;
+		bool Active = false;
+
+		~SRestrictionRestore()
+		{
+			if (Active)
+				Level().space_restriction_manager().restrict(Stalker->ID(), OutRestrictions, InRestrictions);
+		}
+	};
+
+	xr_vector<CAI_Stalker*> Stalkers;
+	xr_vector<CSpaceRestrictor*> Restrictors;
+	CBaseMonster* Monster = nullptr;
+	for (u32 Index = 0; Index < g_pGameLevel->Objects.o_count(); ++Index)
+	{
+		CObject* Candidate = g_pGameLevel->Objects.o_get_by_iterator(Index);
+		if (Candidate == nullptr)
+			continue;
+		if (CBaseMonster* CandidateMonster = Candidate->cast_base_monster())
+		{
+			if (Monster == nullptr && CandidateMonster->CCreature::cast_stalker() == nullptr && CandidateMonster->g_Alive() && CandidateMonster->H_Parent() == nullptr)
+				Monster = CandidateMonster;
+		}
+		if (CAI_Stalker* CandidateStalker = Candidate->cast_stalker())
+		{
+			const u32 LevelVertexId = CandidateStalker->ai_location().level_vertex_id();
+			if (CandidateStalker->g_Alive() && ai().level_graph().valid_vertex_id(LevelVertexId) && !CandidateStalker->movement().restrictions().applied() && CandidateStalker->movement().restrictions().accessible(CandidateStalker->Position()) && CandidateStalker->movement().restrictions().accessible(LevelVertexId))
+				Stalkers.push_back(CandidateStalker);
+		}
+		if (CSpaceRestrictor* CandidateRestrictor = smart_cast<CSpaceRestrictor*>(Candidate))
+		{
+			if (CandidateRestrictor->m_registered_restrictor && CandidateRestrictor->cName().size() != 0)
+				Restrictors.push_back(CandidateRestrictor);
+		}
+	}
+
+	CAI_Stalker* Stalker = nullptr;
+	CSpaceRestrictor* Restrictor = nullptr;
+	for (CAI_Stalker* CandidateStalker : Stalkers)
+	{
+		for (CSpaceRestrictor* CandidateRestrictor : Restrictors)
+		{
+			if (CandidateRestrictor->Position().distance_to_sqr(CandidateStalker->Position()) <= 10000.f)
+				continue;
+			Stalker = CandidateStalker;
+			Restrictor = CandidateRestrictor;
+			break;
+		}
+		if (Stalker != nullptr)
+			break;
+	}
+	if (Stalker == nullptr || Monster == nullptr || Restrictor == nullptr)
+		Msg("! [selftest] item-manager candidates: objects=%u stalkers=%zu restrictors=%zu monster=%d", g_pGameLevel->Objects.o_count(), Stalkers.size(), Restrictors.size(), Monster != nullptr);
+	SELFTEST_CHECK(Stalker != nullptr && Restrictor != nullptr, "the item-manager fixture requires a live NPC and a distant registered restrictor");
+	LevelSelfTestFixture::SServerObjectCleanup MonsterCleanup;
+	if (Monster == nullptr)
+	{
+		CGameObject* Spawned = LevelSelfTestFixture::SpawnStockAlifeMonster(Stalker->Position(), Stalker->ai_location().level_vertex_id(), Stalker->ai_location().game_vertex_id(), MonsterCleanup);
+		Monster = Spawned != nullptr ? Spawned->cast_base_monster() : nullptr;
+		SELFTEST_CHECK(Monster != nullptr && Monster->g_Alive() && Monster->H_Parent() == nullptr, "the real ALife-spawned dog must be available as the non-stalker fixture");
+	}
+	SELFTEST_CHECK(Stalker != nullptr && Monster != nullptr && Restrictor != nullptr, "the fixture requires a live NPC without an applied border, a monster and a distant registered restrictor");
+
+	class CInventoryItemProbe final : public CInventoryItemObject
+	{
+	public:
+		void MakeUsefulForNPC()
+		{
+			m_flags.set(Fuseful_for_NPC, true);
+		}
+	};
+
+	const u32 LevelVertexId = Stalker->ai_location().level_vertex_id();
+	CInventoryItemProbe AccessibleItemObject;
+	CInventoryItemProbe InaccessibleItemObject;
+	AccessibleItemObject._construct();
+	InaccessibleItemObject._construct();
+	SELFTEST_CHECK(AccessibleItemObject.SpatialComponent != nullptr && InaccessibleItemObject.SpatialComponent != nullptr, "the item fixtures must have initialized spatial components");
+	CInventoryItemProbe* FixtureItems[] = { &AccessibleItemObject, &InaccessibleItemObject };
+	for (CInventoryItemProbe* Item : FixtureItems)
+	{
+		Item->setEnabled(true);
+		Item->cNameSect_set("selftest_item_manager");
+		Item->cName_set(Item == &AccessibleItemObject ? "selftest_item_manager_a" : "selftest_item_manager_b");
+		Item->ai_location().level_vertex(LevelVertexId);
+		Item->Position().set(Stalker->Position());
+		Item->SpatialComponent->type |= ESPATIAL_TYPE::VISIBLEFORAI;
+		Item->MakeUsefulForNPC();
+	}
+	AccessibleItemObject.setID(4241);
+	InaccessibleItemObject.setID(4242);
+	SELFTEST_CHECK(AccessibleItemObject.UsedAI_Locations() && InaccessibleItemObject.UsedAI_Locations(), "the item fixtures must use AI locations");
+	const CGameObject* AccessibleItem = &AccessibleItemObject;
+	const CGameObject* InaccessibleItem = &InaccessibleItemObject;
+	Msg("* [selftest] item-manager fixture: npc=%s, restrictor=%s", Stalker->cName().c_str(), Restrictor->cName().c_str());
+
+	SRestrictionRestore RestrictionRestore;
+	CItemManagerProbe Manager(Stalker);
+	Manager.reinit();
+	const CEntityAlive* InitialEnemy = Stalker->memory().enemy().selected();
+	SEnemyRestore Restore{ Stalker, InitialEnemy };
+	Stalker->memory().enemy().invalidate_enemy();
+	SELFTEST_CHECK(Manager.ShouldCheckAccessibility(), "the stale-item fixture requires enabled accessibility checks");
+	Manager.Remember(AccessibleItem);
+	Manager.update();
+	SELFTEST_CHECK(Manager.selected() == AccessibleItem, "an accessible item must remain selectable before applying the restriction");
+
+	RestrictionRestore.Stalker = Stalker;
+	RestrictionRestore.OutRestrictions = Stalker->movement().restrictions().base_out_restrictions();
+	RestrictionRestore.InRestrictions = Stalker->movement().restrictions().base_in_restrictions();
+	Level().space_restriction_manager().restrict(Stalker->ID(), Restrictor->cName(), "");
+	RestrictionRestore.Active = true;
+	SELFTEST_CHECK(!Stalker->movement().restrictions().accessible(LevelVertexId), "the temporary restriction must reject the valid fixture vertex");
+	Manager.Remember(InaccessibleItem);
+	Manager.update();
+	SELFTEST_CHECK(Manager.RememberedCount() == 0 && Manager.selected() == nullptr, "an inaccessible remembered item must be removed before evaluation");
+	SELFTEST_CHECK(Manager.do_evaluate(InaccessibleItem) == flt_max, "an item that becomes inaccessible before evaluation must receive a neutral score");
+	CActor* Enemy = Actor();
+	SELFTEST_CHECK(Enemy != nullptr && Enemy->g_Alive(), "the combat item-manager check requires a live actor");
+	Stalker->memory().enemy().set_enemy(Enemy);
+	SELFTEST_CHECK(!Manager.ShouldCheckAccessibility(), "combat must retain the accessibility-check bypass");
+	Manager.Remember(AccessibleItem);
+	Manager.Remember(InaccessibleItem);
+	Manager.update();
+	SELFTEST_CHECK(Manager.RememberedCount() == 2 && Manager.selected() != nullptr, "combat must not purge items using out-of-combat restrictions");
+	SELFTEST_CHECK(Manager.do_evaluate(InaccessibleItem) != flt_max, "combat item evaluation must retain its ordinary behavior");
+
+	CItemManagerProbe MonsterManager(Monster);
+	MonsterManager.reinit();
+	const bool ExpectedMonsterResult = Monster->movement().restrictions().accessible(AccessibleItem->Position()) && Monster->movement().restrictions().accessible(AccessibleItem->ai_location().level_vertex_id());
+	SELFTEST_CHECK(MonsterManager.ShouldCheckAccessibility(), "a non-stalker must retain accessibility checks");
+	SELFTEST_CHECK(MonsterManager.useful(AccessibleItem) == ExpectedMonsterResult, "non-stalker filtering must not dereference an absent stalker");
+	return MonsterCleanup.Release();
+}
+
+SELFTEST(item_manager_combat_accessibility, true)
+{
+	CAI_Stalker* Stalker = nullptr;
+	for (u32 Index = 0; Index < g_pGameLevel->Objects.o_count(); ++Index)
+	{
+		CObject* Candidate = g_pGameLevel->Objects.o_get_by_iterator(Index);
+		if (Candidate != nullptr && Candidate->cast_stalker() != nullptr && Candidate->cast_stalker()->g_Alive())
+		{
+			Stalker = Candidate->cast_stalker();
+			break;
+		}
+	}
+	SELFTEST_CHECK(Stalker != nullptr, "the in-game item-manager check requires a fully initialized live NPC");
+	CItemManager Manager(Stalker);
+	const CEntityAlive* InitialEnemy = Stalker->memory().enemy().selected();
+	const bool InitialAccessibility = Manager.ShouldCheckAccessibility();
+	SELFTEST_CHECK(InitialAccessibility == (InitialEnemy == nullptr), "the initial accessibility rule must match the NPC's current enemy");
+	CActor* Enemy = Actor();
+	SELFTEST_CHECK(Enemy != nullptr && Enemy->g_Alive(), "the item-manager enemy fixture must be alive");
+	Stalker->memory().enemy().set_enemy(Enemy);
+	SELFTEST_CHECK(!Manager.ShouldCheckAccessibility(), "combat item selection must use the same rule as useful()");
+	if (InitialEnemy != nullptr)
+		Stalker->memory().enemy().set_enemy(InitialEnemy);
+	else
+		Stalker->memory().enemy().invalidate_enemy();
+	SELFTEST_CHECK(Manager.ShouldCheckAccessibility() == InitialAccessibility && Stalker->memory().enemy().selected() == InitialEnemy,
+		"the real NPC's enemy and accessibility state must be restored after the check");
 	return true;
 }
 
@@ -3621,6 +5243,226 @@ SELFTEST(missing_rocket_cleanup, false)
 	launcher.DetachRocket(ALife::INVALID_OBJECT_ID, false);
 	SELFTEST_CHECK(launcher.getRocketCount() == 0, "absent rockets must not create a tracked attachment");
 	return true;
+}
+
+SELFTEST(patrol_inaccessible_recovery, true)
+{
+	if (g_pGameLevel == nullptr || g_pGameLevel->IsParallel() || ai().get_level_graph() == nullptr || !ai().level_graph().has_nodes())
+		return false;
+	xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
+	CAI_Stalker* Stalker = nullptr;
+	const u32 Count = Level().Objects.o_count();
+	for (u32 Index = 0; Index < Count; ++Index)
+	{
+		CObject* Object = Level().Objects.o_get_by_iterator(Index);
+		CAI_Stalker* Candidate = Object != nullptr ? Object->cast_stalker() : nullptr;
+		if (Candidate != nullptr && Candidate->g_Alive() && !Candidate->movement().restrictions().applied() && Candidate->movement().restrictions().accessible(Candidate->Position()))
+		{
+			Stalker = Candidate;
+			break;
+		}
+	}
+	SELFTEST_CHECK(Stalker != nullptr, "the patrol fixture requires a live NPC");
+	if (Stalker == nullptr)
+		return false;
+
+	LevelSelfTestFixture::SServerObjectCleanup StockRestrictor;
+	struct SRestrictionRestore
+	{
+		CAI_Stalker* Stalker = nullptr;
+		shared_str OutRestrictions;
+		shared_str InRestrictions;
+		bool Active = false;
+		SRestrictionRestore() = default;
+		SRestrictionRestore(const SRestrictionRestore&) = delete;
+		SRestrictionRestore& operator=(const SRestrictionRestore&) = delete;
+		~SRestrictionRestore()
+		{
+			if (Active)
+				Level().space_restriction_manager().restrict(Stalker->ID(), OutRestrictions, InRestrictions);
+		}
+	} Restore;
+	const shared_str Out = Stalker->movement().restrictions().base_out_restrictions();
+	const shared_str In = Stalker->movement().restrictions().base_in_restrictions();
+	const Fvector Start = Stalker->Position();
+	Fvector InaccessiblePosition = Start;
+	InaccessiblePosition.x += 0.25f;
+	if (!Stalker->movement().restrictions().accessible(InaccessiblePosition))
+		InaccessiblePosition.x -= 0.5f;
+	if (!Stalker->movement().restrictions().accessible(InaccessiblePosition))
+	{
+		InaccessiblePosition.x = Start.x;
+		InaccessiblePosition.z += 0.25f;
+	}
+	if (!Stalker->movement().restrictions().accessible(InaccessiblePosition))
+		InaccessiblePosition.z -= 0.5f;
+	SELFTEST_CHECK(Stalker->movement().restrictions().accessible(InaccessiblePosition), "the patrol fixture must start with an accessible nearby vertex");
+	if (!Stalker->movement().restrictions().accessible(InaccessiblePosition))
+		return false;
+	SELFTEST_CHECK(ai().get_alife() != nullptr, "the patrol fixture requires the primary ALife registry");
+	const CSE_ALifeSpaceRestrictor* ShapeSource = nullptr;
+	for (const auto& [Id, Object] : ai().alife().objects().objects())
+	{
+		const CSE_ALifeSpaceRestrictor* Candidate = smart_cast<CSE_ALifeSpaceRestrictor*>(Object);
+		if (Candidate == nullptr || Candidate->shapes.empty())
+			continue;
+		const shared_str Name = Candidate->name_replace();
+		if (Name.size() == 0)
+			continue;
+		const auto Bridge = Level().space_restriction_manager().restriction(Name);
+		if (Bridge != nullptr && Bridge->initialized() && Bridge->border().size() > 4)
+		{
+			ShapeSource = Candidate;
+			break;
+		}
+	}
+	SELFTEST_CHECK(ShapeSource != nullptr, "the patrol fixture requires a real server restrictor with an initialized border");
+	if (ShapeSource == nullptr)
+		return false;
+	CGameObject* FixtureObject = LevelSelfTestFixture::SpawnStockObject(ShapeSource->name(), InaccessiblePosition, Stalker->ai_location().level_vertex_id(), ALife::INVALID_OBJECT_ID, StockRestrictor.Id,
+		RestrictionSpace::eDefaultRestrictorTypeNone, ShapeSource);
+	StockRestrictor.Server = Level().Server;
+	StockRestrictor.AlifeOwned = ai().get_alife() != nullptr && ai().alife().objects().object(StockRestrictor.Id, true) != nullptr;
+	CSpaceRestrictor* Restrictor = FixtureObject != nullptr ? smart_cast<CSpaceRestrictor*>(FixtureObject) : nullptr;
+	if (Restrictor != nullptr && Restrictor->m_registered_restrictor)
+	{
+		Restrictor->setEnabled(false);
+		Level().space_restriction_manager().unregister_restrictor(Restrictor);
+		Fvector Center;
+		Restrictor->Center(Center);
+		Fmatrix MovedTransform = Restrictor->XFORM();
+		MovedTransform.c.x += InaccessiblePosition.x - Center.x;
+		MovedTransform.c.y += InaccessiblePosition.y - Center.y;
+		MovedTransform.c.z += InaccessiblePosition.z - Center.z;
+		Restrictor->XFORM() = MovedTransform;
+		Restrictor->spatial_move();
+		Restrictor->cName_set("zz_selftest_patrol_restrictor");
+		Level().space_restriction_manager().register_restrictor(Restrictor, Restrictor->restrictor_type());
+		Restore.Stalker = Stalker;
+		Restore.OutRestrictions = Out;
+		Restore.InRestrictions = In;
+		Restore.Active = true;
+		Level().space_restriction_manager().restrict(Stalker->ID(), "", Restrictor->cName());
+	}
+	Fsphere FixtureSphere;
+	FixtureSphere.P = InaccessiblePosition;
+	FixtureSphere.R = EPS_L;
+	const bool Contains = Restrictor != nullptr && Restrictor->inside(FixtureSphere);
+	const bool Accessible = Stalker->movement().restrictions().accessible(InaccessiblePosition);
+	Msg("* [selftest] stock restrictor: source='%s' registered=%d type=%d contains=%d accessible=%d radius=%.6f", ShapeSource->name_replace(),
+		Restrictor != nullptr && Restrictor->m_registered_restrictor, Restrictor != nullptr ? int(Restrictor->restrictor_type()) : -1, Contains, Accessible, Restrictor != nullptr ? Restrictor->Radius() : 0.f);
+	SELFTEST_CHECK(Restrictor != nullptr && Contains && !Accessible, "a real registered stock restrictor must cover the NPC and block the fixture destination");
+	if (Restrictor == nullptr)
+		return false;
+	const u32 InaccessibleVertex = Stalker->ai_location().level_vertex_id();
+	Msg("* [selftest] patrol fixture: npc='%s' restrictor='%s' point=(%.3f,%.3f,%.3f) vertex=%u", Stalker->cName().c_str(), Restrictor->cName().c_str(), VPUSH(InaccessiblePosition), InaccessibleVertex);
+
+	CDetailPathManager Detail(&Stalker->movement().restrictions());
+	Detail.reinit();
+	Detail.set_start_position(Start);
+	Detail.set_dest_position(Start);
+	Detail.path().resize(2);
+	xr_shared_ptr<CPatrolPath> Path = xr_make_shared<CPatrolPath>("zz_selftest_patrol_inaccessible");
+	Path->add_vertex(CPatrolPoint(nullptr, nullptr, nullptr, Path.get(), InaccessiblePosition, InaccessibleVertex, 0, "inaccessible"), 0);
+	const CPatrolPath::CVertex* FixtureVertex = Path->vertex(0);
+	Msg("* [selftest] patrol graph: vertices=%u vertex=%p accessible=%d valid-id=%d graph=%d", Path->vertex_count(), FixtureVertex, FixtureVertex != nullptr ? Stalker->movement().restrictions().accessible(FixtureVertex->data().position()) : -1,
+		FixtureVertex != nullptr ? ai().level_graph().valid_vertex_id(FixtureVertex->data().level_vertex_id()) : -1, ai().level_graph().has_nodes());
+	CPatrolPathManager Patrol(&Stalker->movement().restrictions(), Stalker);
+	Patrol.set_path(Path, "zz_selftest_patrol_inaccessible");
+	Patrol.set_start_type(ePatrolStartTypeFirst);
+	Patrol.set_route_type(ePatrolRouteTypeStop);
+	u32 DestinationId = u32(-1);
+	Patrol.select_point(Start, DestinationId);
+	Msg("* [selftest] patrol result: failed=%d completed=%d actual=%d destination=%u current=%u path=%p", Patrol.failed(), Patrol.completed(), Patrol.actual(), DestinationId, Stalker->ai_location().level_vertex_id(), Patrol.get_path());
+	SELFTEST_CHECK(Patrol.failed() && Patrol.completed(), "an inaccessible patrol must stop without a fatal assertion");
+	SELFTEST_CHECK(DestinationId == Stalker->ai_location().level_vertex_id() && Patrol.destination_position().similar(Start), "a failed patrol must not select an inaccessible destination");
+	SELFTEST_CHECK(Patrol.get_path() == Path.get() && Path.use_count() == 2, "a failed patrol must retain shared ownership of its path");
+	DestinationId = u32(-1);
+	Patrol.select_point(Start, DestinationId);
+	SELFTEST_CHECK(DestinationId == u32(-1), "a suspended patrol must leave the destination sentinel unchanged and not emit an assertion");
+
+	Detail.set_dest_position(InaccessiblePosition);
+	SELFTEST_CHECK(Detail.failed() && !Detail.actual(), "an inaccessible detail destination must invalidate the route without an assertion");
+	SELFTEST_CHECK(Detail.path().empty() && Detail.completed(Start) && Detail.dest_vertex_id() == u32(-1), "a rejected detail destination must clear the old route and invalidate its vertex");
+
+	CMovementManager Movement(Stalker);
+	Movement.Load(Stalker->cNameSect().c_str());
+	CSE_Abstract* ServerEntity = Level().Server != nullptr ? Level().Server->ID_to_entity(Stalker->ID()) : nullptr;
+	SELFTEST_CHECK(ServerEntity != nullptr, "the movement fixture requires the NPC's real server entity");
+	SELFTEST_CHECK(Movement.restrictions().net_Spawn(ServerEntity), "the movement fixture must initialize restrictions through the stock spawn path");
+	Level().space_restriction_manager().restrict(Stalker->ID(), "", Restrictor->cName());
+	Movement.reinit();
+	Movement.set_path_type(MovementManager::ePathTypeLevelPath);
+	Movement.set_level_dest_vertex(InaccessibleVertex);
+	SELFTEST_CHECK(!Movement.actual() && !Movement.level_path().actual() && Movement.level_dest_vertex_id() == u32(-1), "an inaccessible level destination must be rejected before path construction");
+	Movement.set_level_dest_vertex(ai().level_graph().header().vertex_count());
+	SELFTEST_CHECK(!Movement.actual() && !Movement.level_path().actual() && Movement.level_dest_vertex_id() == u32(-1), "an out-of-range level destination must not reach the path manager");
+
+	Level().space_restriction_manager().restrict(Stalker->ID(), Restore.OutRestrictions, Restore.InRestrictions);
+	Restore.Active = false;
+	SELFTEST_CHECK(Stalker->movement().restrictions().accessible(InaccessiblePosition), "restoring the original restrictions must make the fixture destination accessible again");
+	CBasePathManager<ILevelGraph, SBaseParameters<float, u32, u32>, u32, u32> Route(&Movement.restrictions());
+	Route.reinit(ai().get_level_graph());
+	Route.set_evaluator(Stalker->movement().base_level_params());
+	Movement.level_path().set_evaluator(Stalker->movement().base_level_params());
+	u32 ValidVertex = u32(-1);
+	const u32 StartVertex = Stalker->ai_location().level_vertex_id();
+	const auto TryVertex = [&](u32 Vertex)
+	{
+		if (ValidVertex != u32(-1) || Vertex == StartVertex || !ai().level_graph().valid_vertex_id(Vertex) || !Movement.restrictions().accessible(Vertex))
+		{
+			return;
+		}
+		Route.build_path(StartVertex, Vertex);
+		if (!Route.failed() && Route.path().size() > 1)
+		{
+			ValidVertex = Vertex;
+		}
+	};
+	for (const float Offset : { 1.f, -1.f, 2.f, -2.f, 4.f, -4.f })
+	{
+		Fvector Candidate = Start;
+		Candidate.x += Offset;
+		TryVertex(ai().level_graph().FindNearestVertex(Candidate));
+		Candidate = Start;
+		Candidate.z += Offset;
+		TryVertex(ai().level_graph().FindNearestVertex(Candidate));
+	}
+	const u32 VertexCount = ai().level_graph().header().vertex_count();
+	const u32 Stride = std::max(1u, VertexCount / 128u);
+	u32 Attempts = 0;
+	for (u32 Vertex = 0; Vertex < VertexCount && ValidVertex == u32(-1); Vertex += Stride)
+	{
+		TryVertex(Vertex);
+		if (++Attempts >= 32)
+		{
+			break;
+		}
+	}
+	SELFTEST_CHECK(ValidVertex != u32(-1), "the movement fixture requires a reachable accessible vertex");
+	GraphEngineSpace::CBaseParameters FailureParameters;
+	FailureParameters.max_iteration_count = 0;
+	Movement.level_path().set_evaluator(&FailureParameters);
+	Movement.set_level_dest_vertex(ValidVertex);
+	Movement.set_build_path_at_once();
+	Movement.update_path();
+	SELFTEST_CHECK(Movement.level_path().failed() && Movement.level_path().path().empty() && Movement.level_path_build_pending_for_test(), "an immediate failed build must wait for another attempt instead of selecting an empty path");
+	Movement.set_build_path_at_once();
+	Movement.update_path();
+	SELFTEST_CHECK(Movement.level_path().failed() && Movement.level_path().path().empty() && Movement.level_path_build_pending_for_test(), "a delayed failed build must not reach intermediate-vertex selection");
+	Movement.level_path_builder().use_delay_after_fail(false);
+	Movement.level_path().set_evaluator(Stalker->movement().base_level_params());
+	Movement.set_build_path_at_once();
+	Movement.set_level_dest_vertex(ValidVertex);
+	Movement.update_path();
+	SELFTEST_CHECK(Movement.level_dest_vertex_id() == ValidVertex && !Movement.level_path().failed() && Movement.level_path().path().size() > 1, "a valid destination must retain ordinary path rebuilding after rejected requests");
+	DestinationId = u32(-1);
+	Patrol.make_inactual();
+	Patrol.select_point(Start, DestinationId);
+	SELFTEST_CHECK(!Patrol.failed() && !Patrol.completed(), "invalidation must allow an ordinary path selection after restrictions are removed");
+	SELFTEST_CHECK(DestinationId == InaccessibleVertex && Patrol.destination_position().similar(InaccessiblePosition), "the restored patrol must select its valid original destination");
+	SELFTEST_CHECK(Patrol.get_path() == Path.get() && Path.use_count() == 2, "recovery must preserve the original shared path");
+	return StockRestrictor.Release();
 }
 
 SELFTEST(alife_patrol_degenerate_paths, false)
@@ -3699,6 +5541,24 @@ SELFTEST(patrol_path_shared_ownership, false)
 	SELFTEST_CHECK(!observer.expired() && path.use_count() == 1, "script action destruction must leave the final owner intact");
 	path.reset();
 	SELFTEST_CHECK(observer.expired(), "the final owner must destroy the path and its graph exactly once");
+	return true;
+}
+
+SELFTEST(motion_pool_lifetime, true)
+{
+	return ::Render != nullptr && ::Render->ValidateMotionPoolLifetimeForTest();
+}
+
+SELFTEST(static_light_source_invalidation, true)
+{
+	return ::Render != nullptr && ::Render->ValidateStaticLightSourceInvalidationForTest();
+}
+
+SELFTEST(debug_text_null_format, true)
+{
+	CGameFont* Font = UI().Font().pFontMedium;
+	SELFTEST_CHECK(Font != nullptr, "the medium font must be available");
+	Font->OutNext(nullptr);
 	return true;
 }
 

@@ -137,6 +137,7 @@ public:
 	void OnFrame() override;
 };
 
+class CScriptEngine;
 namespace ScriptPlacement { class Session; }
 
 class CLevel: 
@@ -223,6 +224,10 @@ public:
 	inventory::upgrade::Manager* m_upgrade_manager = nullptr;
 
 public:
+#if defined(IXRAY_UNIT_TEST)
+	void SetScriptEngineForTest(CScriptEngine* Engine);
+#endif
+
 	////////////// network ////////////////////////
 	u32							GetInterpolationSteps	();
 	void						SetInterpolationSteps	(u32 InterpSteps);

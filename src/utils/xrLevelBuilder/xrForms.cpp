@@ -1023,6 +1023,58 @@ namespace CompilerSmoke
 		gCompilerMode.Files.clear();
 		gCompilerMode.Files.push_back({ level, true });
 
+		FS.load_all_unloaded_archives();
+		u32 shown = 0;
+		for (const auto& entry : FS.m_files)
+		{
+			if (strstr(entry.name, "escape") == nullptr && strstr(entry.name, "level.ai") == nullptr)
+				continue;
+			clMsg("* [compiler-vfs] registered='%s'", entry.name);
+			if (++shown >= 24)
+				break;
+		}
+		for (const char* filename : { "level.ai", "level.graph", "level.cform", "level" })
+		{
+			string_path path;
+			xr_strconcat(path, level, "\\", filename);
+			FS.update_path(path, "$game_levels$", path);
+			clMsg("* [compiler-vfs] probe='%s' exists=%d", path, FS.exist(path) != nullptr);
+		}
+		{
+			string_path levelFolder;
+			xr_strconcat(levelFolder, level, "\\");
+			xr_vector<char*>* files = FS.file_list_open("$game_levels$", levelFolder, FS_ListFiles);
+			if (files != nullptr)
+			{
+				const u32 count = std::min<u32>(16, files->size());
+				for (u32 index = 0; index < count; ++index)
+					clMsg("* [compiler-vfs] file='%s'", (*files)[index]);
+			}
+			FS.file_list_close(files);
+		}
+		string_path aiMapPath;
+		xr_strconcat(aiMapPath, level, "\\level.ai");
+		FS.update_path(aiMapPath, "$game_levels$", aiMapPath);
+		if (!FS.exist(aiMapPath))
+		{
+			clMsg("! COMPILER_SMOKE: required AI-map is missing: '%s'", aiMapPath);
+			for (const auto& archive : FS.m_archives)
+			{
+				clMsg("* [compiler-vfs] archive='%s'", archive.path.c_str());
+				if (archive.header != nullptr && archive.header->line_exist("header", "entry_point"))
+					clMsg("* [compiler-vfs] entry_point='%s'", archive.header->r_string("header", "entry_point"));
+			}
+			xr_vector<char*>* folders = FS.file_list_open("$game_levels$", FS_ListFolders | FS_RootOnly);
+			if (folders != nullptr)
+			{
+				const u32 count = std::min<u32>(16, folders->size());
+				for (u32 index = 0; index < count; ++index)
+					clMsg("* [compiler-vfs] level='%s'", (*folders)[index]);
+			}
+			FS.file_list_close(folders);
+			return 2;
+		}
+
 		CErrorLogProbe errorProbe;
 		bool passed = false;
 		string_path output = {};

@@ -3122,15 +3122,11 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 					e_src = C->owner;
 				}
 			};
-			VERIFY(e_src);
 			if (!e_src)
-			{
-				Msg("! ERROR: SV: src killer not exist.");
-				return;
-			}
+				Msg("! SV: killer %u for %u is no longer registered; recording the death without attribution", id_src, id_dest);
 
 #ifndef MASTER_GOLD
-			if (game->Type() != eGameIDSingle)
+			if (game->Type() != eGameIDSingle && e_src != nullptr)
 			{
 				Msg("* [%2d] is [%s:%s]", id_src, *e_src->s_name, e_src->name_replace());
 			}
@@ -3138,7 +3134,7 @@ void xrServer::Process_event(NET_Packet& P, ClientID sender)
 
 			game->on_death(e_dest, e_src);
 
-			xrClientData* c_src = e_src->owner; // ������, ��� ���� ����
+			xrClientData* c_src = e_src != nullptr ? e_src->owner : nullptr; // ������, ��� ���� ����
 
 			if (c_src != nullptr && c_src->owner != nullptr && c_src->owner->ID == id_src)
 			{

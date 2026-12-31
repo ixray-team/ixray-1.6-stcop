@@ -424,10 +424,22 @@ void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
 		request.Type = EViewerRequest::StartSession;
 		if (ReadPreset(Selected.c_str(), request.Preset, u32(-1)))
 		{
-			request.Preset.SceneFile = Selected;
+			const EViewerEditorKind RequestedKind = session.GetWindowState().Preset.EditorKind;
+			if (request.Preset.EditorKind != RequestedKind)
+			{
+				Msg("! Saved scenes: '%s' belongs to editor %u, requested %u; starting a new scene of the requested type", Selected.c_str(), u32(request.Preset.EditorKind), u32(RequestedKind));
+				request.Preset.EditorKind = RequestedKind;
+				request.Preset.SceneFile.clear();
+			}
+			else
+			{
+				request.Preset.SceneFile = Selected;
+				Msg("* Saved scenes: restoring '%s' for editor %u", Selected.c_str(), u32(RequestedKind));
+			}
 			session.GetWindowState().Preset = request.Preset;
 			session.GetWindowState().ShowScenePicker = false;
-			session.PushRequest(request);
+			session.ViewerState.RequestedEditorKind = request.Preset.EditorKind;
+			session.ViewerState.StartRequested = session.PushRequest(request);
 			ImGui::CloseCurrentPopup();
 		}
 		else

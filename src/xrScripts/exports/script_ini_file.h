@@ -11,12 +11,17 @@
 #include "script_token_list.h"
 #include "../xrScripts/script_export_space.h"
 
+class CScriptEngine;
+
 class SCRIPTS_API CScriptIniFile :
-	public CInifile 
+	public CInifile
 {
+	friend class CScriptEngine;
+
 protected:
 	typedef CInifile inherited;
 	shared_str ScriptPath;
+	CScriptEngine* CacheOwner = nullptr;
 
 public:
 						CScriptIniFile		(IReader *F, const char* path=0);

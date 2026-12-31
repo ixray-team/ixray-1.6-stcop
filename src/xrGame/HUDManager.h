@@ -9,6 +9,8 @@ class CHUDTarget;
 class CUIGameCustom;
 class IGame_Level;
 
+CUIGameCustom* CurrentGameUI();
+
 class CHUDManager :
 	public CCustomHUD
 {

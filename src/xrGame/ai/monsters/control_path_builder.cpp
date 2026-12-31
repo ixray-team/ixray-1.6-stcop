@@ -166,6 +166,9 @@ bool CControlPathBuilder::build_special(const Fvector &target, u32 node, u32 vel
 	set_build_path_at_once				();
 	update_path							();	
 
+	if (level_path().failed() || level_path().path().empty())
+		return false;
+
 	// check if path built successfully
 	if (!path_completed() && (detail().time_path_built() >= Device.dwTimeGlobal))	
 		return true;

@@ -74,16 +74,17 @@ void CBackend::OnDeviceDestroy()
 	_RELEASE							(QuadIB);
 }
 
-void CBackend::set_Vertices(IRHIBuffer* _vb, u32 _vb_stride)
+void CBackend::set_Vertices(IRHIBuffer* _vb, u32 _vb_stride, u32 _vb_offset)
 {
-	if ((vb != _vb) || (vb_stride != _vb_stride))
+	if ((vb != _vb) || (vb_stride != _vb_stride) || (vb_offset != _vb_offset))
 	{
 		vb = _vb;
 		vb_stride = _vb_stride;
+		vb_offset = _vb_offset;
 
 		if (vb)
 		{
-			vb->SetVertexBuffer(0, _vb_stride, 0);
+			vb->SetVertexBuffer(0, _vb_stride, _vb_offset);
 		}
 		else
 		{
@@ -92,15 +93,16 @@ void CBackend::set_Vertices(IRHIBuffer* _vb, u32 _vb_stride)
 	}
 }
 
-void CBackend::set_Indices(IRHIBuffer* _ib)
+void CBackend::set_Indices(IRHIBuffer* _ib, u32 _ib_offset)
 {
-	if (ib != _ib)
+	if ((ib != _ib) || (ib_offset != _ib_offset))
 	{
 		ib = _ib;
+		ib_offset = _ib_offset;
 
 		if (ib)
 		{
-			ib->SetIndexBuffer(false, 0);
+			ib->SetIndexBuffer(false, _ib_offset);
 		}
 		else
 		{

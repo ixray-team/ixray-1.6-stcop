@@ -41,8 +41,11 @@ void CPHObject::EnableObject(CPHObject* obj)
 void CPHObject::deactivate()
 {
 	if(!m_flags.test(st_activated))return;
+	if(!ph_world->Processing())
+		IslandReinit();
 	VERIFY2(m_island.IsActive(),"can not do it during processing");
 	ph_world->RemoveObject(this);
+	IslandReinit();
 	vis_update_deactivate();
 	m_flags.set(st_activated,false);
 }
@@ -280,3 +283,112 @@ void CPHUpdateObject::Deactivate()
 }
 
 
+
+#if defined(IXRAY_UNIT_TEST)
+namespace
+{
+class CIslandObjectFixture final : public CPHObject
+{
+public:
+	bool DisableInUpdate = false;
+	dGeomID Geometry = dCreateSphere(nullptr, 1.f);
+	dBodyID Body = dBodyCreate(nullptr);
+
+	CIslandObjectFixture()
+	{
+		Island().AddBody(Body);
+	}
+
+	~CIslandObjectFixture() override
+	{
+		if (Body != nullptr)
+		{
+			IslandReinit();
+			Island().RemoveBody(Body);
+			dBodyDestroy(Body);
+		}
+		dGeomDestroy(Geometry);
+		spatial_unregister();
+	}
+
+	dGeomID dSpacedGeom() override { return Geometry; }
+	void get_spatial_params() override {}
+	void Collide() override {}
+	void spatial_move() override {}
+	void PhDataUpdate(dReal step) override
+	{
+		if (DisableInUpdate)
+			CPHObject::deactivate();
+	}
+	void PhTune(dReal step) override {}
+	void InitContact(dContact* c, bool& do_collide, u16 material_idx_1, u16 material_idx_2) override {}
+	u16 get_elements_number() override { return 0; }
+	CPHSynchronize* get_element_sync(u16 element) override { return nullptr; }
+#if defined(DEBUG) || defined(DEBUG_DRAW)
+	IPhysicsShellHolder* ref_object() override { return nullptr; }
+#endif
+};
+
+struct SPhysicsWorldRestore
+{
+	CPHWorld* Previous;
+	~SPhysicsWorldRestore()
+	{
+		ph_world = Previous;
+	}
+};
+
+class CUpdateCallbackFixture final : public IPHWorldUpdateCallbck
+{
+public:
+	void update_step() override {}
+	void phys_shell_relcase(CPhysicsShell* sh) override {}
+};
+
+struct SContactGroupFixture
+{
+	dJointGroupID Group = dJointGroupCreate(0);
+	~SContactGroupFixture()
+	{
+		dJointGroupDestroy(Group);
+	}
+};
+}
+
+XRPHYSICS_API bool ValidateIslandTeardownForTest()
+{
+	CPHWorld World;
+	SPhysicsWorldRestore Restore{ ph_world };
+	ph_world = &World;
+	CUpdateCallbackFixture Callback;
+	IPHWorld* Interface = &World;
+	Interface->set_update_callback(&Callback);
+	SContactGroupFixture ContactGroup;
+	World.ContactGroup = ContactGroup.Group;
+	CIslandObjectFixture Sleeping;
+	Sleeping.DisableInUpdate = true;
+	Sleeping.activate();
+	World.FrameStep(fixed_step);
+	if (Sleeping.is_active() || World.Processing())
+	{
+		return false;
+	}
+
+	CIslandObjectFixture First;
+	CIslandObjectFixture Second;
+	First.activate();
+	Second.activate();
+	First.Island().Merge(&Second.Island());
+	if (First.Island().nb != 2 || Second.Island().DActiveIsland() != &First.Island())
+	{
+		return false;
+	}
+
+	First.deactivate();
+	First.Island().RemoveBody(First.Body);
+	First.Body = nullptr;
+	Second.deactivate();
+	return First.Body == nullptr && First.Island().nb == 0 &&
+		First.Island().DActiveIsland() == &First.Island() && Second.Island().DActiveIsland() == &Second.Island();
+}
+#endif

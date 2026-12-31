@@ -83,6 +83,8 @@ struct RENDER_API SGeometry
 	IRHIBuffer*	vb;
 	IRHIBuffer*	ib;
 	u32					vb_stride;
+	u32					vb_offset = 0;
+	u32					ib_offset = 0;
 						virtual ~SGeometry		() override;
 						SGeometry& operator=(const SGeometry& Other) = delete;
 };
@@ -90,7 +92,7 @@ struct RENDER_API SGeometry
 struct RENDER_API resptrcode_geom:
 	public resptr_base<SGeometry>
 {
-	void 				create			(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib);
+	void 				create			(RHIInputElementDesc* DescList, size_t DeclSize, IRHIBuffer* vb, IRHIBuffer* ib, u32 vbOffset = 0, u32 ibOffset = 0);
 	void 				create			(D3DVERTEXELEMENT9* decl, IRHIBuffer* vb, IRHIBuffer* ib);
 	void				create			(u32 FVF				, IRHIBuffer* vb, IRHIBuffer* ib);
 	void				destroy			()			{ _set(nullptr);		}
@@ -122,6 +124,14 @@ struct	  RENDER_API		SPass			: public xr_resource_flagged									{
 };
 typedef	resptr_core<SPass,resptr_base<SPass> >												ref_pass;
 
+struct RENDER_API SShaderTextureBinding
+{
+	shared_str ResourceName;
+	shared_str TextureName;
+	u32 SourceIndex = u32(-1);
+	u32 Stage = u32(-1);
+};
+
 //////////////////////////////////////////////////////////////////////////
 struct 	 RENDER_API	ShaderElement	: public xr_resource_flagged									{
 public:
@@ -140,6 +150,7 @@ public:
 public:
 	Sflags								flags;
 	FixedVector<ref_pass,SHADER_PASSES_MAX>	passes;
+	xr_vector<SShaderTextureBinding> TextureBindings;
 
 						ShaderElement	();
 						virtual ~ShaderElement	() override;
@@ -159,6 +170,7 @@ public:
 										// R2 - 0=deffer,			1=norm_lod1(normal),	2=psm,			3=ssm,		4=dsm
 
 	shared_str			src_shader, src_textures, src_constants, src_matrices;
+	sh_list InputTextures;
 	ref_selement UIElement;
 	int					src_skinning = -1;
 

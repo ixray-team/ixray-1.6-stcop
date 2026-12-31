@@ -16,6 +16,7 @@
 
 class CScriptProcess;
 class CScriptThread;
+class CScriptIniFile;
 struct lua_State;
 struct lua_Debug;
 
@@ -62,6 +63,12 @@ protected:
 private:
 	string128					m_last_no_file;
 	u32							m_last_no_file_length;
+	xr_hash_map<xr_string, CScriptIniFile*> IniCache;
+	xrCriticalSection IniCacheLock;
+
+	friend class CScriptIniFile;
+	void ClearIniCache();
+	void ReleaseCachedIni(CScriptIniFile* File);
 
 			bool				no_file_exists				(const char* file_name, u32 string_length);
 			void				add_no_file					(const char* file_name, u32 string_length);
@@ -80,6 +87,7 @@ public:
 #endif // #ifdef DEBUG_DRAW
 			void				setup_callbacks				();
 		static CScriptEngine* EngineFromState(lua_State* L);
+			CScriptIniFile* GetCachedIni(const char* Name);
 			void				load_common_scripts			();
 			bool				load_file					(const char*	caScriptName, const char* namespace_name);
 	IC		CScriptProcess		*script_process				(const EScriptProcessors &process_id) const;

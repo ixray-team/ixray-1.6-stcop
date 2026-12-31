@@ -563,6 +563,20 @@ void CGameFont::OnRender()
 	}
 }
 
+void CGameFont::DetachPending(SPendingState& State)
+{
+	xrCriticalSectionGuard guard(&s_cs);
+	State.Strings.swap(strings);
+	State.WorldStrings.swap(world_strings);
+}
+
+void CGameFont::RestorePending(SPendingState& State)
+{
+	xrCriticalSectionGuard guard(&s_cs);
+	strings.swap(State.Strings);
+	world_strings.swap(State.WorldStrings);
+}
+
 void CGameFont::InitWorldSpace(const char* shader)
 {
 	if (pFontRender)
@@ -624,6 +638,8 @@ void CGameFont::MasterOut(
 	bool bCheckDevice, bool bUseCoords, bool bScaleCoords, bool bUseSkip,
 	float _x, float _y, float _skip, const char* fmt, va_list p)
 {
+	if (fmt == nullptr)
+		return;
 	if (bCheckDevice && (!Device.b_is_Active))
 		return;
 

@@ -373,6 +373,7 @@ void CPHSimpleCharacter::Destroy()
 	m_elevator_state.Deactivate();
 
 	spatial_unregister();
+	IslandReinit();
 	CPHObject::deactivate();
 	
 	if(m_cap)

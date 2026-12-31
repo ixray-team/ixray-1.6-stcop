@@ -49,7 +49,7 @@ void CBlender_default::Compile(CBlender_Compile& C)
 	
 	if (C.L_textures.size() < 3)
 	{
-		R_ASSERT(false, "Not enought textures for shader, base tex: %s", *C.L_textures[0]);
+		C.EnsureTextureSlots(3);
 		return;
 	}
 

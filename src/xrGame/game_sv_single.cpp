@@ -401,7 +401,6 @@ void game_sv_Single::restart_simulator			(const char* saved_game_name)
 		xrCriticalSectionGuard SchedulerGuard(&Engine.Sheduler.UpdateMutex());
 		m_alife_simulator->destroy();
 		xr_delete			(m_alife_simulator);
-		Level().ResetWorldTeardown();
 		server().clear_ids	();
 	}
 

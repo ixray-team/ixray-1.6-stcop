@@ -158,12 +158,24 @@ void CMovementManager::process_game_path()
 				break;
 			}
 
-			build_level_path			();
+			if (level_path().failed())
+			{
+				level_path_builder().process();
+			}
+			else
+			{
+				build_level_path();
+			}
 			
 			break;
 		}
 		case ePathStateContinueLevelPath :
 		{
+			if (level_path().failed() || level_path().path().empty())
+			{
+				m_path_state = ePathStateBuildLevelPath;
+				break;
+			}
 			VERIFY(!level_path().failed());
 			level_path().select_intermediate_vertex();
 			

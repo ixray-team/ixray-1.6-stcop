@@ -53,6 +53,7 @@ void CRender::UpdateSsaThresholds(float FOV)
 
 void CRender::Calculate		()
 {
+	ResetLightSelection();
 	UpdateSsaThresholds(Device.fFOV);
 	
 	// Detect camera-sector (the editors have no sectors or portals)

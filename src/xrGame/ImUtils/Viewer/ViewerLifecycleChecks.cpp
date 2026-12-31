@@ -133,7 +133,15 @@ namespace ImUtils::Viewer
 				return;
 			}
 			Msg("* [editor-checks] UI click passed for %s", ViewerLifecycleDetail::EditorName(Lifecycle.ExpectedEditor));
-			advance();
+			if (WeatherCycleNames().size() > 1)
+			{
+				Lifecycle.CheckIndex = 23;
+				Lifecycle.CheckWait = 0;
+			}
+			else
+			{
+				advance();
+			}
 			break;
 		}
 		case 2:
@@ -218,6 +226,13 @@ namespace ImUtils::Viewer
 					fail("AI navigation probe failed");
 					return;
 				}
+			}
+			if (Lifecycle.ExpectedEditor == EViewerEditorKind::ParticleEditor)
+			{
+				UiProbeStart("Stop");
+				Lifecycle.CheckIndex = 26;
+				Lifecycle.CheckWait = 0;
+				return;
 			}
 			advance();
 			break;
@@ -344,8 +359,10 @@ namespace ImUtils::Viewer
 			if (ViewerLifecycleDetail::PrimaryReady())
 			{
 				player_hud* primaryHud = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryPlayerHud : nullptr;
-				if (EngineExternal().ShadowOfChernobylMode() && Lifecycle.CheckWait > 600 && (primaryHud == nullptr || primaryHud->GetModel() == nullptr))
+				if (EngineExternal().ShadowOfChernobylMode() && (primaryHud == nullptr || primaryHud->GetModel() == nullptr))
 				{
+					if (++Lifecycle.OMFNoModelWait <= 600)
+						return;
 					Msg("* [editor-checks] this platform has no separate first-person motion model; skipping only the OMF motion selector after the UI prerequisite wait");
 					Lifecycle.OtherEditorsPending = true;
 					Lifecycle.CheckIndex = 8;
@@ -374,14 +391,20 @@ namespace ImUtils::Viewer
 		}
 		case 14:
 			if (!Lifecycle.Ui.Activated)
+			{
+				ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait, Lifecycle);
 				return;
+			}
 			UiProbeStart("First available HUD motion");
 			Lifecycle.CheckIndex = 15;
 			Lifecycle.CheckWait = 0;
 			break;
 		case 15:
 			if (!Lifecycle.Ui.Activated)
+			{
+				ViewerLifecycleDetail::PreparePrimaryHudItem(Lifecycle.CheckWait, Lifecycle);
 				return;
+			}
 			UiProbeStart("Reset motion", "OMF Editor##ToolsInGameImGui");
 			Lifecycle.CheckIndex = 7;
 			Lifecycle.CheckWait = 0;
@@ -545,6 +568,94 @@ namespace ImUtils::Viewer
 			}
 			RestoreHudProbeState();
 			Lifecycle.CheckIndex = 9;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 23:
+		{
+			xr_strcpy(Lifecycle.OriginalWeatherCycle, ViewerState.WeatherCycle);
+			for (const shared_str& cycle : WeatherCycleNames())
+			{
+				if (0 != xr_strcmp(cycle.c_str(), ViewerState.WeatherCycle))
+				{
+					xr_strcpy(Lifecycle.TestWeatherCycle, cycle.c_str());
+					break;
+				}
+			}
+			UiProbeStart("Weather cycle");
+			Lifecycle.CheckIndex = 24;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 24:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			UiProbeStart(Lifecycle.TestWeatherCycle);
+			Lifecycle.CheckIndex = 25;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 25:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			const shared_str selected = CurrentWeatherCycleForTest();
+			if (selected.size() == 0 || 0 != xr_strcmp(selected.c_str(), Lifecycle.TestWeatherCycle))
+			{
+				if (Lifecycle.CheckWait < 120)
+					return;
+				fail("the selected weather preset was not applied");
+				return;
+			}
+			if (!SetWeatherCycleNow(Lifecycle.OriginalWeatherCycle) || 0 != xr_strcmp(CurrentWeatherCycleForTest().c_str(), Lifecycle.OriginalWeatherCycle))
+			{
+				fail("the original weather preset could not be restored");
+				return;
+			}
+			Msg("* [editor-checks] weather preset '%s' applied and '%s' restored -> PASS", Lifecycle.TestWeatherCycle, Lifecycle.OriginalWeatherCycle);
+#if defined(IXRAY_UNIT_TEST)
+			if (!VerifyRainNow())
+			{
+				fail("the viewer rain pipeline did not create active drops for an installed rainy section");
+				return;
+			}
+#endif
+			Lifecycle.CheckIndex = 2;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 26:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			const auto* editor = dynamic_cast<const CViewerParticleEditor*>(Mode());
+			if (editor != nullptr && editor->PlayingForTest())
+			{
+				if (Lifecycle.CheckWait < 120)
+					return;
+				fail("Particle Stop did not stop playback");
+				return;
+			}
+			UiProbeStart("Play");
+			Lifecycle.CheckIndex = 27;
+			Lifecycle.CheckWait = 0;
+			break;
+		}
+		case 27:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			const auto* editor = dynamic_cast<const CViewerParticleEditor*>(Mode());
+			if (editor == nullptr || !editor->PlayingForTest())
+			{
+				if (Lifecycle.CheckWait < 120)
+					return;
+				fail("Particle Play did not restart playback after Stop");
+				return;
+			}
+			Msg("* [editor-checks] Particle Stop and Play have independent IDs and working playback -> PASS");
+			Lifecycle.CheckIndex = 4;
 			Lifecycle.CheckWait = 0;
 			break;
 		}

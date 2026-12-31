@@ -17,6 +17,7 @@
 
 #include "3DFluid/dx103DFluidManager.h"
 #include "ShaderResourceTraits.h"
+#include "blenders/Blender.h"
 
 #include "RenderInterfaceShared.h"
 #include "OverlayAPI/DLSSWrapper.h"
@@ -314,6 +315,19 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
+thread_local CRender* g_R4SceneContext = nullptr;
+
+CRenderSceneScope::CRenderSceneScope(CRender* Scene) : Previous(g_R4SceneContext)
+{
+	if (Scene != nullptr)
+		g_R4SceneContext = Scene;
+}
+
+CRenderSceneScope::~CRenderSceneScope()
+{
+	g_R4SceneContext = Previous;
+}
+
 IRender_interface* CRender::create_scene()
 {
 	if (IsSecondaryScene || Device.IsEditorMode())
@@ -334,13 +348,26 @@ IRender_interface* CRender::create_scene()
 	{
 		scene->create();
 	}
+	catch (const std::exception& error)
+	{
+		Msg("! R4 scene initialization failed: %s; renderer=%p secondary=%d models=%p", error.what(), scene, scene->IsSecondaryScene, scene->Models);
+		::Render = previous;
+		scene->destroy();
+		xr_delete(scene);
+		return nullptr;
+	}
 	catch (...)
 	{
+		Msg("! R4 scene initialization failed with a non-standard exception; renderer=%p secondary=%d models=%p", scene, scene->IsSecondaryScene, scene->Models);
 		::Render = previous;
+		scene->destroy();
 		xr_delete(scene);
 		return nullptr;
 	}
 	::Render = previous;
+#if defined(IXRAY_UNIT_TEST)
+	Msg("* R4 scene created: renderer=%p secondary=%d models=%p", scene, scene->IsSecondaryScene, scene->Models);
+#endif
 	return scene;
 }
 
@@ -432,6 +459,14 @@ shared_str CRender::scene_resource_name(const char* name) const
 void CRender::create()
 {
 	Engine.External.SetSkinningMode();
+	if (!Device.IsEditorMode())
+	{
+		Models = new CModelPool(!IsSecondaryScene);
+		Models->Owner = this;
+#if defined(IXRAY_UNIT_TEST)
+		Msg("* R4 model pool created: renderer=%p secondary=%d pool=%p", this, IsSecondaryScene, Models);
+#endif
+	}
 
 	if (!IsSecondaryScene)
 		Device.seqFrame.Add	(this,REG_PRIORITY_HIGH+0x12345678);
@@ -547,7 +582,6 @@ void CRender::create()
 	}
 	else
 	{
-		Models = new CModelPool(!IsSecondaryScene);
 		if (!IsSecondaryScene)
 			PSLibrary.OnCreate();
 	}
@@ -591,6 +625,10 @@ void CRender::end_scene_render()
 
 void CRender::destroy() 
 {
+	CRenderSceneScope SceneScope(this);
+#if defined(IXRAY_UNIT_TEST)
+	Msg("* R4 destroy: renderer=%p secondary=%d models=%p", this, IsSecondaryScene, Models);
+#endif
 	end_scene_render();
 	if (!IsSecondaryScene)
 	{
@@ -723,6 +761,7 @@ void CRender::reset_end() {
 
 void CRender::OnFrame()
 {
+	ResetLightSelection();
 	if (!IsSecondaryScene)
 	{
 		CKinematics::SyncTireDeformation();
@@ -746,6 +785,133 @@ void CRender::get_blender_names(xr_vector<shared_str>& names)
 		names.emplace_back(name);
 }
 
+bool CRender::GetShaderMetadata(const char* name, const char* baseTexture, SShaderMetadata& metadata)
+{
+	metadata = {};
+	if (name == nullptr || name[0] == 0 || dxRenderDeviceRender::Instance().Resources == nullptr)
+		return false;
+	CResourceManager& resources = *dxRenderDeviceRender::Instance().Resources;
+	IBlender* blender = resources._FindBlender(name);
+	metadata.Name = name;
+	metadata.Description = blender != nullptr ? blender->getComment() : "XML blend script";
+	metadata.XmlBased = blender == nullptr;
+	if (blender != nullptr)
+	{
+		metadata.SupportsLightmaps = blender->canBeLMAPped();
+		metadata.SupportsDetail = blender->canBeDetailed();
+		metadata.SupportsSteepParallax = blender->canUseSteepParallax();
+	}
+
+	ref_shader shader = resources.Create(name, baseTexture);
+	if (shader._get() == nullptr)
+		return false;
+	metadata.InputTextures = shader->InputTextures;
+	const auto appendList = [](const shared_str& source, xr_vector<xr_string>& destination)
+	{
+		xr_string current;
+		const char* text = source.c_str();
+		for (const char* cursor = text != nullptr ? text : "";; ++cursor)
+		{
+			if (*cursor != 0 && *cursor != ',')
+			{
+				current += *cursor;
+				continue;
+			}
+			if (!current.empty())
+			{
+				if (std::find(destination.begin(), destination.end(), current) == destination.end())
+					destination.push_back(current);
+				current.clear();
+			}
+			if (*cursor == 0)
+				break;
+		}
+	};
+	appendList(shader->src_constants, metadata.Constants);
+	appendList(shader->src_matrices, metadata.Matrices);
+	if (metadata.InputTextures.empty())
+	{
+		xr_vector<xr_string> input;
+		appendList(shader->src_textures, input);
+		for (const xr_string& texture : input)
+			metadata.InputTextures.emplace_back(texture.c_str());
+	}
+
+	ShaderElement* element = shader->E[0]._get();
+	if (element == nullptr)
+		element = shader->UIElement._get();
+	if (element == nullptr)
+		return true;
+	metadata.PassCount = element->passes.size();
+	const auto appendTexture = [&metadata](const SShaderTextureMetadata& texture)
+	{
+		const auto duplicate = std::find_if(metadata.Textures.begin(), metadata.Textures.end(), [&texture](const SShaderTextureMetadata& existing)
+		{
+			return existing.SourceIndex == texture.SourceIndex && existing.ResourceName == texture.ResourceName && existing.TextureName == texture.TextureName;
+		});
+		if (duplicate == metadata.Textures.end())
+			metadata.Textures.push_back(texture);
+	};
+	for (const SShaderTextureBinding& binding : element->TextureBindings)
+		appendTexture({binding.ResourceName.c_str(), binding.TextureName.c_str(), binding.SourceIndex});
+	if (element->TextureBindings.empty())
+	{
+		for (const ref_pass& passRef : element->passes)
+		{
+			const SPass* pass = passRef._get();
+			if (pass == nullptr || pass->T._get() == nullptr)
+				continue;
+			for (const auto& [stage, texture] : *pass->T._get())
+			{
+				SShaderTextureMetadata info;
+				info.TextureName = texture._get() != nullptr ? texture->cName.c_str() : "$null";
+				if (pass->constants._get() != nullptr)
+				{
+					for (const ref_constant& constant : pass->constants->table)
+					{
+						if (constant->type == RC_dx10texture && constant->samp.index == stage)
+						{
+							info.ResourceName = constant->name.c_str();
+							break;
+						}
+					}
+				}
+				appendTexture(info);
+			}
+		}
+	}
+	for (const ref_pass& passRef : element->passes)
+	{
+		const SPass* pass = passRef._get();
+		if (pass == nullptr)
+			continue;
+		if (pass->M._get() != nullptr)
+		{
+			for (const ref_matrix& matrix : *pass->M._get())
+			{
+				if (matrix._get() == nullptr || matrix->cName.size() == 0)
+					continue;
+				const xr_string matrixName = matrix->cName.c_str();
+				if (std::find(metadata.Matrices.begin(), metadata.Matrices.end(), matrixName) == metadata.Matrices.end())
+					metadata.Matrices.push_back(matrixName);
+			}
+		}
+		if (pass->constants._get() == nullptr)
+			continue;
+		for (const ref_constant& constant : pass->constants->table)
+		{
+			if (constant->handler == nullptr || constant->type == RC_dx10texture || constant->type == RC_sampler || constant->type == RC_dx11UAV)
+				continue;
+			const xr_string constantName = constant->name.c_str();
+			if (std::find(metadata.Constants.begin(), metadata.Constants.end(), constantName) == metadata.Constants.end())
+				metadata.Constants.push_back(constantName);
+		}
+	}
+	std::sort(metadata.Constants.begin(), metadata.Constants.end());
+	std::sort(metadata.Matrices.begin(), metadata.Matrices.end());
+	return true;
+}
+
 IRender_ObjectSpecific* CRender::ros_create(IRenderable* parent) {
 	if (Device.IsEditorMode())
 	{
@@ -764,6 +930,11 @@ IRenderVisual* CRender::model_Create(const char* name, IReader* data) {
 }
 
 IRenderVisual* CRender::model_CreateChild(const char* name, IReader* data) {
+	if (Models == nullptr)
+	{
+		Msg("! R4 model child requested without a model pool: renderer=%p secondary=%d name='%s'", this, IsSecondaryScene, name != nullptr ? name : "<null>");
+		return nullptr;
+	}
 	return Models->CreateChild(name, data);
 }
 
@@ -826,37 +997,31 @@ IRenderVisual* CRender::model_CreateParticles(const char* name) {
 
 RHIInputElementDesc* CRender::getVB_Format(int id, size_t* Count, bool	_alt)
 {
-	if(_alt)
+	auto& declarations = _alt ? xDC : nDC;
+	if (id < 0 || id >= int(declarations.size()))
 	{
-		*Count = xDC[id].size();
-		return xDC[id].begin();
+		if (Count != nullptr)
+			*Count = 0;
+		return nullptr;
 	}
-	*Count = nDC[id].size();
-	return nDC[id].begin();
+	if (Count != nullptr)
+		*Count = declarations[id].size();
+	return declarations[id].begin();
 }
 
 IRHIBuffer* CRender::getVB(int id, bool	_alt) {
-	if(_alt) {
-		VERIFY(id<int(xVB.size()));	
-		return xVB[id];
-	}
-	VERIFY(id<int(nVB.size()));	
-	return nVB[id];
+	const auto& buffers = _alt ? xVB : nVB;
+	return id >= 0 && id < int(buffers.size()) ? buffers[id] : nullptr;
 }
 
 IRHIBuffer* CRender::getIB(int id, bool	_alt) {
-	if(_alt) {
-		VERIFY(id<int(xIB.size()));	
-		return xIB[id];
-	}
-	VERIFY(id<int(nIB.size()));	
-	return nIB[id];
+	const auto& buffers = _alt ? xIB : nIB;
+	return id >= 0 && id < int(buffers.size()) ? buffers[id] : nullptr;
 }
 
 FSlideWindowItem* CRender::getSWI(int id)
 {
-	VERIFY(id<int(SWIs.size()));
-	return &SWIs[id];
+	return id >= 0 && id < int(SWIs.size()) ? &SWIs[id] : nullptr;
 }
 
 IRender_Light* CRender::light_create()

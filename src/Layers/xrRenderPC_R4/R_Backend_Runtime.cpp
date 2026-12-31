@@ -54,6 +54,8 @@ void CBackend::Invalidate	()
 	vb							= nullptr;
 	ib							= nullptr;
 	vb_stride					= 0;
+	vb_offset					= 0;
+	ib_offset					= 0;
 
 	state						= nullptr;
 	ctable						= nullptr;

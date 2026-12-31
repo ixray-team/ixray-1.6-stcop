@@ -1,9 +1,16 @@
 #include "stdafx.h"
 #include "r1_GlowManager.h"
 #include "r1_LightPPA.h"
+#include "WindowLighting.h"
 #include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/IGame_Actor.h"
+
+void CRender::ResetLightSelection()
+{
+	if (L_Dynamic != nullptr)
+		L_Dynamic->reset();
+}
 
 void CRender::EnsureStaticLightingResources()
 {
@@ -117,11 +124,11 @@ void CRender::render_static()
     g_pGamePersistent->Environment().RenderFlares();
     g_pGamePersistent->Environment().RenderLast();
     Target->u_setrt(Target->rt_Generic_0, nullptr, RDepth);
-    g_pGamePersistent->OnRenderPPUI_main();
+    g_pGamePersistent->OnRenderPPUI_main(!IsSecondaryScene);
     Target->u_setrt(Target->rt_Generic_1, nullptr, RDepth);
     GRHI->ClearTarget(Target->rt_Generic_1->pRT, ERTColor::Gray);
     r_dsgraph_render_distort();
-    g_pGamePersistent->OnRenderPPUI_PP();
+    g_pGamePersistent->OnRenderPPUI_PP(!IsSecondaryScene);
     Target->u_setrt(Target->rt_Back_Buffer, nullptr, nullptr);
     RCache.set_Element(Target->s_r1_distort->E[0]);
     RCache.set_Geometry(Target->FSTriangleGeom);
@@ -132,3 +139,10 @@ void CRender::render_static()
 	++StaticLightingFrameCount;
 #endif
 }
+
+#if defined(IXRAY_UNIT_TEST)
+bool CRender::GetDryGlassForTest(Fbox& box) const
+{
+	return WindowLighting::CurrentDryGlassForTest(box);
+}
+#endif

@@ -5,6 +5,7 @@
 #include <tlhelp32.h>
 #include <cstdio>
 #include <cstring>
+#include <atomic>
 #include <thread>
 
 namespace
@@ -64,7 +65,6 @@ private:
 	bool IsCurrent;
 };
 
-std::jthread StackListener;
 } // namespace
 
 bool DumpThreadStacks(const char* Path)
@@ -203,58 +203,122 @@ bool DumpThreadStacks(const char* Path)
 	return FlushFileBuffers(Report.Get()) != FALSE && HasThreads && IsWritten;
 }
 
-void StartThreadStackListener(const char* Folder)
+class CThreadStackListener final
 {
-	if (StackListener.joinable())
+public:
+	CThreadStackListener() = default;
+	CThreadStackListener(const CThreadStackListener&) = delete;
+	CThreadStackListener& operator=(const CThreadStackListener&) = delete;
+	~CThreadStackListener() { Stop(); }
+
+	void Start(const char* Folder)
 	{
-		return;
-	}
-	StackListener = std::jthread([Folder = xr_string(Folder)](std::stop_token Stop)
-								 {
-		if (!RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'J'))
+		if (Worker.joinable())
 		{
-			Msg("! Cannot register Ctrl+Shift+J for thread stacks (error %lu)", GetLastError());
 			return;
 		}
-		MSG Message;
-		while (!Stop.stop_requested())
+		StopRequested.store(false, std::memory_order_release);
+		Worker = std::thread([this, Folder = xr_string(Folder)]()
 		{
-			while (PeekMessage(&Message, nullptr, 0, 0, PM_REMOVE))
+			if (!RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, 'J'))
 			{
-				if (Message.message != WM_HOTKEY || Message.wParam != 1)
-				{
-					continue;
-				}
-				SYSTEMTIME Time;
-				GetLocalTime(&Time);
-				char Path[MAX_PATH * 2];
-				const int Length = std::snprintf(Path, sizeof(Path), "%s%sthread_stacks_%04u-%02u-%02u_%02u-%02u-%02u-%03u_%llu.txt",
-					Folder.c_str(), !Folder.empty() && (Folder.back() == '\\' || Folder.back() == '/') ? "" : "\\",
-					Time.wYear, Time.wMonth, Time.wDay, Time.wHour, Time.wMinute, Time.wSecond, Time.wMilliseconds,
-					static_cast<unsigned long long>(GetTickCount64()));
-				const bool IsPathValid = Length >= 0 && size_t(Length) < sizeof(Path);
-				const bool IsWritten = IsPathValid && DumpThreadStacks(Path);
-				char Notice[MAX_PATH * 2 + 128];
-				if (IsWritten)
-				{
-					std::snprintf(Notice, sizeof(Notice), "Thread stacks saved:\n%s", Path);
-				}
-				else
-				{
-					std::snprintf(Notice, sizeof(Notice), "Failed to capture thread stacks.%s%s", IsPathValid ? "\nReport path: " : "", IsPathValid ? Path : "");
-				}
-				MessageBoxA(nullptr, Notice, "Thread stack capture", MB_OK | MB_SETFOREGROUND | MB_TOPMOST | (IsWritten ? MB_ICONINFORMATION : MB_ICONERROR));
+				Msg("! Cannot register Ctrl+Shift+J for thread stacks (error %lu)", GetLastError());
+				return;
 			}
-			Sleep(25);
+			MSG Message;
+			while (!StopRequested.load(std::memory_order_acquire))
+			{
+				while (PeekMessage(&Message, nullptr, 0, 0, PM_REMOVE))
+				{
+					if (Message.message != WM_HOTKEY || Message.wParam != 1)
+					{
+						continue;
+					}
+					SYSTEMTIME Time;
+					GetLocalTime(&Time);
+					char Path[MAX_PATH * 2];
+					const int Length = std::snprintf(Path, sizeof(Path), "%s%sthread_stacks_%04u-%02u-%02u_%02u-%02u-%02u-%03u_%llu.txt",
+						Folder.c_str(), !Folder.empty() && (Folder.back() == '\\' || Folder.back() == '/') ? "" : "\\",
+						Time.wYear, Time.wMonth, Time.wDay, Time.wHour, Time.wMinute, Time.wSecond, Time.wMilliseconds,
+						static_cast<unsigned long long>(GetTickCount64()));
+					const bool IsPathValid = Length >= 0 && size_t(Length) < sizeof(Path);
+					const bool IsWritten = IsPathValid && DumpThreadStacks(Path);
+					char Notice[MAX_PATH * 2 + 128];
+					if (IsWritten)
+					{
+						std::snprintf(Notice, sizeof(Notice), "Thread stacks saved:\n%s", Path);
+					}
+					else
+					{
+						std::snprintf(Notice, sizeof(Notice), "Failed to capture thread stacks.%s%s", IsPathValid ? "\nReport path: " : "", IsPathValid ? Path : "");
+					}
+					MessageBoxA(nullptr, Notice, "Thread stack capture", MB_OK | MB_SETFOREGROUND | MB_TOPMOST | (IsWritten ? MB_ICONINFORMATION : MB_ICONERROR));
+				}
+				Sleep(25);
+			}
+			UnregisterHotKey(nullptr, 1);
+		});
+	}
+
+	void Stop()
+	{
+		if (!Worker.joinable())
+		{
+			return;
 		}
-		UnregisterHotKey(nullptr, 1); });
+		StopRequested.store(true, std::memory_order_release);
+		Worker.join();
+	}
+
+	bool Joinable() const { return Worker.joinable(); }
+	bool IsStopRequested() const { return StopRequested.load(std::memory_order_acquire); }
+
+private:
+	std::thread Worker;
+	std::atomic_bool StopRequested = false;
+};
+
+CThreadStackListener StackListener;
+
+void StartThreadStackListener(const char* Folder)
+{
+	StackListener.Start(Folder);
 }
 
 void StopThreadStackListener()
 {
-	if (StackListener.joinable())
-	{
-		StackListener.request_stop();
-		StackListener.join();
-	}
+	StackListener.Stop();
 }
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateThreadStackListenerForTest()
+{
+	StopThreadStackListener();
+	bool Valid = true;
+	for (u32 Iteration = 0; Iteration < 64 && Valid; ++Iteration)
+	{
+		StartThreadStackListener("");
+		if (!StackListener.Joinable())
+		{
+			Msg("! [selftest] thread stack listener was not created at iteration %u", Iteration);
+			Valid = false;
+			break;
+		}
+		Sleep(1);
+		if (StackListener.IsStopRequested())
+		{
+			Msg("! [selftest] thread stack listener was requested to stop before shutdown at iteration %u", Iteration);
+			Valid = false;
+			break;
+		}
+		StopThreadStackListener();
+		StopThreadStackListener();
+		Valid = !StackListener.Joinable();
+	}
+	StopThreadStackListener();
+	string_path Folder;
+	FS.update_path(Folder, "$logs$", "");
+	StartThreadStackListener(Folder);
+	return Valid;
+}
+#endif

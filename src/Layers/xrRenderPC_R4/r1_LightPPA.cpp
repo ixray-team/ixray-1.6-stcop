@@ -59,7 +59,8 @@ void CLightR_Manager::render_point	(u32 _priority)
 		RCache.set_c("L_dynamic_color", L->color.r * clampr(lc_scale, 0.f, 1.f), L->color.g * clampr(lc_scale, 0.f, 1.f), L->color.b * clampr(lc_scale, 0.f, 1.f), 1.f);
 		RCache.set_c("L_dynamic_xform", L_texgen);
 
-		VERIFY										(L->SpatialComponent->sector);
+		if (L->SpatialComponent->sector == nullptr)
+			continue;
 		if( _priority == 1)
 			RImplementation.r_pmask						(false,true);
 
@@ -130,7 +131,12 @@ void CLightR_Manager::render_spot	(u32 _priority)
 		RCache.set_c("L_dynamic_color", L->color.r * clampr(lc_scale, 0.f, 1.f), L->color.g * clampr(lc_scale, 0.f, 1.f), L->color.b * clampr(lc_scale, 0.f, 1.f), 1.f);
 		RCache.set_c("L_dynamic_xform", L_texgen);
 
-		VERIFY(L->SpatialComponent->sector);
+#if defined(IXRAY_UNIT_TEST)
+		if (BeforeSpotSectorCheckForTest != nullptr)
+			BeforeSpotSectorCheckForTest(L);
+#endif
+		if (L->SpatialComponent->sector == nullptr)
+			continue;
 		
 		if (_priority == 1)
 			RImplementation.r_pmask(false, true);
@@ -205,3 +211,41 @@ CLightR_Manager::CLightR_Manager	()
 CLightR_Manager::~CLightR_Manager	()
 {
 }
+
+void CLightR_Manager::reset()
+{
+	selected_point.clear();
+	selected_spot.clear();
+}
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateStaticLightDeactivationForTest()
+{
+	light* Source = RImplementation.Lights.Create();
+	if (Source == nullptr)
+		return false;
+	Source->set_type(IRender_Light::SPOT);
+	Source->set_range(16.f);
+	Source->set_position(Device.vCameraPosition);
+	Source->set_active(true);
+	Source->SpatialComponent->spatial_updatesector();
+	if (Source->SpatialComponent->sector == nullptr)
+	{
+		Source->destroy(false);
+		Msg("! [selftest] static light deactivation requires a valid sector");
+		return false;
+	}
+
+	CLightR_Manager Manager;
+	Manager.add(Source);
+	Manager.BeforeSpotSectorCheckForTest = [](light* Selected)
+	{
+		Selected->set_active(false);
+	};
+	Manager.render_spot(1);
+	const bool Deactivated = !Source->get_active();
+	Manager.reset();
+	Source->destroy(false);
+	return Deactivated;
+}
+#endif

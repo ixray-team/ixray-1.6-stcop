@@ -46,6 +46,20 @@ namespace RuntimeTerrainSceneDetail
 	};
 	static_assert(sizeof(SStaticVertex) == 32);
 
+	struct SUvPreviewVertex
+	{
+		Fvector	Pos;
+		u32		Norm;
+		u32		Tang;
+		u32		Binorm;
+		u32		Color;
+		s16		U;
+		s16		V;
+		s16		LightU;
+		s16		LightV;
+	};
+	static_assert(sizeof(SUvPreviewVertex) == 36);
+
 	// Signed normalized component into a UNORM byte (same packing as q_N in
 	// SkeletonX.cpp; the shader recovers it with unpack_bx4).
 	u8 PackSigned(float v)
@@ -267,6 +281,149 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 	Msg("* CRender: runtime terrain scene created (%u verts, %u tris, texture '%s')", vertCount, indexCount / 3, texture);
 	return visual;
 }
+
+IRenderVisual* CRender::CreateUvPreviewQuad(IRenderRuntimeBufferAllocator* bufferAllocator, SRuntimeBufferSlice& vertexSlice, SRuntimeBufferSlice& indexSlice)
+{
+	vertexSlice = {};
+	indexSlice = {};
+	if (g_dedicated_server)
+		return nullptr;
+
+	RuntimeTerrainSceneDetail::SUvPreviewVertex vertices[4] = {};
+	const Fvector positions[] = { {-1.f, -1.f, 0.f}, {-1.f, 1.f, 0.f}, {1.f, 1.f, 0.f}, {1.f, -1.f, 0.f} };
+	for (u32 index = 0; index < std::size(vertices); ++index)
+	{
+		RuntimeTerrainSceneDetail::SUvPreviewVertex& vertex = vertices[index];
+		vertex.Pos = positions[index];
+		const Fvector normal = {0.f, 0.f, -1.f};
+		const u32 hemi = u32(clampr(iFloor((normal.y * 0.5f + 0.5f) * 255.f), 0, 255));
+		vertex.Norm = color_rgba(RuntimeTerrainSceneDetail::PackSigned(normal.x), RuntimeTerrainSceneDetail::PackSigned(normal.y), RuntimeTerrainSceneDetail::PackSigned(normal.z), hemi);
+		vertex.Tang = color_rgba(RuntimeTerrainSceneDetail::PackSigned(1.f), RuntimeTerrainSceneDetail::PackSigned(0.f), RuntimeTerrainSceneDetail::PackSigned(0.f), 0);
+		vertex.Binorm = color_rgba(RuntimeTerrainSceneDetail::PackSigned(0.f), RuntimeTerrainSceneDetail::PackSigned(1.f), RuntimeTerrainSceneDetail::PackSigned(0.f), 0);
+		vertex.Color = color_rgba(0, 0, 0, 255);
+		vertex.U = RuntimeTerrainSceneDetail::PackTexcoord((vertex.Pos.x + 1.f) * 0.5f);
+		vertex.V = RuntimeTerrainSceneDetail::PackTexcoord((1.f - vertex.Pos.y) * 0.5f);
+		vertex.LightU = 0;
+		vertex.LightV = 0;
+	}
+	const u16 indices[] = {0, 1, 2, 0, 2, 3};
+
+	xr_unique_ptr<Fvisual> visual = xr_make_unique<Fvisual>();
+	visual->Type = MT_NORMAL;
+	visual->dbg_name = "viewer_uv_quad";
+	if (bufferAllocator != nullptr)
+	{
+		vertexSlice = bufferAllocator->Allocate(vertices, sizeof(vertices), false);
+		indexSlice = bufferAllocator->Allocate(indices, sizeof(indices), true);
+		if (vertexSlice.Buffer == nullptr || vertexSlice.Offset == u32(-1) || indexSlice.Buffer == nullptr || indexSlice.Offset == u32(-1))
+		{
+			bufferAllocator->Release(vertexSlice);
+			bufferAllocator->Release(indexSlice);
+			vertexSlice = {};
+			indexSlice = {};
+			return nullptr;
+		}
+		visual->p_rm_Vertices = vertexSlice.Buffer;
+		visual->p_rm_Vertices->AddRef();
+		visual->p_rm_Indices = indexSlice.Buffer;
+		visual->p_rm_Indices->AddRef();
+		visual->vBase = 0;
+		visual->iBase = 0;
+	}
+	else
+	{
+		if (!RHIUtils::CreateVertexBuffer(&visual->p_rm_Vertices, vertices, sizeof(vertices)) || !RHIUtils::CreateIndexBuffer(&visual->p_rm_Indices, indices, sizeof(indices)))
+			return nullptr;
+		visual->vBase = 0;
+		visual->iBase = 0;
+	}
+	visual->vCount = std::size(vertices);
+	visual->iCount = std::size(indices);
+	visual->dwPrimitives = visual->iCount / 3;
+
+	RHIInputElementDesc declaration[] =
+	{
+		{ "POSITION", 0, ERHI_FORMAT::R32G32B32_FLOAT, 0, 0, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "NORMAL", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 12, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "TANGENT", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 16, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "BINORMAL", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 20, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "COLOR", 0, ERHI_FORMAT::R8G8B8A8_UNORM, 0, 24, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "TEXCOORD", 0, ERHI_FORMAT::R16G16_SINT, 0, 28, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+		{ "TEXCOORD", 1, ERHI_FORMAT::R16G16_SINT, 0, 32, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 },
+	};
+	visual->rm_geom.create(declaration, std::size(declaration), visual->p_rm_Vertices, visual->p_rm_Indices,
+		bufferAllocator != nullptr ? vertexSlice.Offset : 0, bufferAllocator != nullptr ? indexSlice.Offset : 0);
+	visual->vis.box.min.set(-1.f, -1.f, 0.f);
+	visual->vis.box.max.set(1.f, 1.f, 0.f);
+	visual->vis.box.getsphere(visual->vis.sphere.P, visual->vis.sphere.R);
+	const char* texture = "ed\\ed_not_existing_texture";
+	visual->shader.create("def_shaders\\def_vertex", texture);
+	visual->shader_name = "def_shaders\\def_vertex";
+	visual->orig_shader_name = visual->shader_name;
+	visual->texture_name = texture;
+	visual->orig_texture_name = visual->texture_name;
+	return visual->shader._get() != nullptr ? visual.release() : nullptr;
+}
+
+#if defined(IXRAY_UNIT_TEST)
+bool CRender::GetRuntimeGeometryLayoutForTest(IRenderVisual* visual, SRuntimeGeometryLayout& layout)
+{
+	const IRender_Mesh* mesh = dynamic_cast<const IRender_Mesh*>(visual);
+	if (mesh == nullptr || !mesh->rm_geom)
+		return false;
+	layout.VertexBase = mesh->vBase;
+	layout.VertexCount = mesh->vCount;
+	layout.VertexStride = mesh->rm_geom->vb_stride;
+	layout.VertexOffset = mesh->rm_geom->vb_offset;
+	layout.IndexBase = mesh->iBase;
+	layout.IndexCount = mesh->iCount;
+	layout.IndexOffset = mesh->rm_geom->ib_offset;
+	return true;
+}
+bool CRender::ValidateShaderFallbackForTest()
+{
+	CRender probe;
+	xr_atomic_u32 ScopedWorkers = 0;
+	xr_parallel_for(size_t(0), size_t(4), [&](size_t)
+	{
+		CRenderSceneScope Scope(&probe);
+		if (&CRender::Current() == &probe && probe.getPortal(-1) == nullptr && probe.getPortal(0) == nullptr)
+			ScopedWorkers++;
+	});
+	const ref_shader negative = probe.getShader(-1);
+	const ref_shader missing = probe.getShader(0);
+	size_t count = 1;
+	constexpr char RetryName[] = "__ixray_missing_model_for_retry__";
+	CModelPool RetryPool(false);
+	RetryPool.Owner = this;
+	CModelPool::ModelEntry* Failed = new CModelPool::ModelEntry();
+	Failed->Name = RetryName;
+	Failed->Refs = 1;
+	Failed->IsReady.store(true, std::memory_order_release);
+	RetryPool.Models.emplace(Failed->Name, Failed);
+	if (CModelPool::IsAsyncLoadEnabled())
+	{
+		RetryPool.Request(RetryName, EModelRequestPriority::Normal);
+		RetryPool.WaitRequests();
+	}
+	else
+	{
+		RetryPool.AcquireBase(RetryName, nullptr)->Refs--;
+	}
+	dxRender_Visual* Loaded = Failed->Model;
+	bool RetrySucceeded = Failed->IsReady.load(std::memory_order_acquire) && Loaded != nullptr && Failed->Refs == 1;
+	if (CModelPool::IsAsyncLoadEnabled())
+	{
+		RetryPool.Request(RetryName, EModelRequestPriority::Normal);
+		RetryPool.WaitRequests();
+		RetrySucceeded = RetrySucceeded && Failed->Model == Loaded && Failed->Refs == 1;
+	}
+	return RetrySucceeded && ScopedWorkers == 4 && negative._get() != nullptr && missing._get() != nullptr && negative._get() == missing._get() && probe.getVisual(-1) == nullptr &&
+		probe.getVB(-1) == nullptr && probe.getIB(-1) == nullptr && probe.getVB(0) == nullptr && probe.getIB(0) == nullptr &&
+		probe.getVB_Format(-1, &count) == nullptr && count == 0 && probe.getVB_Base(-1) == 0 && probe.getIB_Base(-1) == 0 && probe.getSWI(-1) == nullptr &&
+		probe.getVB_Format(0, &count) == nullptr && count == 0 && probe.getVB_Base(0) == 0 && probe.getIB_Base(0) == 0 && probe.getSWI(0) == nullptr;
+}
+#endif
 
 void CRender::DestroyRuntimeTerrainScene()
 {

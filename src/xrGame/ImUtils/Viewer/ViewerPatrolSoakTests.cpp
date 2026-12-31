@@ -235,6 +235,14 @@ void ImUtils::Viewer::CViewerSession::StartPatrolSoakTest(const char* args)
 	}
 	if (!IsActive() || ActivePreset().EditorKind != EViewerEditorKind::LevelSandbox)
 	{
+		if (ViewerState.Session == EViewerSessionState::Starting || Requests.Contains(EViewerRequest::StartSession))
+		{
+			PatrolSoak = {};
+			PatrolSoak.Active = true;
+			PatrolSoak.DwellTicks = u32(clampr(seconds, 1, 120) * 60);
+			Msg("* [patrol-soak] start deferred until the requested level sandbox is active");
+			return;
+		}
 		Msg("! [patrol-soak] an active level sandbox is required; no substitute viewer was started");
 		if (AutorunDone)
 			Console->Execute("quit");
@@ -279,7 +287,7 @@ void ImUtils::Viewer::CViewerSession::FinishPatrolSoakTest(bool passed, const ch
 
 void ImUtils::Viewer::CViewerSession::TickPatrolSoakTest()
 {
-	if (!PatrolSoak.Active)
+	if (!PatrolSoak.Active || ViewerState.Session == EViewerSessionState::Starting || Requests.Contains(EViewerRequest::StartSession))
 		return;
 	CPrimaryEditorContextGuard primaryContext;
 	if (!IsActive() || ActivePreset().EditorKind != EViewerEditorKind::LevelSandbox)

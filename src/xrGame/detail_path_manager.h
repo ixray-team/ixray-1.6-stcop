@@ -155,6 +155,7 @@ private:
 
 private:
 			void	update_distance_to_target	();
+			void	RejectInaccessibleDestination	(const Fvector& dest_position);
 
 protected:
 			void	build_path					(const xr_vector<u32> &level_path, u32 intermediate_index);

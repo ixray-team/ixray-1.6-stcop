@@ -80,22 +80,39 @@ namespace ImUtils::Viewer
 			return definition;
 		}
 
+		bool InputText(const char* label, xr_string& value)
+		{
+			if (value.capacity() < 256)
+				value.reserve(256);
+			auto Resize = [](ImGuiInputTextCallbackData* data)
+			{
+				if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
+				{
+					xr_string* String = static_cast<xr_string*>(data->UserData);
+					String->resize(data->BufTextLen);
+					data->Buf = String->data();
+				}
+				return 0;
+			};
+			return ImGui::InputText(label, value.data(), value.capacity() + 1, ImGuiInputTextFlags_CallbackResize, Resize, &value);
+		}
+
 		void ResolveFile(const char* path, string_path& result)
 		{
+			result[0] = 0;
 			if (path == nullptr || path[0] == 0)
-			{
-				result[0] = 0;
 				return;
-			}
 			if (strchr(path, ':') != nullptr || strchr(path, '/') != nullptr || strchr(path, '\\') != nullptr)
 			{
-				xr_strcpy(result, path);
+				if (strlen(path) < sizeof(result))
+					xr_strcpy(result, path);
 				return;
 			}
 			xr_string relative = xr_string("particle_editor\\") + path;
 			if (strext(relative.c_str()) == nullptr)
 				relative += ".pe";
-			FS.update_path(result, _app_data_root_, relative.c_str());
+			if (relative.size() < sizeof(result))
+				FS.update_path(result, _app_data_root_, relative.c_str());
 		}
 	}
 
@@ -156,15 +173,27 @@ namespace ImUtils::Viewer
 	{
 		if (LoopPreview && Effect != nullptr && !Effect->IsPlaying())
 			Effect->Play(false);
+		if (PreviewEffect != nullptr && !PreviewEffect->IsPlaying())
+			PreviewEffect->Play(false);
 		if (Effect != nullptr && Device.dwTimeGlobal >= NextStatsMs)
 		{
 			NextStatsMs = Device.dwTimeGlobal + 1000;
-			Msg("* Particle Editor: '%s' playing=%d sprites=%u rate=%.2f scale=%.2f", EffectName, Effect->IsPlaying(), Effect->GetSpriteCount(), SourceRate, Scale);
+			Msg("* Particle Editor: '%s' playing=%d sprites=%u rate=%.2f scale=%.2f", EffectName.c_str(), Effect->IsPlaying(), Effect->GetSpriteCount(), SourceRate, Scale);
 		}
 	}
 
 	void CViewerParticleEditor::OnExit(CViewerSession& session)
 	{
+		StopPreviewEffect(session);
+		PreviewRenderer.Shutdown();
+		TexturePreview.Reset();
+		RequestedEffect.clear();
+		PreviewFailed = false;
+		PreviewPasses = 0;
+		PreviewCamera.Valid = false;
+#if defined(IXRAY_UNIT_TEST)
+		PreviewNeedBaseline = false;
+#endif
 		StopEffect(session);
 		ReleaseDefinition(*EditorSession);
 		CViewerEditor::OnExit(session);
@@ -203,16 +232,16 @@ namespace ImUtils::Viewer
 		Definition->SetMaxParticles(MaximumParticles);
 		Definition->SetTimeLimit(TimeLimit);
 		Definition->DestroyShader();
-		Definition->SetSprite(ShaderName, TextureName);
+		Definition->SetSprite(ShaderName.c_str(), TextureName.c_str());
 		Definition->CreateShader();
 
-		Effect = xr_make_shared<CParticlesObject>(EffectName[0] != 0 ? EffectName : "viewer_particle", false, false);
+		Effect = xr_make_shared<CParticlesObject>("", false, false);
 		Effect->renderable.visual = session.SceneRenderer()->model_CreateParticleDefinition(Definition);
 		Effect->LevelContext = { session.GetLevel(), session.GetLevel()->Services.Spatial };
 		IParticleCustom* visual = Effect->renderable.visual != nullptr ? Effect->renderable.visual->dcast_ParticleCustom() : nullptr;
 		if (visual == nullptr)
 		{
-			Msg("! Particle Editor: no visual was compiled for '%s'", EffectName);
+			Msg("! Particle Editor: no visual was compiled for '%s'", EffectName.c_str());
 			StopEffect(session);
 			return;
 		}
@@ -231,6 +260,23 @@ namespace ImUtils::Viewer
 		Effect->Play(false);
 	}
 
+	void CViewerParticleEditor::ApplyDefinition(CViewerSession& session, IParticleDefinition* definition, bool rebuildVisual)
+	{
+		StopEffect(session);
+		ReleaseDefinition(session);
+		Definition = definition;
+		EffectName = Definition->Name() != nullptr ? Definition->Name() : "";
+		const shared_str& shader = Definition->GetShaderName();
+		const shared_str& texture = Definition->GetTextureName();
+		ShaderName = shader.c_str() != nullptr ? shader.c_str() : "";
+		TextureName = texture.c_str() != nullptr ? texture.c_str() : "";
+		MaximumParticles = Definition->GetMaxParticles();
+		TimeLimit = Definition->HasTimeLimit() ? Definition->GetTimeLimit() : 4.f;
+		SourceRate = -1.f;
+		if (rebuildVisual)
+			Rebuild(session);
+	}
+
 	bool CViewerParticleEditor::LoadEffect(CViewerSession& session, const char* name)
 	{
 		if (name == nullptr || name[0] == 0)
@@ -244,15 +290,7 @@ namespace ImUtils::Viewer
 		IParticleDefinition* clone = ViewerParticleDetail::LoadDefinition(session, reader);
 		if (clone == nullptr)
 			return false;
-		ReleaseDefinition(*EditorSession);
-		Definition = clone;
-		xr_strcpy(EffectName, Definition->Name());
-		xr_strcpy(ShaderName, Definition->GetShaderName().c_str());
-		xr_strcpy(TextureName, Definition->GetTextureName().c_str());
-		MaximumParticles = Definition->GetMaxParticles();
-		TimeLimit = Definition->HasTimeLimit() ? Definition->GetTimeLimit() : 4.f;
-		SourceRate = -1.f;
-		Rebuild(session);
+		ApplyDefinition(session, clone);
 		return CommitHistory("load effect");
 	}
 
@@ -260,6 +298,11 @@ namespace ImUtils::Viewer
 	{
 		string_path resolved;
 		ViewerParticleDetail::ResolveFile(path, resolved);
+		if (resolved[0] == 0)
+		{
+			Msg("! Particle Editor: effect path is empty or too long");
+			return false;
+		}
 		IReader* reader = FS.r_open(resolved);
 		if (reader == nullptr)
 		{
@@ -270,15 +313,7 @@ namespace ImUtils::Viewer
 		FS.r_close(reader);
 		if (clone == nullptr)
 			return false;
-		ReleaseDefinition(*EditorSession);
-		Definition = clone;
-		xr_strcpy(EffectName, Definition->Name());
-		xr_strcpy(ShaderName, Definition->GetShaderName().c_str());
-		xr_strcpy(TextureName, Definition->GetTextureName().c_str());
-		MaximumParticles = Definition->GetMaxParticles();
-		TimeLimit = Definition->HasTimeLimit() ? Definition->GetTimeLimit() : 4.f;
-		SourceRate = -1.f;
-		Rebuild(session);
+		ApplyDefinition(session, clone);
 		return CommitHistory("load file");
 	}
 
@@ -288,6 +323,8 @@ namespace ImUtils::Viewer
 			return false;
 		string_path resolved;
 		ViewerParticleDetail::ResolveFile(path, resolved);
+		if (resolved[0] == 0)
+			return false;
 		IWriter* writer = FS.w_open(resolved);
 		if (writer == nullptr)
 			return false;
@@ -299,10 +336,33 @@ namespace ImUtils::Viewer
 
 	bool CViewerParticleEditor::EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value)
 	{
+		if (command == EViewerEditorCommand::ScenePreview)
+		{
+			const char* name = argument != nullptr && argument[0] == 'p' && argument[1] == ':' ? argument + 2 : nullptr;
+			if (name == nullptr || name[0] == 0)
+			{
+				StopPreviewEffect(session);
+				RequestedEffect.clear();
+				PreviewFailed = false;
+#if defined(IXRAY_UNIT_TEST)
+				PreviewNeedBaseline = false;
+#endif
+				return true;
+			}
+			if (RequestedEffect == name)
+				return true;
+			StopPreviewEffect(session);
+			RequestedEffect = name;
+			PreviewFailed = false;
+#if defined(IXRAY_UNIT_TEST)
+			PreviewNeedBaseline = true;
+#endif
+			return true;
+		}
 		switch (command)
 		{
 		case EViewerEditorCommand::Load:
-			return argument != nullptr && 0 == _stricmp(argument, "file") ? LoadFile(session, EffectName) : LoadEffect(session, argument != nullptr ? argument : EffectName);
+			return argument != nullptr && 0 == _stricmp(argument, "file") ? LoadFile(session, EffectName.c_str()) : LoadEffect(session, argument != nullptr ? argument : EffectName.c_str());
 		case EViewerEditorCommand::Play:
 			LoopPreview = true;
 			if (Effect == nullptr)
@@ -315,16 +375,18 @@ namespace ImUtils::Viewer
 			StopEffect(session, false);
 			return true;
 		case EViewerEditorCommand::Save:
-			return SaveFile(session, argument != nullptr ? argument : EffectName);
+			return SaveFile(session, argument != nullptr ? argument : EffectName.c_str());
 		case EViewerEditorCommand::SetParameter:
 			if (argument != nullptr && 0 == _stricmp(argument, "rate") && value >= 0.f)
 				SourceRate = value;
 			else if (argument != nullptr && 0 == _stricmp(argument, "scale") && value > 0.f)
 				Scale = value;
 			else if (argument != nullptr && 0 == strncmp(argument, "texture ", 8))
-				xr_strcpy(TextureName, argument + 8);
+				TextureName = argument + 8;
 			else if (argument != nullptr && 0 == strncmp(argument, "shader ", 7))
-				xr_strcpy(ShaderName, argument + 7);
+				ShaderName = argument + 7;
+			if (TextureName.empty())
+				TexturePreview.Reset();
 			Rebuild(session);
 			return CommitHistory("edit effect");
 		case EViewerEditorCommand::Reset:
@@ -364,14 +426,8 @@ namespace ImUtils::Viewer
 		IParticleDefinition* clone = ViewerParticleDetail::LoadDefinition(*EditorSession, state);
 		if (clone == nullptr)
 			return false;
-		ReleaseDefinition(*EditorSession);
-		Definition = clone;
-		xr_strcpy(EffectName, Definition->Name());
-		xr_strcpy(ShaderName, Definition->GetShaderName().c_str());
-		xr_strcpy(TextureName, Definition->GetTextureName().c_str());
-		MaximumParticles = Definition->GetMaxParticles();
+		ApplyDefinition(*EditorSession, clone, false);
 		TimeLimit = Definition->GetTimeLimit();
-		SourceRate = -1.f;
 		return true;
 	}
 
@@ -384,17 +440,37 @@ namespace ImUtils::Viewer
 	{
 		if (!ImGui::CollapsingHeader("Particle effect", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
-		ParticleBrowser.Draw("Installed particle effects", EffectName, Effect != nullptr ? session.Renderer.ViewSRV() : nullptr,
-			[&session](const char* name) { session.RequestEditorCommand(EViewerEditorCommand::Load, name); });
-		ImGui::TextDisabled("The preview is a live particle simulation on this viewer's scene.");
-		ImGui::InputText("Effect name", EffectName, sizeof(EffectName));
+		ParticleBrowser.Draw("Installed particle effects", EffectName.c_str(),
+			[&session](const char* name) { session.RequestEditorCommand(EViewerEditorCommand::Load, name); },
+			[this, &session](const char* name) { DrawEffectTooltip(session, name); },
+			[&session](const char* name, bool chosen) { session.UiProbeObserve(name, chosen); });
+		ImGui::TextDisabled("Hover an installed effect for its live scene preview in a tooltip.");
+		ViewerParticleDetail::InputText("Effect name", EffectName);
 		if (ImGui::Button("Load installed effect"))
-			session.RequestEditorCommand(EViewerEditorCommand::Load, EffectName);
+			session.RequestEditorCommand(EViewerEditorCommand::Load, EffectName.c_str());
 		ImGui::SameLine();
 		if (ImGui::Button("Open .pe file"))
 			session.RequestEditorCommand(EViewerEditorCommand::Load, "file");
-		ImGui::InputText("Shader", ShaderName, sizeof(ShaderName));
-		ImGui::InputText("Texture", TextureName, sizeof(TextureName));
+		ViewerParticleDetail::InputText("Shader", ShaderName);
+		const float clearWidth = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.f;
+		const float labelWidth = ImGui::CalcTextSize("Texture").x;
+		const float spacing = ImGui::GetStyle().ItemSpacing.x;
+		ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - clearWidth - labelWidth - 2.f * spacing));
+		ViewerParticleDetail::InputText("Texture", TextureName);
+		session.UiProbeObserve("Texture", false);
+		if (!TextureName.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::BeginTooltip())
+		{
+			TextureAssetPreview::DrawPreview(TexturePreview, session.SceneRenderer(), TextureName.c_str(), float(AssetPreviewSize));
+			ImGui::EndTooltip();
+		}
+		ImGui::SameLine();
+		ImGui::BeginDisabled(TextureName.empty());
+		const bool clearTexture = ImGui::SmallButton("Clear##ParticleTexture");
+		session.UiProbeObserve("Clear texture", clearTexture);
+		if (clearTexture)
+			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "texture ");
+		ImGui::EndDisabled();
+		ImGui::TextDisabled("Hover the texture field for its image, resolution, format, compression and file metadata.");
 		ImGui::InputInt("Maximum particles", &MaximumParticles);
 		ImGui::DragFloat("Time limit (seconds)", &TimeLimit, 0.05f, 0.05f, 3600.f);
 		ImGui::DragFloat("Scale", &Scale, 0.01f, 0.01f, 100.f);
@@ -407,10 +483,12 @@ namespace ImUtils::Viewer
 		if (play)
 			session.RequestEditorCommand(EViewerEditorCommand::Play);
 		ImGui::SameLine();
-		if (ImGui::Button("Stop"))
+		const bool stop = ImGui::Button("Stop##ParticleEffect");
+		session.UiProbeObserve("Stop", stop);
+		if (stop)
 			session.RequestEditorCommand(EViewerEditorCommand::Stop);
 		if (ImGui::Button("Save .pe under $appdata$"))
-			session.RequestEditorCommand(EViewerEditorCommand::Save, EffectName);
+			session.RequestEditorCommand(EViewerEditorCommand::Save, EffectName.c_str());
 		ImGui::SameLine();
 		if (ImGui::Button("Exercise history"))
 			session.RequestEditorCommand(EViewerEditorCommand::TestHistory);

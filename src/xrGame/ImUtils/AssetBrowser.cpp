@@ -51,6 +51,12 @@ void CBrowser::Refresh(IRender_interface* renderer)
 	else if (Kind == EKind::Textures)
 	{
 		AssetBrowserDetail::AddFiles(Entries, _game_textures_, "*.dds");
+		for (SEntry& entry : Entries)
+		{
+			const char* extension = strext(entry.Path.c_str());
+			if (extension != nullptr)
+				entry.Path.resize(size_t(extension - entry.Path.c_str()));
+		}
 	}
 	else if (Kind == EKind::Particles && Renderer != nullptr && Renderer->particle_library() != nullptr)
 	{

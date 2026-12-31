@@ -13,8 +13,8 @@ public:
 
 
 	virtual bool					OnRenderPPUI_query	() { return false; };	// should return true if we want to have second function called
-	virtual void					OnRenderPPUI_main	() {};
-	virtual void					OnRenderPPUI_PP		() {};
+	virtual void					OnRenderPPUI_main	(bool = true) override {};
+	virtual void					OnRenderPPUI_PP		(bool = true) override {};
 
 	virtual	void					OnAppStart			();
 	virtual void					OnAppEnd			();

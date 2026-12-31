@@ -391,3 +391,33 @@ void CKinematics::TransferTires(const Fmatrix& World, const CBoneInstance* Pose,
 		}
 	}
 }
+
+#if defined(IXRAY_UNIT_TEST)
+void CKinematics::ReadTireTestStats(TireTestStats& Stats) const
+{
+	if (!Tires)
+		return;
+	xrCriticalSectionGuard Guard(Tires->Mutex);
+	Stats.BoundWheels = u32(Tires->Wheels.size());
+	Stats.RenderGeneration = Tires->Generation;
+	Stats.CurrentGeneration = g_TireContactGeneration.load(std::memory_order_relaxed);
+	Stats.PoseFrame = Tires->PoseFrame;
+	for (const auto& Tire : Tires->Wheels)
+	{
+		if (Tire.Contacts.Generation != 0 && Tire.Contacts.Generation == Tires->Generation && Tire.Contacts.Planes[0].Normal.square_magnitude() > EPS)
+			++Stats.ContactWheels;
+		if (Tire.Patches[0].Compression > EPS_S || Tire.Patches[1].Compression > EPS_S)
+			++Stats.DeformedWheels;
+	}
+	for (auto* Child : children)
+	{
+		auto* Mesh = static_cast<CSkeletonX*>(Child);
+		if (Mesh->DryGlass.min.x != Mesh->DryGlass.max.x)
+			++Stats.DryGlassSurfaces;
+		if (xr_strcmp(Mesh->getCompiledShaderName().c_str(), "models\\window") == 0)
+			++Stats.WindowSurfaces;
+		if (xr_strcmp(Mesh->getCompiledShaderName().c_str(), "models\\dashboard_needle") == 0)
+			++Stats.GaugeSurfaces;
+	}
+}
+#endif

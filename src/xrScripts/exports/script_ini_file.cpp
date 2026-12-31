@@ -272,7 +272,12 @@ void CScriptIniFile::remove_line(const char* S, const char* L)
 
 void CScriptIniFile::close()
 {
-    inherited::Destroy(this);
+	if (CacheOwner != nullptr)
+	{
+		CacheOwner->ReleaseCachedIni(this);
+		return;
+	}
+	inherited::Destroy(this);
 }
 
 u32 CScriptIniFile::section_count()

@@ -16,6 +16,10 @@
 #include "SkeletonX.h"
 #include "FHierrarhyVisual.h"
 #include "SkeletonAnimated.h"
+#include "../../xrCore/FS.h"
+#include "../../xrEngine/x_ray.h"
+#include "../../xrEngine/SkeletonMotions.h"
+#include "../../xrEngine/Fmesh.h"
 
 namespace ModelPoolDetail
 {
@@ -125,6 +129,8 @@ dxRender_Visual* CModelPool::Instance_Create(u32 type)
 	}
 	R_ASSERT	(V);
 	V->Type		= type;
+	if (IKinematicsAnimated* Animated = V->dcast_PKinematicsAnimated())
+		Animated->SetMotionsContainer(Motions);
 	return		V;
 }
 
@@ -188,7 +194,8 @@ void CModelPool::Request(const char* name, EModelRequestPriority Priority)
 	const shared_str Key = Name;
 	{
 		xrSRWLockGuard Guard(ModelsLock, true);
-		if (Models.find(Key) != Models.end())
+		const auto It = Models.find(Key);
+		if (It != Models.end() && (!It->second->IsReady.load(std::memory_order_acquire) || It->second->Model != nullptr))
 			return;
 	}
 	const u32 MaxLoaders = BackgroundLoad::WorkerCount();
@@ -373,12 +380,17 @@ CModelPool::ModelEntry* CModelPool::AcquireBase(const char* Name, IReader* Data)
 
 	if (!IsOwner)
 	{
-		if (!Entry->IsReady.load(std::memory_order_acquire))
+		if (Entry->IsReady.load(std::memory_order_acquire) && Entry->Model != nullptr)
+			return Entry;
+		bool ExpectedReady = true;
+		if (!Entry->IsReady.compare_exchange_strong(ExpectedReady, false, std::memory_order_acq_rel, std::memory_order_acquire))
 		{
 			PROF_EVENT("CModelPool: wait for a pending load");
 			xrCriticalSectionGuard Wait(Entry->LoadGuard);
+			return Entry;
 		}
-		return Entry;
+		Entry->LoadGuard.Enter();
+		IsOwner = true;
 	}
 
 	dxRender_Visual* V = nullptr;
@@ -430,6 +442,7 @@ void CModelPool::WaitAll()
 
 dxRender_Visual* CModelPool::Instance_Load(const char* InputName)
 {
+	CRenderSceneScope SceneScope(Owner);
 	ActivateMotions();
 	PROF_EVENT(__FUNCTION__);
 	PROF_EVENT_DYNAMIC(InputName ? InputName : "<unnamed>");
@@ -465,12 +478,19 @@ dxRender_Visual* CModelPool::Instance_Load(const char* InputName)
 	dxRender_Visual* V = Instance_Create(H.type);
 	V->Load(N, data, 0);
 	FS.r_close(data);
+	if (IRender_Mesh* mesh = dynamic_cast<IRender_Mesh*>(V); mesh != nullptr && !mesh->rm_geom && mesh->vCount != 0)
+	{
+		V->Release();
+		xr_delete(V);
+		return nullptr;
+	}
 	g_pGamePersistent->RegisterModel(V);
 	return V;
 }
 
 dxRender_Visual* CModelPool::Instance_Load(const char* name, IReader* data)
 {
+	CRenderSceneScope SceneScope(Owner);
 	ActivateMotions();
 	PROF_EVENT(__FUNCTION__);
 	PROF_EVENT_DYNAMIC(name ? name : "<unnamed>");
@@ -482,6 +502,12 @@ dxRender_Visual* CModelPool::Instance_Load(const char* name, IReader* data)
 	}
 	dxRender_Visual* V = Instance_Create(H.type);
 	V->Load(name, data, 0);
+	if (IRender_Mesh* mesh = dynamic_cast<IRender_Mesh*>(V); mesh != nullptr && !mesh->rm_geom && mesh->vCount != 0)
+	{
+		V->Release();
+		xr_delete(V);
+		return nullptr;
+	}
 	return V;
 }
 
@@ -530,8 +556,8 @@ void CModelPool::Destroy()
 		xr_delete(Entry);
 	}
 
-	// cleanup motions container
-	g_pMotionsContainer->clean(true);
+	if (Motions != nullptr)
+		Motions->clean(true);
 }
 
 CModelPool::CModelPool(bool primary)
@@ -623,7 +649,7 @@ dxRender_Visual* CModelPool::CreateChild(const char* name, IReader* data)
 		else			Base = Instance_Load	(low_name);
 	}
 
-    dxRender_Visual* Model	= g_AllowChildrenDuplicate?Instance_Duplicate(Base):Base;
+    dxRender_Visual* Model	= Base != nullptr && g_AllowChildrenDuplicate?Instance_Duplicate(Base):Base;
     return					Model;
 }
 
@@ -922,3 +948,116 @@ void CModelPool::OnDeviceDestroy()
 {
 	Destroy();
 }
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateMotionPoolLifetimeForTest()
+{
+	auto Check = [](bool Condition, const char* Message)
+	{
+		if (!Condition)
+			Msg("! [selftest] %s", Message);
+		return Condition;
+	};
+	auto CheckCount = [&](u32 Expected, const char* Message)
+	{
+		const u32 Actual = motions_value::LiveInstancesForTest.load();
+		if (Actual != Expected)
+			Msg("! [selftest] motion count: expected=%u actual=%u", Expected, Actual);
+		return Check(Actual == Expected, Message);
+	};
+	struct SContainerRestore
+	{
+		motions_container* Previous;
+		~SContainerRestore() { g_pMotionsContainer = Previous; }
+	};
+	::Render->models_WaitRequests();
+	const u32 Baseline = motions_value::LiveInstancesForTest.load();
+	SContainerRestore Restore{ g_pMotionsContainer };
+	xrCriticalSectionGuard SchedulerLock(&Engine.Sheduler.UpdateMutex());
+	shared_motions First;
+	shared_motions Second;
+	shared_motions Repeated;
+	shared_motions StockFirst;
+	shared_motions StockSecond;
+	{
+		CModelPool FirstPool(false);
+		{
+			CModelPool SecondPool(false);
+			constexpr const char* Candidates[] =
+			{
+				"actors\\stalker_bandit\\stalker_bandit_1.ogf",
+				"actors\\bandit\\stalker_bandit_master.ogf",
+			};
+			const char* ModelName = nullptr;
+			string_path ModelPath;
+			for (const char* Candidate : Candidates)
+			{
+				if (FS.exist(ModelPath, _game_meshes_, Candidate) != nullptr)
+				{
+					ModelName = Candidate;
+					break;
+				}
+			}
+			if (!Check(ModelName != nullptr, "a stock animated model must be installed"))
+				return false;
+			Msg("* [selftest] motion fixture=%s", ModelName);
+			dxRender_Visual* FirstVisual = FirstPool.Create(ModelName);
+			if (!Check(FirstVisual != nullptr, "the animated motion-pool fixture must be loaded through the stock path"))
+				return false;
+			IKinematicsAnimated* Animated = FirstVisual->dcast_PKinematicsAnimated();
+			if (!Check(Animated != nullptr && Animated->LL_MotionsSlotCount() > 0 && Animated->MotionContainerForTest() == FirstPool.MotionsContainerForTest(), "the animated visual must retain its own motion container"))
+				return false;
+			StockFirst = Animated->LL_MotionsSlot(0);
+			dxRender_Visual* SecondVisual = SecondPool.Create(ModelName);
+			if (!Check(SecondVisual != nullptr, "the second animated motion-pool fixture must be loaded through the stock path"))
+				return false;
+			Animated = SecondVisual->dcast_PKinematicsAnimated();
+			if (!Check(Animated != nullptr && Animated->MotionContainerForTest() == SecondPool.MotionsContainerForTest(), "the second visual must retain its own motion container"))
+				return false;
+			StockSecond = Animated->LL_MotionsSlot(0);
+
+			const u32 StockLoaded = motions_value::LiveInstancesForTest.load();
+			CMemoryWriter Writer;
+			Writer.open_chunk(OGF_S_SMPARAMS);
+			Writer.w_u16(xrOGF_SMParamsVersion);
+			Writer.w_u16(0);
+			Writer.w_u16(0);
+			Writer.close_chunk();
+			Writer.open_chunk(OGF_S_MOTIONS);
+			Writer.w_u32(0);
+			Writer.close_chunk();
+			IReader Reader(Writer.pointer(), Writer.size());
+			vecBones Bones;
+			const shared_str Key("motion_pool_lifetime");
+			if (!Check(First.create(Key, &Reader, &Bones, FirstPool.MotionsContainerForTest()), "the first motion stream must load through the stock parser"))
+				return false;
+			Reader.seek(0);
+			if (!Check(Second.create(Key, &Reader, &Bones, SecondPool.MotionsContainerForTest()), "the second motion stream must load through the stock parser"))
+				return false;
+			Reader.seek(0);
+			if (!Check(Repeated.create(Key, &Reader, &Bones, SecondPool.MotionsContainerForTest()), "a repeated motion lookup must reuse its ready entry without recursive locking"))
+				return false;
+			if (!Check(Second.cycle() == Repeated.cycle(), "a repeated lookup must retain the same motion map"))
+				return false;
+			if (!CheckCount(StockLoaded + 2, "both pools must own a live motion value"))
+				return false;
+		}
+		if (!Check(StockSecond.cycle() != nullptr && !StockSecond.cycle()->empty(), "the stock motion value must survive the second pool and remain readable"))
+			return false;
+		if (!Check(Second.cycle() != nullptr && Second.cycle() == Repeated.cycle() && Second.id() == First.id(), "the second motion value must survive its pool"))
+			return false;
+	}
+	if (!Check(StockFirst.cycle() != nullptr && !StockFirst.cycle()->empty() && StockSecond.cycle() != nullptr, "both stock motion values must survive their owning pools"))
+		return false;
+	if (!Check(First.cycle() != nullptr && First.cycle()->empty() && First.id() == Second.id(), "the first motion value must remain readable after pool teardown"))
+		return false;
+	if (!Check(Second.cycle() != nullptr && Second.cycle()->empty() && Second.id() == First.id(), "the second motion value must remain readable after pool teardown"))
+		return false;
+	First = shared_motions();
+	Second = shared_motions();
+	Repeated = shared_motions();
+	StockFirst = shared_motions();
+	StockSecond = shared_motions();
+	return CheckCount(Baseline, "the last shared_motions reference must release its motion value");
+}
+#endif

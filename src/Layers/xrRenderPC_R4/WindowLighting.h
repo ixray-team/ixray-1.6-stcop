@@ -84,4 +84,7 @@ struct Instance
 };
 
 void ApplyRigid(const Fbox& LocalBox, const Fmatrix& World);
+#if defined(IXRAY_UNIT_TEST)
+bool CurrentDryGlassForTest(Fbox& box);
+#endif
 }

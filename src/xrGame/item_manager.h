@@ -22,10 +22,13 @@ private:
 	CCreature		*m_object;
 	CAI_Stalker			*m_stalker;
 
+	bool IsAccessible(const CGameObject* Object) const;
+
 public:
 						CItemManager	(CCreature *object);
 	virtual bool		useful			(const CGameObject *object) const;
 	bool		is_useful		(const CGameObject *object) const override;
+	bool		ShouldCheckAccessibility() const;
 	virtual	float		evaluate		(const CGameObject *object) const;
 	float		do_evaluate		(const CGameObject *object) const override;
 	void		update			() override;

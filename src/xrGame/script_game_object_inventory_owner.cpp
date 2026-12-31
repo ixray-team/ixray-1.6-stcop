@@ -795,17 +795,17 @@ void CScriptGameObject::SetCommunityGoodwill_obj(const char* community, int good
 
 int	CScriptGameObject::GetAttitude(CScriptGameObject* pToWho)
 {
-	CInventoryOwner* pInventoryOwner = object().cast_inventory_owner();
-	VERIFY(pInventoryOwner);
-	if (pInventoryOwner->Community() == s32(-1))
+	CGameObject* Source = FindObject();
+	CGameObject* Target = pToWho != nullptr ? pToWho->FindObject() : nullptr;
+	if (Source == nullptr || Target == nullptr)
+		return 0;
+	CInventoryOwner* pInventoryOwner = Source->cast_inventory_owner();
+	CInventoryOwner* pOthersInventoryOwner = Target->cast_inventory_owner();
+	if (pInventoryOwner == nullptr || pOthersInventoryOwner == nullptr || pInventoryOwner->Community() == s32(-1))
 	{
-		g_pScriptEngine->print_stack();
-		R_ASSERT2(false, "Unable to get attitude from owner with invalid community index");
+		Msg("! GetAttitude ignored for an unavailable inventory owner: %u", ObjectId);
+		return 0;
 	}
-
-	CInventoryOwner* pOthersInventoryOwner = pToWho->object().cast_inventory_owner();
-	VERIFY(pOthersInventoryOwner);
-
 	return RELATION_REGISTRY().GetAttitude(pInventoryOwner, pOthersInventoryOwner);
 }
 
@@ -2075,7 +2075,7 @@ void CScriptGameObject::register_door()
 {
 	if (m_door != nullptr)
 		return;
-	CPhysicObject* object = smart_cast<CPhysicObject*>(m_game_object);
+	CPhysicObject* object = smart_cast<CPhysicObject*>(FindObject());
 	if (object == nullptr)
 		return;
 	m_door = ai().doors().register_door(*object);

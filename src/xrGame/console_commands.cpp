@@ -692,10 +692,14 @@ public:
 
 		if (EngineExternal()[EEngineExternalUI::UseSavedGameStatic])
 		{
-			SDrawStaticStruct* _s = CurrentGameUI()->AddCustomStatic("game_saved", true, 3.0f);
-			string256 save_name;
-			xr_strconcat(save_name, g_pStringTable->translate("st_game_saved").c_str(), ": ", S);
-			_s->wnd()->TextItemControl()->SetText(save_name);
+			CUIGameCustom* gameUI = CurrentGameUI();
+			SDrawStaticStruct* _s = gameUI != nullptr ? gameUI->AddCustomStatic("game_saved", true, 3.0f) : nullptr;
+			if (_s != nullptr)
+			{
+				string256 save_name;
+				xr_strconcat(save_name, g_pStringTable->translate("st_game_saved").c_str(), ": ", S);
+				_s->wnd()->TextItemControl()->SetText(save_name);
+			}
 		}
 
 		xr_strcat(S, ".dds");

@@ -8,6 +8,7 @@
 
 #include "StdAfx.h"
 #include "pch_script.h"
+#include "Level.h"
 #include "script_game_object.h"
 #include "script_entity_action.h"
 #include "ai_space.h"
@@ -54,15 +55,20 @@ class CScriptBinderObject;
 //////////////////////////////////////////////////////////////////////////
 Fvector	CScriptGameObject::Center()
 {
-	Fvector c;
-	m_game_object->Center(c);
+	Fvector c = {};
+	if (CGameObject* object = FindObject())
+		object->Center(c);
 	return	c;
+}
+
+ALife::_OBJECT_ID CScriptGameObject::ID() const
+{
+	return ObjectId;
 }
 
 BIND_FUNCTION10	(&object(),	CScriptGameObject::Position,			CGameObject,	Position,			Fvector,						Fvector());
 BIND_FUNCTION10	(&object(),	CScriptGameObject::Direction,			CGameObject,	Direction,			Fvector,						Fvector());
 BIND_FUNCTION10	(&object(),	CScriptGameObject::Mass,		CPhysicsShellHolder,	GetMass,			float,							float(-1));
-BIND_FUNCTION10	(&object(),	CScriptGameObject::ID,					CGameObject,	ID,					ALife::_OBJECT_ID,							ALife::INVALID_OBJECT_ID);
 BIND_FUNCTION10	(&object(),	CScriptGameObject::getVisible,			CGameObject,	getVisible,			bool,							false);
 //BIND_FUNCTION01	(&object(),	CScriptGameObject::setVisible,			CGameObject,	setVisible,			bool,							bool);
 BIND_FUNCTION10	(&object(),	CScriptGameObject::getEnabled,			CGameObject,	getEnabled,			bool,							false);
@@ -1058,25 +1064,22 @@ const char* CScriptGameObject::get_smart_cover_description() const
 	return 0;
 }
 
+CGameObject* CScriptGameObject::FindObject() const
+{
+	if (LevelOwner == nullptr)
+		return nullptr;
+	CObject* Registered = LevelOwner->Objects.net_Find(ObjectId);
+	CGameObject* Resolved = Registered != nullptr ? Registered->cast_game_object() : nullptr;
+	return Resolved != nullptr && Resolved->lua_game_object() == this ? Resolved : nullptr;
+}
+
 CGameObject& CScriptGameObject::object() const
 {
-#if defined(DEBUG) && defined(IXR_WINDOWS)
-	__try
-	{
-		if (m_game_object && m_game_object->lua_game_object() == this)
-		{
-			return *m_game_object;
-		}
-	}
-	__except (EXCEPTION_EXECUTE_HANDLER)
-	{
-		ai().script_engine().script_log(eLuaMessageTypeError, "you are trying to use a destroyed object [%x]", m_game_object);
-		THROW2(m_game_object && m_game_object->lua_game_object() == this, "Probably, you are trying to use a destroyed object!");
-	}
-
-#endif // #ifdef DEBUG
-
-	return *m_game_object;
+	if (CGameObject* Resolved = FindObject())
+		return *Resolved;
+	if (FallbackObject == nullptr)
+		FallbackObject = xr_make_unique<CGameObject>();
+	return *FallbackObject;
 }
 
 bool CScriptGameObject::IsActorOutdoors() const

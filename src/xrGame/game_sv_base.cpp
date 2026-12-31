@@ -1113,7 +1113,7 @@ shared_str game_sv_GameState::parse_level_name(const shared_str &server_options)
 void game_sv_GameState::on_death	(CSE_Abstract *e_dest, CSE_Abstract *e_src)
 {
 	CSE_ALifeCreatureAbstract	*creature = smart_cast<CSE_ALifeCreatureAbstract*>(e_dest);
-	if (!creature)
+	if (!creature || e_src == nullptr)
 		return;
 
 	if (creature->get_killer_id() != ALife::INVALID_OBJECT_ID)

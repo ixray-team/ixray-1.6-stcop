@@ -135,6 +135,36 @@ ICF int RenderMode_to_SkinningMode(const CSkeletonX& Mesh)
 	return (int(Mesh.RenderMode) - 1) | (Mesh.TireSkinning ? CKinematics::TireSkinningFlag : 0);
 }
 
+void dxRender_Visual::set_texture(shared_str tex_name)
+{
+	texture_name = tex_name;
+	TextureSlots.assign(1, tex_name);
+}
+
+void dxRender_Visual::set_texture_slots(const xr_vector<shared_str>& textures)
+{
+	TextureSlots = textures;
+	texture_name = TextureSlots.empty() ? shared_str() : TextureSlots.front();
+}
+
+bool dxRender_Visual::ApplyMaterial(shared_str shaderName, const xr_vector<shared_str>& textures)
+{
+	const shared_str previousTexture = texture_name;
+	const xr_vector<shared_str> previousSlots = TextureSlots;
+	set_texture_slots(textures);
+	ref_shader compiled = CompileSurfaceShader(shaderName);
+	if (compiled._get() == nullptr || !IsShaderCompatible(compiled))
+	{
+		if (compiled._get() != nullptr)
+			Msg("! visual [%s]: shader [%s] is incompatible with the model vertex layout", dbg_name.c_str(), shaderName.c_str());
+		texture_name = previousTexture;
+		TextureSlots = previousSlots;
+		return false;
+	}
+	UseSurfaceShader(shaderName, compiled);
+	return true;
+}
+
 ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
 {
 	const int OldMode = Engine.External.GetSkinningMode();
@@ -143,7 +173,17 @@ ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
 		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*Skeleton));
 	}
 	ref_shader Compiled;
-	Compiled.create(*Name, *texture_name);
+	xr_string textureList;
+	if (!TextureSlots.empty())
+	{
+		for (const shared_str& texture : TextureSlots)
+		{
+			if (!textureList.empty())
+				textureList += ',';
+			textureList += texture.c_str();
+		}
+	}
+	Compiled.create(*Name, TextureSlots.empty() ? texture_name.c_str() : textureList.c_str());
 	Engine.External.SetSkinningMode(OldMode);
 	return Compiled;
 }
@@ -175,6 +215,7 @@ void dxRender_Visual::restore_shader()
 	shader.create(ShaderName, TextureName);
 	shader_name = ShaderName;
 	texture_name = TextureName;
+	TextureSlots.assign(1, shared_str(TextureName));
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
 	{
@@ -193,6 +234,7 @@ void dxRender_Visual::restore_texture()
 	shader.create(ShaderName, TextureName);
 	shader_name = ShaderName;
 	texture_name = TextureName;
+	TextureSlots.assign(1, shared_str(TextureName));
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
 	{
@@ -206,6 +248,7 @@ void	dxRender_Visual::Copy(dxRender_Visual *pFrom)
 	PCOPY(Type);
 	PCOPY(orig_texture_name);
 	PCOPY(texture_name);
+	PCOPY(TextureSlots);
 	PCOPY(orig_shader_name);
 	PCOPY(shader_name);
 	PCOPY(shader);

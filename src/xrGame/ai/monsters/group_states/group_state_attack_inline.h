@@ -1,17 +1,24 @@
 #pragma once
 
+#include "../control_animation_base.h"
+#include "../control_direction_base.h"
+#include "../control_movement_base.h"
+#include "../control_path_builder_base.h"
+#include "../ai_monster_squad.h"
+#include "../ai_monster_squad_manager.h"
 #include "../states/monster_state_attack_melee.h"
 #include "../states/monster_state_attack_run_attack.h"
 #include "../states/state_hide_from_point.h"
 #include "../states/monster_state_find_enemy.h"
+#include "../states/monster_state_attack_on_run.h"
+#include "../states/monster_state_home_point_attack.h"
 #include "group_state_squad_move_to_radius.h"
 #include "group_state_home_point_attack.h"
 #include "group_state_custom.h"
-#include "../ai_monster_squad.h"
-#include "../ai_monster_squad_manager.h"
 #include "group_state_attack_run.h"
 #include "../../../entity_alive.h"
 #include "../../../Actor.h"
+#include "../../../Level.h"
 
 #define TEMPLATE_SPECIALIZATION template <\
 	typename _Object\
@@ -43,6 +50,17 @@ CStateGroupAttackAbstract::~CStateGroupAttack()
 }
 
 TEMPLATE_SPECIALIZATION
+const CEntityAlive* CStateGroupAttackAbstract::ResolveEnemy() const
+{
+	if (m_enemy == ALife::INVALID_OBJECT_ID || this->object == nullptr || this->object->OwnerLevel == nullptr)
+	{
+		return nullptr;
+	}
+	CObject* Object = this->object->OwnerLevel->Objects.net_Find(m_enemy);
+	return Object != nullptr ? Object->cast_entity_alive() : nullptr;
+}
+
+TEMPLATE_SPECIALIZATION
 void CStateGroupAttackAbstract::initialize()
 {
 	inherited::initialize				();
@@ -50,21 +68,22 @@ void CStateGroupAttackAbstract::initialize()
 	this->object->MeleeChecker.init_attack	();
 	m_drive_out = false;
 
-	m_enemy = this->object->EnemyMan.get_enemy();
+	const CEntityAlive* Enemy = this->object->EnemyMan.get_enemy();
+	m_enemy = Enemy != nullptr ? Enemy->ID() : ALife::INVALID_OBJECT_ID;
 
 	CMonsterSquad* squad = monster_squad().get_squad(this->object);
 
-	if ( squad ) 
+	if ( squad )
 	{
 		SMemberGoal	goal;
 
-		goal.type	= MG_AttackEnemy;
-		goal.entity	= const_cast<CEntityAlive*>(m_enemy);
+		goal.type	= Enemy != nullptr ? MG_AttackEnemy : MG_None;
+		goal.entity	= const_cast<CEntityAlive*>(Enemy);
 
-		if ( squad->get_index(this->object) == u8(-1) )
+		if (Enemy != nullptr && squad->get_index(this->object) == u8(-1) )
 		{
 			squad->SetLeader(this->object);
-			monster_squad().get_squad(this->object)->set_squad_index(this->object->EnemyMan.get_enemy());
+			monster_squad().get_squad(this->object)->set_squad_index(Enemy);
 		}
 
 		squad->UpdateGoal(this->object, goal);
@@ -85,8 +104,10 @@ TEMPLATE_SPECIALIZATION
 void CStateGroupAttackAbstract::finalize()
 {
 	inherited::finalize();
-	CEntityAlive* enemy	= const_cast<CEntityAlive*>(m_enemy);
-	enemy->is_agresive(false);
+	if (CEntityAlive* Enemy = const_cast<CEntityAlive*>(ResolveEnemy()))
+	{
+		Enemy->is_agresive(false);
+	}
 	this->object->EnemyMan.script_enemy();
 }
 
@@ -95,11 +116,10 @@ void CStateGroupAttackAbstract::critical_finalize()
 {
 	inherited::critical_finalize();
 
-	if ( m_enemy && !m_enemy->g_Alive() )
+	if (CEntityAlive* Enemy = const_cast<CEntityAlive*>(ResolveEnemy()); Enemy != nullptr && !Enemy->g_Alive())
 	{
-		CEntityAlive* enemy	= const_cast<CEntityAlive*>(m_enemy);
-		enemy->is_agresive(false);
-		enemy->is_start_attack(false);
+		Enemy->is_agresive(false);
+		Enemy->is_start_attack(false);
 	}
 	this->object->EnemyMan.script_enemy();
 }
@@ -515,9 +535,9 @@ bool CStateGroupAttackAbstract::check_behinder()
 TEMPLATE_SPECIALIZATION
 void CStateGroupAttackAbstract::remove_links(CObject* object_)
 {
-	if ( m_enemy == object_ )
+	if (object_ != nullptr && m_enemy == object_->ID())
 	{
-		m_enemy	= 0;
+		m_enemy = ALife::INVALID_OBJECT_ID;
 	}
 }
 

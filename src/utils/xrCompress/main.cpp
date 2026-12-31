@@ -105,6 +105,7 @@ void Unpacker(char* argv[])
 	xrDecompressor D(argv[3]);
 	D.Decompress();
 
+	xrLogger::CloseLog();
 	Core._destroy();
 }
 
@@ -203,6 +204,7 @@ int main(int argc, char* argv[])
 		}
 	}
 
+	xrLogger::CloseLog();
 	Core._destroy		();
 	return 0;
 }

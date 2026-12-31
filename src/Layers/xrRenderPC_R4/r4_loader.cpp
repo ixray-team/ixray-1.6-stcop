@@ -29,6 +29,7 @@ using namespace FVF;
 
 void CRender::level_Load(IReader* fs)
 {
+	CRenderSceneScope SceneScope(this);
 	PROF_EVENT(__FUNCTION__);
 	PROF_MEM_TAG("Render: level");
 	ResetSunShadowCache();
@@ -345,6 +346,7 @@ void CRender::LoadPlanars()
 
 void CRender::level_Unload()
 {
+	CRenderSceneScope SceneScope(this);
 	ResetSunShadowCache();
 	if (nullptr==g_pGameLevel)		return;
 	if (!b_loaded)				return;
@@ -373,6 +375,7 @@ void CRender::level_Unload()
 	pOutdoorSector			= nullptr;
 	vLastCameraPos.set		(0,0,0);
 	// 2.
+	ResetLightSelection();
 	for (I=0; I<Sectors.size(); I++)	xr_delete(Sectors[I]);
 	Sectors.clear			();
 	// 3.
@@ -548,8 +551,7 @@ void CRender::LoadSectors(IReader* fs)
 	// load portals
 	if (count)
 	{
-		static CDB::Collector CL;
-		CL.clear();
+		CDB::Collector CL;
 		CL.reserve(count * 4);
 		fs->find_chunk(fsL_PORTALS);
 		for (u32 i = 0; i < count; i++)

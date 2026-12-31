@@ -824,7 +824,7 @@ bool CKinematicsAnimated::LoadOmfSlot(const char* path, const char* name, SMotio
 		}
 	}
 
-	if (!Slot.motions.create_from_file(path, fn, bones))
+	if (!Slot.motions.create_from_file(path, fn, bones, MotionsOwner))
 	{
 		Msg("! error in model [%s]. Unable to load motion file '%s'.", name, path);
 		return false;
@@ -938,7 +938,7 @@ void CKinematicsAnimated::Load(const char* N, IReader* data, u32 dwFlags) {
 		string_path nm = {};
 		xr_strconcat(nm, N, ".ogf");
 		m_Motions.push_back(SMotionsSlot());
-		m_Motions.back().motions.create(nm, data, bones);
+		m_Motions.back().motions.create(nm, data, bones, MotionsOwner);
 	}
 
 	R_ASSERT(m_Motions.size());

@@ -166,16 +166,36 @@ void CBlender_Compile::r_dx10Texture(const char* ResourceName, const char* textu
 	{
 		SH->flags.WritesLensMask = true;
 	}
-    string256 TexName;
-    xr_strcpy(TexName, texture);
-    fix_texture_name(TexName);
+    xr_string TexName(texture);
+    fix_texture_name(TexName.data());
 
     ref_constant C = ctable.get(ResourceName);
     if (!C) return;
 
     R_ASSERT(C->type == RC_dx10texture);
     u32 stage = C->samp.index;
-    passTextures.push_back(std::make_pair(stage, ref_texture(DEV->_CreateTexture(TexName))));
+	SShaderTextureBinding binding;
+	binding.ResourceName = ResourceName;
+	binding.TextureName = TexName.c_str();
+	binding.Stage = stage;
+	u32 matchingName = u32(-1);
+	for (u32 index = 0; index < L_textures.size(); ++index)
+	{
+		if (L_textures[index].c_str() == texture)
+		{
+			binding.SourceIndex = index;
+			matchingName = u32(-1);
+			break;
+		}
+		if (_stricmp(L_textures[index].c_str(), texture) == 0)
+		{
+			matchingName = matchingName == u32(-1) ? index : u32(-2);
+		}
+	}
+	if (binding.SourceIndex == u32(-1) && matchingName != u32(-2))
+		binding.SourceIndex = matchingName;
+	SH->TextureBindings.push_back(binding);
+    passTextures.push_back(std::make_pair(stage, ref_texture(DEV->_CreateTexture(TexName.c_str()))));
 }
 
 void CBlender_Compile::r_Constant(const char* name, RHIShaderConstant::Setup* s)

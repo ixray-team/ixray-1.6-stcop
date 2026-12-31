@@ -213,9 +213,10 @@ bool CEatableItem::UseBy(CEntityAlive* entity_alive)
 			}
 		}
 
-		if (CurrentGameUI()->GetActiveInventoryWindow() && GetMaxUses() > 1)
+		CUIGameCustom* GameUI = CurrentGameUI();
+		if (GameUI != nullptr && GameUI->GetActiveInventoryWindow() && GetMaxUses() > 1)
 		{
-			CurrentGameUI()->GetActiveInventoryWindow()->RefreshCurrentItemCell();
+			GameUI->GetActiveInventoryWindow()->RefreshCurrentItemCell();
 		}
 	}
 

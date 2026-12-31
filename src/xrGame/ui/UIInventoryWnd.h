@@ -35,7 +35,7 @@ public:
 
 	virtual void			SendMessage						(CUIWindow *pWnd, s16 msg, void *pData) override;
 
-	virtual CInventoryOwner* GetInventoryOwner			() override { return m_pInvOwner; }
+	virtual CInventoryOwner* GetInventoryOwner			() override;
 
 	virtual void			Update							() override;
 
@@ -76,7 +76,7 @@ protected:
 	//информация о персонаже
 	CUIOutfitInfo				UIOutfitInfo;
 
-	CInventoryOwner*			m_pInvOwner;
+	ALife::_OBJECT_ID			InventoryOwnerId = ALife::INVALID_OBJECT_ID;
 
 	virtual void				SetCurrentItem				(CUICellItem* itm) override;
 

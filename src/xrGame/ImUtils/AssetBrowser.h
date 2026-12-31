@@ -1,5 +1,9 @@
 #pragma once
 
+#if defined(IXRAY_UNIT_TEST)
+#include <imgui_internal.h>
+#endif
+
 class IRender_interface;
 
 namespace ImUtils::AssetBrowser
@@ -30,11 +34,12 @@ class CBrowser
 public:
 	void Reset(EKind kind);
 	void Refresh(IRender_interface* renderer);
-	template <typename F>
-	void Draw(const char* title, const char* selected, void* scenePreview, F&& select)
+	template <typename F, typename P, typename O>
+	void Draw(const char* title, const char* selected, F&& select, P&& preview, O&& observe, const ImVec2& listSize = ImVec2(0.f, 160.f), bool showTooltips = true)
 	{
 		ImGui::PushID(title);
 		ImGui::SeparatorText(title);
+		observe(title, false);
 		if (ImGui::Button("Refresh"))
 		{
 			Refresh(Renderer);
@@ -43,15 +48,36 @@ public:
 		ImGui::Text("%u assets", Count());
 		ImGui::InputTextWithHint("Filter", "name or folder", Filter, sizeof(Filter));
 		const xr_string query = AssetBrowserDetail::Lowercase(Filter);
-		if (ImGui::BeginChild("AssetList", ImVec2(0.f, 160.f), true))
+#if defined(IXRAY_UNIT_TEST)
+		if (!query.empty())
+		{
+			const ImVec2 Cursor = ImGui::GetCursorScreenPos();
+			const ImRect& Clip = ImGui::GetCurrentWindow()->ClipRect;
+			const float RowHeight = ImGui::GetFrameHeightWithSpacing();
+			if (Cursor.y + RowHeight >= Clip.Max.y)
+				ImGui::SetScrollY(ImGui::GetScrollY() + Cursor.y + RowHeight * 2.f - Clip.Max.y);
+		}
+#endif
+		if (ImGui::BeginChild("AssetList", listSize, true))
 		{
 			auto drawEntry = [&](const SEntry& entry)
 			{
 				ImGui::PushID(entry.Path.c_str());
-				const bool chosen = ImGui::Selectable(entry.Path.c_str(), selected != nullptr && entry.Path == selected);
-				if (ImGui::IsItemHovered() && entry.Packed)
+				const bool chosen = ImGui::Selectable(entry.Path.c_str(), selected != nullptr && entry.Path == selected, 0, ImVec2(ImGui::GetContentRegionAvail().x, 0.f));
+				observe(entry.Path.c_str(), chosen);
+				if (showTooltips && ImGui::BeginItemTooltip())
 				{
-					ImGui::SetTooltip("Available through the VFS (packed or loose game data)");
+					ImGui::TextDisabled("%s", entry.Path.c_str());
+					if (entry.Packed)
+					{
+						ImGui::TextDisabled("Available through the VFS (packed or loose game data)");
+					}
+					preview(entry.Path.c_str());
+					ImGui::EndTooltip();
+				}
+				else if (!showTooltips && ImGui::IsItemHovered())
+				{
+					preview(entry.Path.c_str());
 				}
 				if (chosen)
 				{
@@ -87,11 +113,13 @@ public:
 		{
 			ImGui::TextWrapped("Selected: %s", selected);
 		}
-		DrawScenePreview("Scene preview", scenePreview, scenePreview != nullptr && selected != nullptr && selected[0] != 0, "No object is available for a scene preview.", ImVec2(240.f, 140.f));
 		ImGui::PopID();
 	}
 	u32 Count() const { return static_cast<u32>(Entries.size()); }
 	const char* Path(u32 index) const { return index < Entries.size() ? Entries[index].Path.c_str() : nullptr; }
+#if defined(IXRAY_UNIT_TEST)
+	void SetFilterForTest(const char* path) { xr_strcpy(Filter, sizeof(Filter), path != nullptr ? path : ""); }
+#endif
 
 private:
 	EKind Kind = EKind::Models;

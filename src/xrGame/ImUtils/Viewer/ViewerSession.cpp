@@ -30,9 +30,14 @@ extern ENGINE_API ref_light precache_light;
 #include "../../game_sv_single.h"
 #include "../../../xrEngine/xr_input.h"
 #include "../../ui/UIGameCustom.h"
+#include "../../ui/UIPdaWnd.h"
+#include "../../saved_game_wrapper.h"
 #include "../../ui/UIActorMenu.h"
 #include "../../ui/UIWorldSpace.h"
 #include "../../GamePersistent.h"
+#if defined(IXRAY_UNIT_TEST)
+#include "../../../xrEngine/Autotest.h"
+#endif
 
 #include "../../../xrPhysics/IPHWorld.h"
 #include "../../../xrCore/Collision/ISpatial.h"
@@ -50,6 +55,7 @@ extern ENGINE_API ref_light precache_light;
 #include "../../../xrEngine/std_classes.h"
 #include "../../../xrEngine/CameraManager.h"
 #include "../../../xrEngine/Environment.h"
+#include "../../../xrEngine/Rain.h"
 #include "../../../xrEngine/IGame_Persistent.h"
 #include "../../../xrEngine/IGame_ObjectFactory.h"
 #include "../../../xrCore/EventManager.h"
@@ -189,34 +195,9 @@ namespace ViewerSessionDetail
 // The parallel render pass: the session's scene through the stock renderer.
 // ---------------------------------------------------------------------------
 
-void RenderParallelPass(CLevel* level)
+bool RenderParallelScene(CViewerSession* session, CLevel* level, CViewerRenderer& target)
 {
-	CViewerSession* session = ViewerSessionForLevel(level);
-	if (session == nullptr || level == nullptr || session->GetLevel() != level || !session->IsActive())
-		return;
-	const bool windowVisible = session->GetState().PresentationEnabled && (session->Index() == 0 ? ViewerWindowWasVisible() : ViewerSecondWindowVisible());
-	if (!windowVisible)
-		return;
-	if (!session->Renderer.IsReady())
-		return;
-	// A scene without compiled geometry still renders weather and its dynamic
-	// entities through the same renderer. Pass toggles must not turn into a
-	// different renderer or discard the environment.
-	if (session->SceneRenderer() == nullptr)
-		return;
-
-	// The render phase runs concurrently with the GameThread: take the
-	// scheduler lock BEFORE lending - otherwise a GameThread update already in
-	// flight would see the lent g_pGameLevel and process our session's objects
-	// mid-render (no AI/physics context there). With the lock first, a running
-	// update finishes against the real slot, and the next one waits until the
-	// slot is restored.
-	xrCriticalSectionGuard schedulerGuard(&Engine.Sheduler.UpdateMutex());
-
-	// Lend the session's full context (level, actor globals, AI space, physics
-	// world, player HUD, spatial DBs) for the whole pass.
-	CLevelSlotGuard guard(session, level, false);
-
+	CFontPendingScope PendingFonts(UI().Font(), session->PendingFontQueue, !session->ViewerState.Primary);
 	// Swap the device camera: with a bound player actor the session level's
 	// camera manager already holds the actor camera (updated during the session
 	// tick through the stock CActor path) - apply it exactly like the game does;
@@ -225,7 +206,7 @@ void RenderParallelPass(CLevel* level)
 
 	const SViewerState& state = session->GetState();
 	Device.fASPECT = float(state.ViewportWidth) / float(std::max(1u, state.ViewportHeight));
-	CActor* viewActor = state.HasActor && level->CurrentViewEntity() != nullptr ? level->CurrentViewEntity()->cast_actor() : nullptr;
+	CActor* viewActor = state.HasActor && !state.FreeCamActive && level->CurrentViewEntity() != nullptr ? level->CurrentViewEntity()->cast_actor() : nullptr;
 	if (viewActor != nullptr)
 	{
 		viewActor->Cameras().ApplyDevice(Device.fViewportNear);
@@ -299,8 +280,9 @@ void RenderParallelPass(CLevel* level)
 	if (!session->SceneRenderer()->begin_scene_render())
 	{
 		Msg("! Level viewer: scene depth target is unavailable");
-		return;
+		return false;
 	}
+	bool rendered = true;
 	try
 	{
 		Render->set_wireframe_mode(u32(state.WireframeMode), u16(state.WireframeObjectId));
@@ -346,9 +328,9 @@ void RenderParallelPass(CLevel* level)
 			Render->set_scene_overlay_target();
 		UI().RenderFont();
 		if (level->HasLevelResource(ELevelResource::Hud))
-			session->Renderer.ResolveFromSceneTexture(Render->get_scene_ui_color());
+			target.ResolveFromSceneTexture(Render->get_scene_ui_color());
 		else
-			session->Renderer.ResolveFromSceneTexture(Render->get_scene_color());
+			target.ResolveFromSceneTexture(Render->get_scene_color());
 #if defined(IXRAY_UNIT_TEST)
 		if (session->Lifecycle.CheckIndex == 18 && !session->Lifecycle.HudIsolationScreenshot && session->SessionHudManager != nullptr)
 		{
@@ -369,6 +351,7 @@ void RenderParallelPass(CLevel* level)
 	catch (...)
 	{
 		Msg("! [sandbox] parallel render pass faulted");
+		rendered = false;
 	}
 	session->SceneRenderer()->end_scene_render();
 	psDeviceFlags = savedDeviceFlags;
@@ -387,6 +370,36 @@ void RenderParallelPass(CLevel* level)
 
 	// Restore the camera for the primary session's pass.
 	Camera.Restore();
+	return rendered;
+}
+
+void RenderParallelPass(CLevel* level)
+{
+	CViewerSession* session = ViewerSessionForLevel(level);
+	if (session == nullptr || level == nullptr || session->GetLevel() != level || !session->IsActive())
+		return;
+	const bool windowVisible = session->GetState().PresentationEnabled && (session->Index() == 0 ? ViewerWindowWasVisible() : ViewerSecondWindowVisible());
+	if (!windowVisible || !session->Renderer.IsReady() || session->SceneRenderer() == nullptr)
+		return;
+
+	// Asset previews and the ordinary viewport share the same stock renderer,
+	// but never its output target or the visible object set. Both passes run
+	// under one owner/context lock and restore the selection between them.
+	xrCriticalSectionGuard schedulerGuard(&Engine.Sheduler.UpdateMutex());
+	CLevelSlotGuard guard(session, level, false);
+	if (CViewerEditor* editor = dynamic_cast<CViewerEditor*>(session->Mode()); editor != nullptr && editor->BeginAssetPreview(*session))
+	{
+		CViewerRenderer* target = editor->AssetPreviewRenderer();
+		const bool rendered = target != nullptr && RenderParallelScene(session, level, *target);
+		if (CViewerRenderer* auxiliary = editor->AssetPreviewAuxiliaryRenderer(); auxiliary != nullptr)
+		{
+			editor->BeginAssetPreviewAuxiliary(*session);
+			const bool auxiliaryRendered = rendered && RenderParallelScene(session, level, *auxiliary);
+			editor->EndAssetPreviewAuxiliary(*session, auxiliaryRendered);
+		}
+		editor->EndAssetPreview(*session, rendered);
+	}
+	RenderParallelScene(session, level, session->Renderer);
 }
 
 u32 CViewerSession::ViewportDimension() const
@@ -528,8 +541,9 @@ namespace ViewerSessionDetail
 	{
 		SLevelServices& services = level.Services;
 		services.Actor = actor;
-		services.AI = g_ai_space != nullptr ? g_ai_space : services.AI;
-		services.ScriptEngine = g_pScriptEngine != nullptr ? g_pScriptEngine : services.AI != nullptr ? services.AI->get_script_engine() : nullptr;
+		CAI_Space* primaryAi = Manager != nullptr && Manager->PrimaryLevel == &level ? Manager->PrimaryAiSpace : nullptr;
+		services.AI = primaryAi != nullptr ? primaryAi : g_ai_space != nullptr ? g_ai_space : services.AI;
+		services.ScriptEngine = primaryAi != nullptr ? primaryAi->get_script_engine() : g_pScriptEngine != nullptr ? g_pScriptEngine : services.AI != nullptr ? services.AI->get_script_engine() : nullptr;
 		services.Physics = GetCurrentPhysicsWorld();
 		services.Environment = g_pGamePersistent->pEnvironment;
 		services.Renderer = Render;
@@ -978,7 +992,13 @@ void CViewerSession::RequestEditorCommand(EViewerEditorCommand command, const ch
 	SViewerRequest request;
 	request.Type = EViewerRequest::EditorCommand;
 	request.IntValue = int(command);
-	xr_strcpy(request.Path, argument != nullptr ? argument : "");
+	const char* text = argument != nullptr ? argument : "";
+	if (strlen(text) >= sizeof(request.Path))
+	{
+		Msg("! Level viewer: editor command path exceeds %u characters and was rejected", unsigned(sizeof(request.Path) - 1));
+		return;
+	}
+	xr_strcpy(request.Path, text);
 	request.FloatValue = value;
 	PushRequest(request);
 }
@@ -1088,6 +1108,14 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 	case EViewerRequest::PrimaryTest:
 		PrimaryTestNow(request.Section);
 		break;
+	case EViewerRequest::VerifyPair:
+		VerifyPairNow(request.IntValue);
+		break;
+	case EViewerRequest::UpstreamRegression:
+		if (RetryRequestWhileUnavailable(request))
+			return;
+		StartUpstreamRegression();
+		break;
 	case EViewerRequest::SetInspector:
 		SetInspectorNow(request.Section, request.BoolValue);
 		break;
@@ -1109,6 +1137,12 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 	}
 	case EViewerRequest::SetWeatherCycle:
 		SetWeatherCycleNow(request.Section);
+		break;
+	case EViewerRequest::SetWeatherSection:
+		SetWeatherSectionNow(request.Section);
+		break;
+	case EViewerRequest::SetWeatherTimeFactor:
+		SetWeatherTimeFactorNow(request.FloatValue);
 		break;
 	case EViewerRequest::SetWander:
 		if (CViewerModeGameplay* gameplay = dynamic_cast<CViewerModeGameplay*>(Mode()))
@@ -1320,7 +1354,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 {
 	ViewerState.StartRequested = false;
 #if defined(IXRAY_UNIT_TEST)
-	Msg("* [viewer] start editor=%u previous-state=%u", u32(preset.EditorKind), u32(ViewerState.Session));
+	Msg("* [viewer] start editor=%u previous-state=%u requested=%u preset=%u picker=%d pending=%u", u32(preset.EditorKind), u32(ViewerState.Session), u32(ViewerState.RequestedEditorKind), u32(WindowState.Preset.EditorKind), WindowState.ShowScenePicker, PendingRequests());
 #endif
 	if (ViewerState.Session != EViewerSessionState::Idle)
 		HandleStop(false);
@@ -1430,6 +1464,11 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 	ModeInstance = CreateViewerEditor(configured.EditorKind);
 	if (ModeInstance != nullptr)
 		ModeInstance->Configure(configured);
+	if (configured.Role == EViewerRole::Server && !useAlife)
+	{
+		configured.SpawnActor = true;
+		configured.ArmActor = true;
+	}
 	SLevelDesc desc;
 	desc.Resources = configured.Resources;
 	desc.Sandbox = !prebuilt;
@@ -1585,6 +1624,11 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 		SessionPlayerHud->load_default();
 		SessionEnvironment = new CEnvironment(true);
 		SessionEnvironment->load();
+		AvailableWeatherCycles.clear();
+		AvailableWeatherCycles.reserve(SessionEnvironment->WeatherCycles.size());
+		for (const auto& [name, descriptors] : SessionEnvironment->WeatherCycles)
+			AvailableWeatherCycles.push_back(name);
+		std::sort(AvailableWeatherCycles.begin(), AvailableWeatherCycles.end(), [](const shared_str& left, const shared_str& right) { return _stricmp(left.c_str(), right.c_str()) < 0; });
 		SessionEnvironment->SetGameTime(12.f * 3600.f, 1.f);
 		const char* weather = !Preset.WeatherCycle.empty() && SessionEnvironment->WeatherCycles.contains(Preset.WeatherCycle.c_str()) ? Preset.WeatherCycle.c_str()
 			: SessionEnvironment->WeatherCycles.contains("default_clear") ? "default_clear"
@@ -1627,6 +1671,7 @@ void CViewerSession::HandleStart(const SViewerPreset& preset)
 
 void CViewerSession::ReleaseSessionEnvironment()
 {
+	WeatherControls.Reset();
 	if (SessionEnvironment == nullptr)
 		return;
 	CLevelSlotGuard guard(this, SessionLevel, false);
@@ -1637,9 +1682,11 @@ void CViewerSession::ReleaseSessionEnvironment()
 void CViewerSession::HandleStop(bool cancelRequests)
 {
 #if defined(IXRAY_UNIT_TEST)
+	UpstreamRegression.Abort(*this);
 	RestoreHudProbeState();
 #endif
 	ViewerState.StartRequested = false;
+	PendingFontQueue.Reset();
 	if (cancelRequests)
 		Requests.Clear();
 	if (ModeInstance != nullptr)
@@ -1897,6 +1944,103 @@ bool CViewerSession::SetWeatherCycleNow(const char* name)
 	return true;
 }
 
+bool CViewerSession::SetWeatherSectionNow(const char* identifier)
+{
+	if (!IsActive() || SessionLevel == nullptr || SessionEnvironment == nullptr || SessionEnvironment->CurrentWeather == nullptr || identifier == nullptr)
+		return false;
+	const auto descriptor = std::find_if(SessionEnvironment->CurrentWeather->begin(), SessionEnvironment->CurrentWeather->end(), [identifier](const CEnvDescriptor* candidate)
+	{
+		return candidate != nullptr && candidate->m_identifier == identifier;
+	});
+	if (descriptor == SessionEnvironment->CurrentWeather->end() || *descriptor == nullptr)
+	{
+		Msg("! viewer_weather: section '%s' is unavailable in the current cycle", identifier);
+		return false;
+	}
+	CLevelSlotGuard guard(this, SessionLevel, false);
+	const float factor = SessionLevel->GetEnvironmentTimeFactor();
+	const float seconds = (*descriptor)->exec_time + 0.5f;
+	u64 gameTime = SessionLevel->GetEnvironmentGameTime();
+	gameTime = gameTime / 86400000 * 86400000 + u64(seconds * 1000.f);
+	SessionLevel->SetEnvironmentGameTimeFactor(gameTime, factor);
+	SessionEnvironment->SetGameTime(seconds, factor);
+	SessionEnvironment->SetWeather(SessionEnvironment->CurrentWeatherName, true);
+	return true;
+}
+
+bool CViewerSession::SetWeatherTimeFactorNow(float factor)
+{
+	if (!IsActive() || SessionLevel == nullptr || SessionEnvironment == nullptr || !_valid(factor))
+		return false;
+	factor = clampr(factor, 0.f, 1000.f);
+	CLevelSlotGuard guard(this, SessionLevel, false);
+	SessionLevel->SetEnvironmentTimeFactor(factor);
+	SessionEnvironment->SetGameTime(SessionEnvironment->GetGameTime(), factor);
+	return true;
+}
+
+#if defined(IXRAY_UNIT_TEST)
+bool CViewerSession::VerifyRainNow()
+{
+	if (!IsActive() || SessionLevel == nullptr || SessionEnvironment == nullptr || SessionEnvironment->eff_Rain == nullptr)
+		return false;
+	const shared_str originalCycle = SessionEnvironment->CurrentWeatherName;
+	const float originalSeconds = SessionEnvironment->GetGameTime();
+	const float originalFactor = SessionLevel->GetEnvironmentTimeFactor();
+	const u64 originalTime = SessionLevel->GetEnvironmentGameTime();
+	shared_str rainCycle;
+	shared_str rainSection;
+	for (const auto& [cycle, descriptors] : SessionEnvironment->WeatherCycles)
+	{
+		for (const CEnvDescriptor* descriptor : descriptors)
+		{
+			if (descriptor != nullptr && descriptor->rain_density > EPS_L)
+			{
+				rainCycle = cycle;
+				rainSection = descriptor->m_identifier;
+				break;
+			}
+		}
+		if (rainCycle.size() != 0)
+			break;
+	}
+	if (rainCycle.size() == 0 || !SetWeatherCycleNow(rainCycle.c_str()) || !SetWeatherSectionNow(rainSection.c_str()))
+	{
+		Msg("! [editor-checks] no installed weather section with rain is available -> FAIL");
+		return false;
+	}
+	u32 drops = 0;
+	float density = 0.f;
+	{
+		CLevelSlotGuard guard(this, SessionLevel, false);
+		SessionEnvironment->OnFrame();
+		SessionEnvironment->eff_Rain->UpdateItems();
+		density = SessionEnvironment->CurrentEnv->rain_density;
+		drops = SessionEnvironment->eff_Rain->ActiveItemCountForTest();
+	}
+	SetWeatherTimeFactorNow(originalFactor);
+	{
+		CLevelSlotGuard guard(this, SessionLevel, false);
+		SessionLevel->SetEnvironmentGameTimeFactor(originalTime, originalFactor);
+		SessionEnvironment->SetGameTime(originalSeconds, originalFactor);
+	}
+	const bool restored = SetWeatherCycleNow(originalCycle.c_str());
+	{
+		CLevelSlotGuard guard(this, SessionLevel, false);
+		SessionEnvironment->eff_Rain->InvalidateState();
+		SessionEnvironment->OnFrame();
+	}
+	const bool passed = restored && density > EPS_L && drops != 0;
+	Msg("* [editor-checks] rain section '%s/%s': mixed density=%.3f active drops=%u restored=%d -> %s", rainCycle.c_str(), rainSection.c_str(), density, drops, restored, passed ? "PASS" : "FAIL");
+	return passed;
+}
+#endif
+
+shared_str CViewerSession::CurrentWeatherCycleForTest() const
+{
+	return SessionEnvironment != nullptr ? SessionEnvironment->GetWeather() : shared_str();
+}
+
 // ---------------------------------------------------------------------------
 // Tick
 // ---------------------------------------------------------------------------
@@ -2018,8 +2162,10 @@ void CViewerSession::TickInternal()
 	TickLifecycleTest();
 	TickPatrolSoakTest();
 	TickSimulationStressTest();
+	TickUpstreamRegression();
 
 	CLevelSlotGuard slotGuard(this, SessionLevel, ViewerState.Primary);
+	CFontPendingScope PendingFonts(UI().Font(), PendingFontQueue, !ViewerState.Primary && SessionLevel != nullptr);
 	ViewerSessionDetail::CFrameTimeScope frameTime(!ViewerState.Primary, TickDeltaSeconds);
 
 	// Track the deferred session start/stop first.
@@ -2134,6 +2280,8 @@ void CViewerSession::TickInternal()
 		GamePersistent().OnLevelFlow(*level);
 		level->OnFrame();
 		GamePersistent().OnWeatherFrame();
+		if (SessionEnvironment != nullptr && SessionEnvironment->eff_Rain != nullptr)
+			SessionEnvironment->eff_Rain->UpdateItems();
 		level->SoundEvent_Dispatch();
 		if (SessionHudManager != nullptr)
 		{
@@ -2603,8 +2751,37 @@ bool CViewerSession::VerifyHudNow()
 	{
 		const bool disabled = SessionLevel->GetResourceState(ELevelResource::Hud) != EResourceState::Ready;
 		const bool noMenu = gameUI == nullptr || gameUI->GetActiveInventoryWindow() == nullptr;
-		Msg("* viewer_test_hud: HUD and inventory disabled -> %s", disabled && noMenu ? "PASS" : "FAIL");
-		return disabled && noMenu;
+		const bool noTaskUi = gameUI == nullptr || gameUI->PdaMenu() == nullptr || gameUI->PdaMenu()->pUITaskWnd == nullptr;
+		bool serialized = noTaskUi;
+		u32 packetBytes = 0;
+		if (serialized)
+		{
+			NET_Packet packet;
+			SessionActor->save(packet);
+			packetBytes = u32(packet.B.data.size());
+			IReader reader(packet.B.data.data(), packet.B.data.size());
+			SessionActor->load(reader);
+			serialized = reader.eof();
+		}
+		bool validSave = true;
+#if defined(IXRAY_UNIT_TEST)
+		const bool hasAlife = ai().get_alife() != nullptr && ai().alife().initialized();
+		if (serialized && hasAlife)
+		{
+			Console->Execute("save viewer_no_ui");
+			validSave = CSavedGameWrapper::saved_game_exist("viewer_no_ui") && CSavedGameWrapper::valid_saved_game("viewer_no_ui");
+		}
+		const char* saveStatus = hasAlife ? (validSave ? "valid" : "invalid") : "not applicable";
+#else
+		const char* saveStatus = "not applicable";
+#endif
+		const bool passed = disabled && noMenu && serialized && validSave;
+		Msg("* viewer_test_hud: HUD and inventory disabled; task UI absent=%d, actor save/load bytes=%u, campaign save=%s -> %s", noTaskUi, packetBytes, saveStatus, passed ? "PASS" : "FAIL");
+#if defined(IXRAY_UNIT_TEST)
+		if (AutorunDone && Autotest::Active() && !Lifecycle.Active && !SimulationStress.Active && !PatrolSoak.Active)
+			Autotest::Complete(passed);
+#endif
+		return passed;
 	}
 
 	const bool hudReady = SessionLevel->HasLevelResource(ELevelResource::Hud);

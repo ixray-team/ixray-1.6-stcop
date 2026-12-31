@@ -354,8 +354,22 @@ bool motions_value::load(const char* N, IReader* data, vecBones* bones)
 	return bRes;
 }
 
+#if defined(IXRAY_UNIT_TEST)
+xr_atomic_u32 motions_value::LiveInstancesForTest = 0;
+#endif
+
+motions_value::motions_value()
+{
+#if defined(IXRAY_UNIT_TEST)
+	LiveInstancesForTest.fetch_add(1, std::memory_order_relaxed);
+#endif
+}
+
 motions_value::~motions_value()
 {
+#if defined(IXRAY_UNIT_TEST)
+	LiveInstancesForTest.fetch_sub(1, std::memory_order_relaxed);
+#endif
 	if (KeysChunk != nullptr)
 		KeysChunk->close();
 	xr_free(KeysCopy);
@@ -425,30 +439,31 @@ bool motions_container::has(shared_str key)
 	return I != container.end() && I->second->IsReady.load(std::memory_order_acquire) && I->second->Value;
 }
 
-motions_value* motions_container::dock(shared_str key, IReader* data, vecBones* bones)
+xr_shared_ptr<motions_value> motions_container::dock(shared_str key, IReader* data, vecBones* bones)
 {
 	VERIFY(data);
 	return Dock(key, bones, data, nullptr);
 }
 
-motions_value* motions_container::dock_file(shared_str key, const char* FileName, vecBones* bones)
+xr_shared_ptr<motions_value> motions_container::dock_file(shared_str key, const char* FileName, vecBones* bones)
 {
 	return Dock(key, bones, nullptr, FileName);
 }
 
-motions_value* motions_container::Dock(shared_str Key, vecBones* Bones, IReader* Data, const char* FileName)
+xr_shared_ptr<motions_value> motions_container::Dock(shared_str Key, vecBones* Bones, IReader* Data, const char* FileName)
 {
 	PROF_EVENT("motions_container::dock");
-	SharedEntry* Entry = nullptr;
 	{
 		xrSRWLockGuard Guard(ContainerGuard, true);
 		SharedMotionsMapIt I = container.find(Key);
-		if (I != container.end())
-			Entry = I->second;
+		if (I != container.end() && I->second->IsReady.load(std::memory_order_acquire))
+		{
+			return I->second->Value;
+		}
 	}
 
+	SharedEntry* Entry = nullptr;
 	bool IsOwner = false;
-	if (Entry == nullptr)
 	{
 		xrSRWLockGuard Guard(ContainerGuard);
 		SharedEntry*& Slot = container[Key];
@@ -459,15 +474,14 @@ motions_value* motions_container::Dock(shared_str Key, vecBones* Bones, IReader*
 			IsOwner = true;
 		}
 		Entry = Slot;
-	}
-
-	if (!IsOwner)
-	{
-		if (!Entry->IsReady.load(std::memory_order_acquire))
+		if (!IsOwner)
 		{
-			xrCriticalSectionGuard Wait(Entry->LoadGuard);
+			if (!Entry->IsReady.load(std::memory_order_acquire))
+			{
+				xrCriticalSectionGuard Wait(Entry->LoadGuard);
+			}
+			return Entry->Value;
 		}
-		return Entry->Value;
 	}
 
 	IReader* Reader = Data;
@@ -475,16 +489,15 @@ motions_value* motions_container::Dock(shared_str Key, vecBones* Bones, IReader*
 		Reader = FS.r_open(FileName);
 
 	const bool KeepFile = Reader != Data && !Device.IsEditorMode();
-
-	motions_value* Result = nullptr;
+	xr_shared_ptr<motions_value> Result;
 	if (Reader != nullptr)
 	{
-		Result = new motions_value();
+		Result = xr_make_shared<motions_value>();
 		Result->m_dwReference = 0;
 		if (KeepFile)
 			Result->SourceFile = Reader;
 		if (!Result->load(Key.c_str(), Reader, Bones))
-			xr_delete(Result);
+			Result.reset();
 	}
 
 	if (Reader != Data && !KeepFile)
@@ -504,14 +517,17 @@ void motions_container::clean(bool force_destroy)
 		SharedEntry* Entry = it->second;
 		if (!Entry->IsReady.load(std::memory_order_acquire))
 		{
-			VERIFY(!force_destroy);
-			++it;
-			continue;
+			if (!force_destroy)
+			{
+				++it;
+				continue;
+			}
+			xrCriticalSectionGuard Wait(Entry->LoadGuard);
 		}
 
 		if (force_destroy || Entry->Value == nullptr || 0 == Entry->Value->m_dwReference)
 		{
-			xr_delete(Entry->Value);
+			Entry->Value.reset();
 			xr_delete(Entry);
 			it = container.erase(it);
 		}
@@ -572,34 +588,54 @@ bool CMotionDef::StopAtEnd()
 	return !!(flags & esmStopAtEnd);
 }
 
-bool shared_motions::create(shared_str key, IReader* data, vecBones* bones)
+bool shared_motions::create(shared_str key, IReader* data, vecBones* bones, motions_container* Container)
 {
-	motions_value* v = g_pMotionsContainer->dock(key, data, bones);
-	if (0 != v)
-		v->m_dwReference++;
+	motions_container* Target = Container != nullptr ? Container : g_pMotionsContainer;
+	if (Target == nullptr)
+	{
+		destroy();
+		Owner.reset();
+		p_ = nullptr;
+		return false;
+	}
+	xr_shared_ptr<motions_value> Next = Target->dock(key, data, bones);
+	if (Next != nullptr)
+		Next->m_dwReference++;
 	destroy();
-	p_ = v;
-	return (0 != v);
+	Owner = std::move(Next);
+	p_ = Owner.get();
+	return p_ != nullptr;
 }
 
-bool shared_motions::create_from_file(shared_str key, const char* FileName, vecBones* bones)
+bool shared_motions::create_from_file(shared_str key, const char* FileName, vecBones* bones, motions_container* Container)
 {
-	motions_value* v = g_pMotionsContainer->dock_file(key, FileName, bones);
-	if (0 != v)
-		v->m_dwReference++;
+	motions_container* Target = Container != nullptr ? Container : g_pMotionsContainer;
+	if (Target == nullptr)
+	{
+		destroy();
+		Owner.reset();
+		p_ = nullptr;
+		return false;
+	}
+	xr_shared_ptr<motions_value> Next = Target->dock_file(key, FileName, bones);
+	if (Next != nullptr)
+		Next->m_dwReference++;
 	destroy();
-	p_ = v;
-	return (0 != v);
+	Owner = std::move(Next);
+	p_ = Owner.get();
+	return p_ != nullptr;
 }
 
 bool shared_motions::create(shared_motions const& rhs)
 {
-	motions_value* v = rhs.p_;
-	if (0 != v)
-		v->m_dwReference++;
+	xr_shared_ptr<motions_value> Next = rhs.Owner;
+	motions_value* Value = rhs.p_;
+	if (Value != nullptr)
+		Value->m_dwReference++;
 	destroy();
-	p_ = v;
-	return (0 != v);
+	Owner = std::move(Next);
+	p_ = Value;
+	return p_ != nullptr;
 }
 
 const motion_marks::interval* motion_marks::pick_mark(const float& t) const

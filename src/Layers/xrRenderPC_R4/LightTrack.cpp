@@ -54,6 +54,8 @@ CROS_impl::CROS_impl	()
 {
 	approximate.set		( 0,0,0 );
 	dwFrame				= u32(-1);
+	dwFrameSmooth = u32(-1);
+	shadow_gen_frame = u32(-1);
 	shadow_recv_frame	= u32(-1);
 	shadow_recv_slot	= -1;
 
@@ -228,10 +230,14 @@ inline void CROS_impl::accum_hemi(float* hemi_cube, Fvector3& dir, float scale)
 void	CROS_impl::update	(IRenderable* O)
 {
 	// clip & verify
-	if					(dwFrame==Device.dwFrame)			return;
+	CObject* Object = dynamic_cast<CObject*>(O);
+	CRender& Scene = Object != nullptr && Object->OwningLevel().Services.Renderer != nullptr ? *static_cast<CRender*>(Object->OwningLevel().Services.Renderer) : RImplementation;
+	const u32 Revision = Scene.Lights.Revision.load(std::memory_order_acquire);
+	if					(dwFrame==Device.dwFrame && LightsRevision == Revision)			return;
 	dwFrame				= Device.dwFrame;
+	LightsRevision = Revision;
 	if					(0==O)								return;
-	if					(0==O->renderable.visual)			return;
+	if					(0==O->renderable.visual)			{ lights.clear(); track.clear(); return; }
 	VERIFY				(dynamic_cast<CROS_impl*>			(O->renderable_ROS()));
 	//float	dt			=	Device.fTimeDelta;
 
@@ -460,7 +466,10 @@ extern float ps_r2_lt_smooth;
 // hemi & sun: update and smooth
 void CROS_impl::update_smooth(IRenderable* O)
 {
-	if (dwFrameSmooth == Device.dwFrame)
+	CObject* Object = dynamic_cast<CObject*>(O);
+	CRender& Scene = Object != nullptr && Object->OwningLevel().Services.Renderer != nullptr ? *static_cast<CRender*>(Object->OwningLevel().Services.Renderer) : RImplementation;
+	const u32 Revision = Scene.Lights.Revision.load(std::memory_order_acquire);
+	if (dwFrameSmooth == Device.dwFrame && Revision == LightsRevision)
 	{
 		return;
 	}
@@ -469,7 +478,13 @@ void CROS_impl::update_smooth(IRenderable* O)
 
 	if (LightingModeIsStaticRender())
 	{
-		if (O && !result_count) update(O);
+		if (O && (!result_count || Revision != LightsRevision)) update(O);
+		else if (!O && Revision != LightsRevision)
+		{
+			track.clear();
+			lights.clear();
+		}
+		LightsRevision = Revision;
 	}
 	else
 		smart_update(O);
@@ -728,18 +743,20 @@ void CROS_impl::prepare_lights(Fvector& _p, IRenderable* O)
 
 		if (LightingModeIsStaticRender())
 		{
-		light* sun = (light*)RImplementation.Lights.sun_adapted._get();
-
-		// Sun
-		float E = sun_smooth * sun->color.intensity();
-		if (E > EPS) 
+		light* sun = (light*)Scene.Lights.sun_adapted._get();
+		if (sun != nullptr)
 		{
-			// Select light
-			lights.push_back(CROS_impl::Light());
-			CROS_impl::Light& L = lights.back();
-			L.source = sun;
-			L.color.mul_rgb(sun->color, sun_smooth / 2);
-			L.energy = sun_smooth;
+			// Sun
+			float E = sun_smooth * sun->color.intensity();
+			if (E > EPS)
+			{
+				// Select light
+				lights.push_back(CROS_impl::Light());
+				CROS_impl::Light& L = lights.back();
+				L.source = sun;
+				L.color.mul_rgb(sun->color, sun_smooth / 2);
+				L.energy = sun_smooth;
+			}
 		}
 		}
 		// Sort lights by importance - important for R1-shadows

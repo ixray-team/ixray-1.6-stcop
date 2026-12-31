@@ -27,6 +27,8 @@
 #include "../../../xrEngine/Engine.h"
 #include "../../../xrEngine/IGame_Actor.h"
 #include "../../../xrEngine/IGame_Persistent.h"
+#include "../../../xrEngine/WeatherEditorControls.h"
+#include "../../../xrEngine/FontManager.h"
 #include "../../LevelInspector.h"
 #include "../../Sandbox/SandboxTerrain.h"
 #include "ViewerGpuPool.h"
@@ -34,6 +36,7 @@
 #include "../../Sandbox/EmbeddedLevelResources.h"
 #include "ViewerEditor.h"
 #include "ViewerSceneStorage.h"
+#include "ViewerUpstreamRegression.h"
 
 class CLevel;
 class CScriptIniFile;
@@ -120,6 +123,8 @@ namespace ImUtils::Viewer
 		SetRenderPass,    // Section - pass name; BoolValue - enabled
 		SetMode,          // IntValue
 		SetWeatherCycle,  // Section - CEnvironment weather-cycle name
+		SetWeatherSection, // Section - descriptor identifier within the current cycle
+		SetWeatherTimeFactor, // FloatValue - environment time factor
 		SetWander,        // BoolValue - NPC wander driver (Gameplay mode)
 		Screenshot,       // IntValue - take a screenshot this many frames after activation
 		VerifyRender,     // Section - RT readback coverage check + BMP dump path
@@ -141,6 +146,8 @@ namespace ImUtils::Viewer
 		SetPresentationEnabled,
 		RunResourceMatrix,
 		EditorCommand,
+		VerifyPair,
+		UpstreamRegression,
 	};
 
 	struct SViewerRequest
@@ -183,6 +190,15 @@ namespace ImUtils::Viewer
 			return drained;
 		}
 		u32 Pending() const { return Count; }
+		bool Contains(EViewerRequest type) const
+		{
+			for (u32 index = 0; index < Count; ++index)
+			{
+				if (Buffer[(Head + index) % Capacity].Type == type)
+					return true;
+			}
+			return false;
+		}
 		void Clear()
 		{
 			for (SViewerRequest& request : Buffer)
@@ -208,6 +224,7 @@ namespace ImUtils::Viewer
 		EViewerSessionState Session = EViewerSessionState::Idle;
 		EViewerEditorKind RequestedEditorKind = EViewerEditorKind::LevelSandbox;
 		bool    StartRequested = false;
+		bool    PairStartRequested = false;
 		bool    Primary = false;          // stock KERNEL:start chain owns the global slots
 		bool    HasRenderScene = false;
 		bool    HasActor = false;         // session-bound player actor exists
@@ -243,7 +260,7 @@ namespace ImUtils::Viewer
 		float   SunIntensity = 1.f;       // scales sun_color
 		float   AmbientIntensity = 1.f;   // scales ambient + hemi_color
 		float   FogDensity = 0.15f;       // viewer-only fog override; weather is preserved outside the pass
-		char    WeatherCycle[32] = "default_clear";
+		string_path WeatherCycle = "default_clear";
 
 		Flags32 RenderPassFlags;
 		bool    RenderPassOverride = false;
@@ -273,12 +290,14 @@ namespace ImUtils::Viewer
 		bool FocusIssued = false;
 		bool Pressed = false;
 		bool Activated = false;
+		bool Hovered = false;
 		EViewerEditorKind Editor = EViewerEditorKind::LevelSandbox;
-		char Control[64] = {};
-		char Window[64] = {};
+		string_path Control = {};
+		string_path Window = {};
 		Fvector2 Center = {};
 		Fvector2 QueuedPointer = {};
 		bool QueuedPointerValid = false;
+		bool HoverOnly = false;
 		u8 GestureStage = 0;
 		s32 GestureFrame = 0;
 	};
@@ -288,6 +307,14 @@ namespace ImUtils::Viewer
 		Inactive,
 		CheckPreview,
 		WaitPreview,
+		TooltipNavigate,
+		TooltipWait,
+		TooltipRehover,
+		TooltipCached,
+		TextureMetadata,
+		ClearTexture,
+		OpenTextureSelector,
+		ChooseModalTexture,
 		VerifyHidden,
 		LoadAlternate,
 		WaitAlternate,
@@ -306,6 +333,15 @@ namespace ImUtils::Viewer
 		u32 Wait = 0;
 		string_path ScenePath = {};
 		string_path OriginalModel = {};
+		string_path SelectedModel = {};
+		u32 TooltipValue = 0;
+		u32 TooltipPass = 0;
+		u32 TooltipFrames = 0;
+		u32 TooltipSuppressed = 0;
+		Fvector ParticleCameraCenter = {};
+		float ParticleCameraDistance = 0.f;
+		u32 ParticleCameraPass = 0;
+		bool ParticlePixelCaptured = false;
 		Frect PreviewScreenBounds = {};
 	};
 
@@ -345,6 +381,7 @@ namespace ImUtils::Viewer
 		bool ToolWindowsDone = false;
 		u32 CheckIndex = 0;
 		u32 CheckWait = 0;
+		u32 OMFNoModelWait = 0;
 		u32 ResourceUiStep = 0;
 		u32 ResourceUiIndex = 0;
 		Flags32 ResourceUiOriginalResources = {};
@@ -383,9 +420,11 @@ namespace ImUtils::Viewer
 		};
 		SHudActorState HudPrimaryActor;
 		SHudActorState HudViewerActor;
-		CActor* WeaponRestoreActor = nullptr;
-		u16 WeaponRestoreMask = 0;
+		SHudActorState OMFExitActor;
+		bool OMFExitZoneRequested = false;
 		s32 OriginalDifficulty = -1;
+		string_path OriginalWeatherCycle = {};
+		string_path TestWeatherCycle = {};
 		char SaveName[64] = {};
 		char ExpectedLevel[64] = {};
 		char HudNpcSection[64] = {};
@@ -394,6 +433,8 @@ namespace ImUtils::Viewer
 		u32 PrimaryLoadCount = 0;
 		u32 PrimaryLifetimeWait = 0;
 		bool PrimaryLifetimeRequested = false;
+		bool PrimaryLifetimeSwitchCaptured = false;
+		Fvector PrimaryLifetimeSwitchCentre = {};
 		bool PrimaryRegressionSpawned = false;
 		bool PrimaryExistingClientChecked = false;
 		struct SPrimaryNavigationState
@@ -481,6 +522,7 @@ namespace ImUtils::Viewer
 			ResumeLoading,
 			Prepare,
 			ScriptedJobs,
+			EnduranceCoverage,
 			Run,
 		};
 
@@ -488,6 +530,8 @@ namespace ImUtils::Viewer
 		EMode Mode = EMode::Marathon;
 		EStage Stage = EStage::WaitPrimary;
 		bool Active = false;
+		bool PendingStart = false;
+		xr_string PendingArgs;
 		bool ResumeRequested = false;
 		bool SnorkChecked = false;
 		bool GodModeAtStart = false;
@@ -527,16 +571,31 @@ namespace ImUtils::Viewer
 		u64 RequiredModuleMask = 0;
 		char PendingSaveName[64] = {};
 		xr_shared_ptr<CScriptIniFile> JobIni;
+		xr_shared_ptr<CScriptIniFile> CoverageMonsterIni;
 		CScriptIniFile* OriginalJobIni = nullptr;
 		ALife::_OBJECT_ID JobNpcId = ALife::INVALID_OBJECT_ID;
 		xr_string OriginalJobSection;
 		xr_string OriginalJobScheme;
 		xr_string OriginalGulagName;
 		Fvector JobAnchor = {};
+		bool FixturePositionInitialized = false;
+		u32 FixtureWaitTicks = 0;
+		bool FixtureAttempted = false;
 		u32 JobWaitTicks = 0;
 		u32 JobRetryCount = 0;
+		u32 EnduranceCoverageStep = 0;
+		u32 EnduranceCoverageWaitTicks = 0;
+		ALife::_OBJECT_ID CoverageSnorkId = ALife::INVALID_OBJECT_ID;
+		bool CoverageSquadRequested = false;
+		bool CoverageDeathRequested = false;
+		bool CoverageDeathCallbackObserved = false;
 		bool JobOriginalInvulnerable = false;
 		bool JobOriginalCanSwitchOffline = false;
+		ALife::_OBJECT_ID JobGroupId = ALife::INVALID_OBJECT_ID;
+		bool JobGroupCaptured = false;
+		bool JobOriginalGroupCanSwitchOffline = false;
+		u32 JobOfflineRetryCount = 0;
+		bool ResumeProbeAfterRestore = false;
 		bool ScriptedJobsActive = false;
 		bool ResumeJobsAfterCheckpoint = false;
 		bool RestorePending = false;
@@ -558,6 +617,8 @@ namespace ImUtils::Viewer
 		friend class CViewerSessionManager;
 		friend class CViewerEditor;
 		friend class CViewerSceneStorage;
+		friend class CViewerUpstreamRegression;
+		friend bool RenderParallelScene(CViewerSession* session, CLevel* level, CViewerRenderer& target);
 	public:
 		// All actions arrive as requests (pushed by the window/console commands),
 		// drained here once per tick on the primary thread.
@@ -585,11 +646,16 @@ namespace ImUtils::Viewer
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
 #if defined(IXRAY_UNIT_TEST)
 		u32 ResourceUiOpenSectionsForTest() const { return Lifecycle.ResourceUiOpenSections; }
+		void UiProbeHover(const char* control);
 #endif
 		EViewerSessionState State() const { return ViewerState.Session; }
 		const SViewerState& GetState() const { return ViewerState; }
 		const SViewerPreset& ActivePreset() const { return Preset; }
 		u32 Index() const { return SessionIndex; }
+		const xr_vector<shared_str>& WeatherCycleNames() const { return AvailableWeatherCycles; }
+		CEnvironment* WeatherEnvironment() const { return SessionEnvironment; }
+		CWeatherEditorControls& WeatherEditor() { return WeatherControls; }
+		shared_str CurrentWeatherCycleForTest() const;
 		SViewerWindowState& GetWindowState() { return WindowState; }
 		// The session's level object, whichever path drives it (nullptr when idle).
 		CLevel* GetLevel() const { return ViewerState.Primary ? (CLevel*)g_pGameLevel : SessionLevel; }
@@ -641,6 +707,11 @@ namespace ImUtils::Viewer
 		bool SetResourceNow(ELevelResource resource, bool enabled);
 		bool SetRenderPassNow(const char* name, bool enabled);
 		bool SetWeatherCycleNow(const char* name);
+		bool SetWeatherSectionNow(const char* identifier);
+		bool SetWeatherTimeFactorNow(float factor);
+#if defined(IXRAY_UNIT_TEST)
+		bool VerifyRainNow();
+#endif
 		void RunSpawnTestNow();
 		void BeginActorMovementTest(bool backwards = false);
 		void UpdateActorMovementTest();
@@ -664,23 +735,28 @@ namespace ImUtils::Viewer
 		void RefreshStateSnapshot();
 		void RunAutorunOnce();       // $app_data_root$/viewer_autorun.ltx, once
 		void PrimaryTestNow(const char* args);
+		void VerifyPairNow(int attempt);
 		void TickLifecycleTest();
 		void TickAssetTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
 		void TickSimulationStressTest();
 		void FinishSimulationStressTest(bool passed, const char* reason);
+		void StartUpstreamRegression();
+		void TickUpstreamRegression();
 		void WriteSimulationStressCheckpoint();
 		bool ReadSimulationStressCheckpoint();
 		void ValidateSimulationStressObjects();
 		bool StartScriptedJobs();
 		bool RestoreScriptedJobs();
+		bool TickEnduranceCoverage();
 		void UiProbeTick();
 		void TickEditorChecks();
 		void TickPrimaryGameplayChecks();
 		int TickPrimaryNavigationRegression();
 		bool VerifyMapAndTaskStorageNow();
 		int PreparePrimaryLifetimeProbe(bool requireUnscripted = false);
+		void RestorePrimaryLifetimeSwitch();
 		bool SpawnPrimaryRegressionNpc();
 		int ReconcilePrimaryExistingClientForTest();
 		void RestorePrimaryNavigationRegression();
@@ -691,6 +767,7 @@ namespace ImUtils::Viewer
 		bool SetInspectorNow(const char* category, bool enabled);
 
 		Fvector AimPointOnTerrain() const;
+		CViewerUpstreamRegression UpstreamRegression;
 		SViewerLifecycleTestState Lifecycle;
 		SViewerPatrolSoakState PatrolSoak;
 		SViewerSimulationStressState SimulationStress;
@@ -707,6 +784,8 @@ namespace ImUtils::Viewer
 		bool                ActorSpawnAttempted = false;
 		bool                SpawnTestPending = false; // queued RunSpawnTest
 		CEnvironment*       SessionEnvironment = nullptr;
+		CWeatherEditorControls WeatherControls;
+		xr_vector<shared_str> AvailableWeatherCycles;
 		int                 ScreenshotCountdown = -1; // >=0: fires 'screenshot' this many frames after activation
 		u16                 PendingArmWeaponId = u16(-1); // weapon to Take+Activate once it exists client-side
 		u32                 ArmWaitFrames = 0;
@@ -756,6 +835,7 @@ namespace ImUtils::Viewer
 		::CHUDManager*    SessionHudManager = nullptr;
 		IGame_CustomUI*     SessionGameUI = nullptr;
 		Flags32             SessionHudFlags = {};
+		CFontPendingQueue   PendingFontQueue;
 		// Session-owned spatial databases: the renderer's scene traversal reads
 		// the global g_SpatialSpace*, so a parallel session lends its own.
 		ISpatial_DB*        SessionSpatial = nullptr;

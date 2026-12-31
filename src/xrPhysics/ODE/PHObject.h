@@ -141,3 +141,7 @@ IC			const _flags<CLClassBits>&	collide_class_bits 	()const 								{return m_co
 };
 
 DEFINE_PHITEM_LIST(CPHObject,PH_OBJECT_STORAGE,PH_OBJECT_I)
+
+#if defined(IXRAY_UNIT_TEST)
+XRPHYSICS_API bool ValidateIslandTeardownForTest();
+#endif

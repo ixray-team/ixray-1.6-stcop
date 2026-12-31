@@ -377,6 +377,23 @@ virtual	const IBoneData&		_BCL	GetBoneData(u16 bone_id) const = 0;
 	virtual bool GetGlassPaneSize(u32 Pane, Fvector& Size) const { return false; }
 	// Bind-space pane center with body deformation, before bone/world transforms.
 	virtual bool GetGlassPaneCenter(u32 Pane, Fvector& Center, u16& Bone) const { return false; }
+#if defined(IXRAY_UNIT_TEST)
+	struct TireTestStats
+	{
+		u32 BoundWheels = 0;
+		u32 ContactWheels = 0;
+		u32 DeformedWheels = 0;
+		u32 DryGlassSurfaces = 0;
+		u32 PhysicsContactWheels = 0;
+		u32 PhysicsGeneration = 0;
+		u32 RenderGeneration = 0;
+		u32 CurrentGeneration = 0;
+		u32 PoseFrame = u32(-1);
+		u32 WindowSurfaces = 0;
+		u32 GaugeSurfaces = 0;
+	};
+	virtual void ReadTireTestStats(TireTestStats& Stats) const {}
+#endif
 };
 
 IC IKinematics* PKinematics (IRenderVisual* V) { return V?V->dcast_PKinematics():0;}

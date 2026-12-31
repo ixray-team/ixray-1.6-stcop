@@ -21,7 +21,7 @@ protected:
 	typedef CState<_Object>		inherited;
 	typedef CState<_Object>*	state_ptr;
 
-	const CEntityAlive* m_enemy;
+	ALife::_OBJECT_ID m_enemy = ALife::INVALID_OBJECT_ID;
 	u32					m_time_next_run_away;
 	u32					m_time_start_check_behinder;
 	u32					m_time_start_behinder;
@@ -32,6 +32,7 @@ protected:
 protected:
 	bool				check_home_point	();
 	bool				check_behinder		();
+	const CEntityAlive*	ResolveEnemy		() const;
 };
 
 #include "group_state_attack_inline.h"

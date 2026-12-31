@@ -74,7 +74,7 @@ void	CBlender_BmmD::Compile	(CBlender_Compile& C)
 	if (LightingModeIsStaticRender())
 	{
 
-		if (C.L_textures.size()<2)	Debug.fatal	(DEBUG_INFO,"Not enought textures for shader, base tex: %s",*C.L_textures[0]);
+		C.EnsureTextureSlots(2);
 		switch (C.iElement)
 		{
 		case SE_R1_NORMAL_HQ:

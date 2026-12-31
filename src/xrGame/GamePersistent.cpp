@@ -1034,7 +1034,7 @@ bool CGamePersistent::OnRenderPPUI_query()
 }
 
 extern UI_API void draw_wnds_rects();
-void CGamePersistent::OnRenderPPUI_main()
+void CGamePersistent::OnRenderPPUI_main(bool DrawPrimaryUI)
 {
 	if (g_pGameLevel != nullptr)
 	{
@@ -1050,12 +1050,12 @@ void CGamePersistent::OnRenderPPUI_main()
 #endif
 	}
 
-	// A parallel (viewer) session renders its own scene through this path; the
-	// main menu's UI (backdrop, dialogs, version text) belongs to the primary
-	// frame's menu render, not to the parallel scene - skip it while a parallel
-	// level owns the frame, or the menu gets baked into the viewer's frame.
+	// Secondary scenes explicitly disable primary-frame UI. The level check also
+	// protects shared render paths: menu dialogs, version text and window overlays
+	// belong to the primary frame, while the current level's bullets and debug
+	// primitives above remain part of the scene.
 	const bool parallelOwnsFrame = (g_pGameLevel != nullptr && g_pGameLevel->IsParallel());
-	if (!parallelOwnsFrame)
+	if (DrawPrimaryUI && !parallelOwnsFrame)
 	{
 		// always
 		MainMenu()->OnRenderPPUI_main();
@@ -1063,8 +1063,10 @@ void CGamePersistent::OnRenderPPUI_main()
 	}
 }
 
-void CGamePersistent::OnRenderPPUI_PP()
+void CGamePersistent::OnRenderPPUI_PP(bool DrawPrimaryUI)
 {
+	if (!DrawPrimaryUI || (g_pGameLevel != nullptr && g_pGameLevel->IsParallel()))
+		return;
 	MainMenu()->OnRenderPPUI_PP();
 }
 

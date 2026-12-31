@@ -90,6 +90,11 @@ namespace ImUtils::Viewer
 
 	void CViewerOgfEditor::OnExit(CViewerSession& session)
 	{
+		PendingStatic = {};
+		FailedStaticKey.clear();
+		ActiveStaticTarget.reset();
+		StaticPreviews.Clear();
+		ReleaseRetiredPreview(session);
 		ReleasePreview(session);
 		CViewerEditor::OnExit(session);
 	}
@@ -248,7 +253,7 @@ namespace ImUtils::Viewer
 				session.GetLevel()->ObjectSpace.RayPick(Fvector().set(0.f, PreviewGroundHeight + 1000.f, 0.f), Fvector().set(0.f, -1.f, 0.f), 2000.f, collide::rqtStatic, hit, nullptr))
 				PreviewGroundHeight += 1000.f - hit.range;
 			PreviewPosition.set(0.f, PreviewGroundHeight - visual.box.min.y + 0.02f, 0.f);
-			OrbitFocusTarget.add(PreviewPosition, localCenter);
+			OrbitFocusTarget = PreviewPosition;
 			const float fitDistance = OrbitRadius / std::max(0.1f, std::tan(deg2rad(Device.fFOV) * 0.5f)) * 1.2f + OrbitRadius;
 			OrbitFocus = OrbitFocusTarget;
 			OrbitTargetDistance = OrbitDistance = std::max(OrbitMinimumDistance, fitDistance);
@@ -257,7 +262,7 @@ namespace ImUtils::Viewer
 			OrbitCameraPosition.mad(OrbitFocus, direction, -OrbitDistance);
 			OrbitInitialized = true;
 		}
-		OrbitFocusTarget.add(PreviewPosition, localCenter);
+		OrbitFocusTarget = PreviewPosition;
 		OrbitTargetDistance = clampr(OrbitTargetDistance, OrbitMinimumDistance, std::max(OrbitMinimumDistance * 4.f, OrbitRadius * 20.f));
 		const float blend = 1.f - std::exp(-12.f * std::max(0.001f, session.FrameDeltaSeconds()));
 		OrbitFocus.lerp(OrbitFocus, OrbitFocusTarget, blend);
@@ -281,6 +286,7 @@ namespace ImUtils::Viewer
 
 	void CViewerOgfEditor::TickEditor(CViewerSession& session)
 	{
+		ReleaseRetiredPreview(session);
 		CGameObject* object = PreviewObject(session);
 		if (object == nullptr)
 		{
@@ -337,8 +343,11 @@ namespace ImUtils::Viewer
 				transform.transform_tiny(point);
 				minimumY = std::min(minimumY, point.y);
 			}
-			PreviewPosition.set(0.f, PreviewGroundHeight + 0.02f - center.y - minimumY, 0.f);
-			transform.c.add(PreviewPosition, center);
+			const Fvector Placement = { 0.f, PreviewGroundHeight + 0.02f - minimumY, 0.f };
+			transform.c.add(Placement);
+			Fvector RotatedCenter;
+			rotation.transform_tiny(RotatedCenter, center);
+			PreviewPosition.add(Placement, RotatedCenter).sub(center);
 			object->XFORM() = transform;
 			object->renderable_ROS();
 			object->spatial_move();
@@ -403,6 +412,17 @@ namespace ImUtils::Viewer
 
 	bool CViewerOgfEditor::EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value)
 	{
+		if (command == EViewerEditorCommand::ScenePreview)
+		{
+			if (argument == nullptr || argument[0] == 'c')
+			{
+				PendingStatic = {};
+				return true;
+			}
+			if ((argument[0] != 'm' && argument[0] != 's' && argument[0] != 't') || argument[1] != ':')
+				return false;
+			return QueueStaticTooltip(argument[0], argument + 2);
+		}
 		if (command == EViewerEditorCommand::Load)
 			return LoadPreview(session, argument != nullptr && argument[0] != 0 ? argument : PreviewPath);
 		if (command == EViewerEditorCommand::Rotate)
@@ -453,6 +473,9 @@ namespace ImUtils::Viewer
 
 	void CViewerOgfEditor::Restored(CViewerSession& session)
 	{
+#if defined(IXRAY_UNIT_TEST)
+		Msg("* [editor-checks] restored OGF yaw=%.8f path='%s'", RotationYaw, History.Path());
+#endif
 		ReplacePreview(session, PreviewPath);
 	}
 
@@ -474,154 +497,12 @@ namespace ImUtils::Viewer
 		float pitchDegrees = rad2deg(RotationPitch);
 		if (ImGui::DragFloat("Pitch (degrees)", &pitchDegrees, 0.25f, -90.f, 90.f))
 			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "pitch", pitchDegrees);
-		ModelBrowser.Draw("Installed OGF models", PreviewPath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
-			[&session](const char* path) { session.RequestEditorCommand(EViewerEditorCommand::Load, path); });
+		ModelBrowser.Draw("Installed OGF models", PreviewPath,
+			[&session](const char* path) { session.RequestEditorCommand(EViewerEditorCommand::Load, path); },
+			[this, &session](const char* path) { DrawStaticTooltip(session, 'm', path); },
+			[&session](const char* path, bool chosen) { session.UiProbeObserve(path, chosen); });
 		ImGui::TextDisabled("LMB rotates the model around its center. RMB drag / mouse wheel zooms smoothly.\nPhysics is disabled; the model is placed above the selected terrain using its bounds.");
 		ImGui::Text("Preview object: %u", PreviewId);
-	}
-
-	void CViewerMaterialEditor::Configure(SViewerPreset& preset)
-	{
-		CViewerOgfEditor::Configure(preset);
-	}
-
-	void CViewerMaterialEditor::OnSessionReady(CViewerSession& session)
-	{
-		ShaderBrowser.Reset(AssetBrowser::EKind::Shaders);
-		ShaderBrowser.Refresh(session.SceneRenderer());
-		TextureBrowser.Reset(AssetBrowser::EKind::Textures);
-		TextureBrowser.Refresh(session.SceneRenderer());
-		CViewerOgfEditor::OnSessionReady(session);
-		if (ApplyMaterial(session))
-			CommitHistory("apply material");
-	}
-
-	bool CViewerMaterialEditor::ApplyMaterial(CViewerSession& session)
-	{
-		CGameObject* object = PreviewObject(session);
-		IRenderVisual* visual = object != nullptr ? object->Visual() : nullptr;
-		if (visual == nullptr)
-			return false;
-		if (TexturePath[0] == 0)
-		{
-			const shared_str texture = visual->getTextureName().size() != 0 ? visual->getTextureName() : visual->getOrigTextureName();
-			if (texture.size() != 0)
-				xr_strcpy(TexturePath, texture.c_str());
-			else if (OgfTextureName[0] != 0)
-				xr_strcpy(TexturePath, OgfTextureName);
-			else
-			{
-				xr_strcpy(TexturePath, "ed\\ed_not_existing_texture");
-				Msg("* %s: the model has no texture metadata; using the stock placeholder", Name());
-			}
-		}
-		if (ShaderPath[0] == 0)
-		{
-			shared_str shader = visual->getCompiledShaderName();
-			if (shader.size() == 0 && OgfShaderName[0] != 0)
-				shader = OgfShaderName;
-			if (shader.size() == 0)
-				shader = visual->getShaderName();
-			if (shader.size() == 0)
-				shader = visual->dcast_PKinematics() != nullptr ? shared_str("deffer_model") : shared_str("def_shaders\\def_vertex");
-			if (shader.size() == 0)
-			{
-				Msg("! %s: the model has no compatible shader", Name());
-				return false;
-			}
-			xr_strcpy(ShaderPath, shader.c_str());
-		}
-		string_path texturePath;
-		if (!FS.exist(texturePath, _game_textures_, TexturePath, ".dds"))
-		{
-			Msg("! %s: texture '%s' is missing", Name(), TexturePath);
-			return false;
-		}
-		visual->set_shader(ShaderPath);
-		visual->set_texture(TexturePath);
-		visual->reload_shader();
-		Msg("* %s: private visual shader '%s', texture '%s'", Name(), ShaderPath, TexturePath);
-		return true;
-	}
-
-	bool CViewerMaterialEditor::EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value)
-	{
-		if (command == EViewerEditorCommand::SetParameter &&
-			(argument == nullptr || (0 != _stricmp(argument, "yaw") && 0 != _stricmp(argument, "pitch"))))
-		{
-			if (argument != nullptr && 0 == strncmp(argument, "shader ", 7))
-				xr_strcpy(ShaderPath, argument + 7);
-			else if (argument != nullptr && 0 == strncmp(argument, "texture ", 8))
-				xr_strcpy(TexturePath, argument + 8);
-			if (!ApplyMaterial(session))
-				return false;
-			return CommitHistory("apply material");
-		}
-		if (command == EViewerEditorCommand::Reset && (argument == nullptr || 0 != _stricmp(argument, "rotation")))
-		{
-			CGameObject* object = PreviewObject(session);
-			IRenderVisual* visual = object != nullptr ? object->Visual() : nullptr;
-			if (visual == nullptr)
-				return false;
-			visual->restore_shader();
-			visual->restore_texture();
-			return CommitHistory("restore material");
-		}
-		return CViewerOgfEditor::EditorRequest(session, command, argument, value);
-	}
-
-	bool CViewerMaterialEditor::WriteState(IWriter& state)
-	{
-		if (!CViewerOgfEditor::WriteState(state))
-			return false;
-		state.w_stringZ(ShaderPath);
-		state.w_stringZ(TexturePath);
-		return true;
-	}
-
-	bool CViewerMaterialEditor::ReadState(IReader& state)
-	{
-		if (!CViewerOgfEditor::ReadState(state))
-			return false;
-		state.r_stringZ(ShaderPath, sizeof(ShaderPath));
-		state.r_stringZ(TexturePath, sizeof(TexturePath));
-		return true;
-	}
-
-	void CViewerMaterialEditor::Restored(CViewerSession& session)
-	{
-		CViewerOgfEditor::Restored(session);
-		ApplyMaterial(session);
-	}
-
-	void CViewerMaterialEditor::DrawEditor(CViewerSession& session)
-	{
-		if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			if (PreviewObject(session) == nullptr)
-				ImGui::TextDisabled("A material preview requires an object on the scene.");
-			ImGui::InputText("Shader (advanced)", ShaderPath, sizeof(ShaderPath));
-			ImGui::InputText("Texture (advanced)", TexturePath, sizeof(TexturePath));
-			if (ImGui::Button("Apply to private visual"))
-				session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply", 0.f);
-			const bool restore = ImGui::Button("Restore original material");
-			session.UiProbeObserve("Restore original material", restore);
-			if (restore)
-				session.RequestEditorCommand(EViewerEditorCommand::Reset, nullptr, 0.f);
-			ShaderBrowser.Draw("Registered shaders", ShaderPath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
-				[&session](const char* path)
-				{
-					const xr_string argument = xr_string("shader ") + path;
-					session.RequestEditorCommand(EViewerEditorCommand::SetParameter, argument.c_str());
-				});
-			TextureBrowser.Draw("Registered textures", TexturePath, PreviewObject(session) != nullptr ? session.Renderer.ViewSRV() : nullptr,
-				[&session](const char* path)
-				{
-					const xr_string argument = xr_string("texture ") + path;
-					session.RequestEditorCommand(EViewerEditorCommand::SetParameter, argument.c_str());
-				});
-		}
-		CViewerOgfEditor::DrawEditor(session);
 	}
 
 	void CViewerAiEditor::Configure(SViewerPreset& preset)
@@ -652,7 +533,7 @@ namespace ImUtils::Viewer
 			Probe.ObjectId = TestActorId;
 			Probe.StartPosition = start;
 			Probe.Destination = destination;
-			Probe.RemainingTicks = 240;
+			Probe.DeadlineMs = Device.dwTimeGlobal + 10000;
 		};
 		if (Probe.PendingTicks != 0)
 		{
@@ -667,28 +548,33 @@ namespace ImUtils::Viewer
 				Msg("! AI Editor: timed out waiting for the spawned stalker -> FAIL");
 			}
 		}
-		if (Probe.RemainingTicks != 0 && session.IsActive())
+		if (Probe.DeadlineMs != 0 && session.IsActive())
 		{
 			CObject* object = session.GetLevel()->Objects.net_Find(Probe.ObjectId);
 			const CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
 			if (stalker == nullptr)
 			{
-				Probe.RemainingTicks = 0;
+				Probe.DeadlineMs = 0;
 				Probe.Completed = true;
 				Probe.Passed = false;
 				Msg("! AI Editor: navigation probe lost the stalker -> FAIL");
 			}
-			else if (--Probe.RemainingTicks == 0)
+			else
 			{
 				const ILevelGraph* graph = ai().get_level_graph();
 				Probe.Distance = Probe.StartPosition.distance_to(stalker->Position());
-				Probe.ClosestVertex = graph != nullptr && graph->has_nodes() ? graph->vertex_id(stalker->Position()) : u32(-1);
 				const bool destinationBound = stalker->movement().level_dest_vertex_id() == Probe.Destination;
-				Probe.Passed = Probe.Distance > 0.25f && graph != nullptr && graph->valid_vertex_id(Probe.ClosestVertex) && destinationBound && !stalker->movement().path().empty();
-				Probe.Completed = true;
-				Msg("* AI Editor: navigation probe id=%u destination=%u closest=%u bound=%d distance=%.3f path=%u actual=%d path-type=%d movement-type=%d -> %s",
-					Probe.ObjectId, Probe.Destination, Probe.ClosestVertex, destinationBound, Probe.Distance,
-					u32(stalker->movement().path().size()), stalker->movement().actual(), int(stalker->movement().path_type()), int(stalker->movement().movement_type()), Probe.Passed ? "PASS" : "FAIL");
+				const bool routeComplete = Probe.Distance > 0.25f && destinationBound && !stalker->movement().path().empty();
+				if (routeComplete || Device.dwTimeGlobal >= Probe.DeadlineMs)
+				{
+					Probe.ClosestVertex = graph != nullptr && graph->has_nodes() ? graph->vertex_id(stalker->Position()) : u32(-1);
+					Probe.Passed = routeComplete && graph != nullptr && graph->valid_vertex_id(Probe.ClosestVertex);
+					Probe.Completed = true;
+					Probe.DeadlineMs = 0;
+					Msg("* AI Editor: navigation probe id=%u destination=%u closest=%u bound=%d distance=%.3f path=%u actual=%d path-type=%d movement-type=%d -> %s",
+						Probe.ObjectId, Probe.Destination, Probe.ClosestVertex, destinationBound, Probe.Distance,
+						u32(stalker->movement().path().size()), stalker->movement().actual(), int(stalker->movement().path_type()), int(stalker->movement().movement_type()), Probe.Passed ? "PASS" : "FAIL");
+				}
 			}
 		}
 		if (!Wander || !session.IsActive() || session.GetState().SimulationTicks % 120 != 0)
@@ -714,7 +600,7 @@ namespace ImUtils::Viewer
 		if (command == EViewerEditorCommand::Play)
 		{
 			Wander = true;
-			Probe.RemainingTicks = 0;
+			Probe.DeadlineMs = 0;
 			Probe.PendingTicks = 0;
 			return true;
 		}
@@ -751,7 +637,7 @@ namespace ImUtils::Viewer
 			Probe.ObjectId = TestActorId;
 			Probe.StartPosition = stalker->Position();
 			Probe.Destination = Destination;
-			Probe.RemainingTicks = 240;
+			Probe.DeadlineMs = Device.dwTimeGlobal + 10000;
 			return true;
 		}
 		return false;
@@ -786,8 +672,8 @@ namespace ImUtils::Viewer
 		if (ImGui::Button("Move last spawned stalker"))
 			session.RequestEditorCommand( EViewerEditorCommand::SetParameter, "destination", float(Destination));
 		TestActorId = ALife::_OBJECT_ID(session.GetState().LastSpawnedId);
-		if (Probe.RemainingTicks != 0)
-			ImGui::Text("Navigation probe: %u ticks remaining", Probe.RemainingTicks);
+		if (Probe.DeadlineMs != 0)
+			ImGui::Text("Navigation probe: %.1f s remaining", Probe.DeadlineMs > Device.dwTimeGlobal ? float(Probe.DeadlineMs - Device.dwTimeGlobal) * 0.001f : 0.f);
 		else if (Probe.Completed)
 			ImGui::Text("Navigation: %s; %.2f m; vertex %u", Probe.Passed ? "PASS" : "FAIL", Probe.Distance, Probe.ClosestVertex);
 		ImGui::TextDisabled("The stock Level Inspector renders the session-local AI-map and patrol paths.");

@@ -179,7 +179,11 @@ void CScriptBinder::net_Destroy()
 		}
 	}
 
-	xr_delete(m_object);
+	if (m_object != nullptr)
+	{
+		m_object->m_object = nullptr;
+		xr_delete(m_object);
+	}
 }
 
 void CScriptBinder::set_object(CScriptBinderObject* object)

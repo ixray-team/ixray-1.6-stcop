@@ -38,3 +38,43 @@ protected:
 };
 
 extern ENGINE_API CFontManager* g_FontManager;
+
+class ENGINE_API CFontPendingQueue final
+{
+public:
+	CFontPendingQueue() = default;
+	~CFontPendingQueue() = default;
+	void Reset() { Entries.clear(); }
+	CFontPendingQueue(const CFontPendingQueue&) = delete;
+	CFontPendingQueue& operator=(const CFontPendingQueue&) = delete;
+
+private:
+	struct SEntry
+	{
+		CGameFont* Font = nullptr;
+		CGameFont::SPendingState Pending;
+	};
+
+	xr_vector<SEntry> Entries;
+	friend class CFontPendingScope;
+};
+
+class ENGINE_API CFontPendingScope final
+{
+public:
+	explicit CFontPendingScope(CFontManager& FontManager);
+	CFontPendingScope(CFontManager& FontManager, CFontPendingQueue& Queue, bool Enabled = true);
+	~CFontPendingScope();
+	CFontPendingScope(const CFontPendingScope&) = delete;
+	CFontPendingScope& operator=(const CFontPendingScope&) = delete;
+
+private:
+	void Save(CFontPendingQueue& Queue);
+	void Restore(CFontPendingQueue& Queue);
+	void Clear();
+
+	CFontManager& Manager;
+	CFontPendingQueue* ActiveQueue = nullptr;
+	CFontPendingQueue Saved;
+	bool Active = false;
+};

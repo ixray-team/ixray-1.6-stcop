@@ -2108,6 +2108,7 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 	ref_sound* GetTireSound								(ETireSurface Surface);
 	ref_sound* GetTireSkidSound							(ETireSurface Surface);
 	void CreateSkeleton									(CSE_Abstract	*po);//creates m_pPhysicsShell
+	CInifile* Definitions();
 	void Init											();
 
 	void PlayExhausts									();
@@ -2275,6 +2276,16 @@ IC	size_t				CurrentTransmission					(){return m_current_transmission_num;}
 			bool WheelHit								(float P,s16 element,ALife::EHitType hit_type);
 			bool DoorHit								(float P,s16 element,ALife::EHitType hit_type);
 public:
+#if defined(IXRAY_UNIT_TEST)
+	u32 EnableTireTest();
+	void ReadTireTestStats(IKinematics::TireTestStats& Stats) const;
+	bool HasBrakingWheelsForTest() const { return HasBrakingWheels(); }
+	u32 BrakingWheelCountForTest() const { return u32(m_breaking_wheels.size()); }
+	u32 ExitInputForTest() const
+	{
+		return (fwp ? 1u : 0u) | (bkp ? 2u : 0u) | (b_breaks ? 4u : 0u) | (brp ? 8u : 0u) | (fwpbkp ? 16u : 0u) | (m_current_seat == DriverSeat ? 32u : 0u);
+	}
+#endif
 	void					ApplyDriverModelVisibility	(bool FirstPerson, bool FreshPose = false);
 	void					RestoreDriverOnExit			();
 	void					UpdateDriverBoneHidePositions	();

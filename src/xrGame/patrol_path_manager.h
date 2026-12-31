@@ -81,6 +81,7 @@ public:
 
 private:
 				u32					get_next_point			(u32 prev_point_index);
+				void				StopInaccessible		(const Fvector& position, u32& dest_vertex_id);
 				void				reset					();
 };
 

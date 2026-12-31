@@ -132,6 +132,7 @@ public:
 	using MotionsSlotVecIt = MotionsSlotVec::iterator;
 
 	MotionsSlotVec								m_Motions;
+	motions_container* MotionsOwner = nullptr;
 
     CPartition*									m_Partition;
 	xr_unique_ptr<CPartition>					OwnPartition;
@@ -179,6 +180,11 @@ public:
 	MotionID					ID_Motion		(const char*  N, u16 slot);
 	virtual u16							LL_MotionsSlotCount() override {return (u16)m_Motions.size();}
 	virtual const shared_motions&		LL_MotionsSlot	(u16 idx) override {return m_Motions[idx].motions;}
+
+	void SetMotionsContainer(motions_container* Container) override { MotionsOwner = Container; }
+#if defined(IXRAY_UNIT_TEST)
+	const motions_container* MotionContainerForTest() const override { return MotionsOwner; }
+#endif
 
 	IC virtual CMotionDef*				LL_GetMotionDef	(MotionID id) override {return m_Motions[id.slot].motions.motion_def(id.idx);}
 	IC virtual CMotion*					LL_GetRootMotion(MotionID id) override {return &m_Motions[id.slot].bone_motions[iRoot]->at(id.idx);}

@@ -242,6 +242,12 @@ namespace ImUtils::Viewer
 			return false;
 		const u64 cursor = Cursor;
 		std::error_code error;
+		if (std::filesystem::equivalent(FilePath, path, error))
+		{
+			Temporary = false;
+			return true;
+		}
+		error.clear();
 		std::filesystem::create_directories(std::filesystem::path(path).parent_path(), error);
 		if (!error)
 			std::filesystem::copy_file(FilePath, path, std::filesystem::copy_options::overwrite_existing, error);

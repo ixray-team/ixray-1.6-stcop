@@ -113,7 +113,8 @@ bool WriteLevelAi(const STerrainParams& terrain, const char* outputPath)
 		Sampling.Kind = ETerrainKind::Flat;
 	}
 
-	const int Cells = std::max(1, iFloor(Sampling.Size / Sampling.Cell + 0.5f));
+	const int Cells = std::min(std::max(1, iFloor(Sampling.Size / Sampling.Cell + 0.5f)), MaxTerrainCells);
+	Sampling.Cell = Sampling.Size / float(Cells);
 	const int NodesX = Cells + 1;
 	const int NodesZ = Cells + 1;
 	const u32 NodeCount = u32(NodesX * NodesZ);

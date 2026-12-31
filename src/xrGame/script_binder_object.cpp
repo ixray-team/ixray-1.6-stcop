@@ -10,7 +10,7 @@
 #include "script_binder_object.h"
 #include "script_game_object.h"
 
-CScriptBinderObject::CScriptBinderObject(luabind::object object)
+CScriptBinderObject::CScriptBinderObject(luabind::object object) : m_object(nullptr)
 {
 	if (!I_ASSERT_M(object.is_valid() && object.type() != LUA_TNIL, "\"self\" argument in object_binder is invalid!"))
 	{

@@ -1251,6 +1251,9 @@ bool CBulletManager::process_bullet(collide::rq_results& storage, SBullet& bulle
 {
 	PROF_EVENT(__FUNCTION__);
 
+	if (!_valid(bullet.max_dist) || !_valid(bullet.fly_dist) || bullet.max_dist <= 0.f || bullet.fly_dist < 0.f || bullet.fly_dist >= bullet.max_dist)
+		return false;
+
 	Fvector const gravity = Fvector().set(0.f, -m_fGravityConst, 0.f);
 	float const air_resistance = IsGameTypeSingle() ? m_fAirResistanceK : bullet.air_resistance;
 

@@ -195,10 +195,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph(u32 _priority, bool _clear, boo
 											}
 											if (Ni.geom)
 											{
-												if (RCache.hemi.WindowLightData)
-												{
-													WindowLighting::ApplyRigid(Ni.pVisual->vis.box, Fidentity);
-												}
+												WindowLighting::ApplyRigid(Ni.pVisual->vis.box, Fidentity);
 												u32 VertexCount = Ni.vCount;
 												u32 PrimitiveCount = Ni.pCount;
 												if (MergeDraws)

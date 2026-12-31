@@ -28,6 +28,7 @@
 #include "../../saved_game_wrapper.h"
 #include "../../../xrScripts/script_engine.h"
 #include "../../../xrScripts/exports/script_ini_file.h"
+#include "../../../xrServerEntities/xrServer_Objects_ALife_Monsters.h"
 #include "../../script_game_object.h"
 #include "../../smart_cover_object.h"
 #include "../../smart_cover.h"
@@ -38,6 +39,60 @@
 
 namespace ViewerSimulationStressDetail
 {
+	void SetScriptedJobOfflinePermission(const ImUtils::Viewer::SViewerSimulationStressState& state, bool value)
+	{
+		if (ai().get_alife() == nullptr)
+			return;
+		ai().get_alife()->set_switch_offline(state.JobNpcId, value);
+		if (state.JobGroupCaptured)
+			ai().get_alife()->set_switch_offline(state.JobGroupId, value);
+	}
+
+	void LogScriptedJobState(const ImUtils::Viewer::SViewerSimulationStressState& state, const char* phase)
+	{
+		if (g_pGameLevel == nullptr || g_ai_space == nullptr || ai().get_alife() == nullptr)
+			return;
+		CSE_ALifeDynamicObject* serverObject = ai().alife().objects().object(state.JobNpcId, true);
+		if (serverObject == nullptr)
+		{
+			Msg("! [simulation-stress] job state '%s': NPC %u has no server object", phase, state.JobNpcId);
+			return;
+		}
+		const CSE_ALifeMonsterAbstract* monster = serverObject->cast_monster_abstract();
+		CSE_ALifeDynamicObject* group = monster != nullptr && monster->m_group_id != ALife::INVALID_OBJECT_ID ? ai().alife().objects().object(monster->m_group_id, true) : nullptr;
+		const CSE_ALifeOnlineOfflineGroup* onlineGroup = group != nullptr ? group->cast_online_offline_group() : nullptr;
+		CObject* client = Level().Objects.net_Find(state.JobNpcId);
+		const Fvector& position = client != nullptr ? client->Position() : serverObject->o_Position;
+		const char* section = "<unavailable>";
+		const char* scheme = "<unavailable>";
+		const char* gulag = "<unavailable>";
+		try
+		{
+			if (ai().get_script_engine() != nullptr)
+			{
+				const luabind::object globals = luabind::get_globals(ai().script_engine().lua());
+				const luabind::object database = globals["db"];
+				const luabind::object allStorage = database["storage"];
+				const luabind::object npcStorage = allStorage[state.JobNpcId];
+				const luabind::object activeSection = npcStorage["active_section"];
+				const luabind::object activeScheme = npcStorage["active_scheme"];
+				const luabind::object gulagName = npcStorage["gulag_name"];
+				section = activeSection.type() == LUA_TSTRING ? luabind::object_cast<const char*>(activeSection) : "<nil>";
+				scheme = activeScheme.type() == LUA_TSTRING ? luabind::object_cast<const char*>(activeScheme) : "<nil>";
+				gulag = gulagName.type() == LUA_TSTRING ? luabind::object_cast<const char*>(gulagName) : "<nil>";
+			}
+			Msg("* [simulation-stress] job state '%s': npc=%u online=%d native-online=%d native-offline=%d scripted-online=%d scripted-offline=%d group=%u group-online=%d group-offline=%d members=%u graph=%u node=%u position=(%.2f,%.2f,%.2f) destroy=%d wait=%u restore=%d restore-wait=%u section='%s' scheme='%s' gulag='%s'", phase, state.JobNpcId, serverObject->m_bOnline,
+				serverObject->CSE_ALifeObject::can_switch_online(), serverObject->CSE_ALifeObject::can_switch_offline(), serverObject->can_switch_online(), serverObject->can_switch_offline(),
+				monster != nullptr ? monster->m_group_id : ALife::INVALID_OBJECT_ID, group != nullptr ? group->m_bOnline : false, group != nullptr ? group->can_switch_offline() : false,
+				onlineGroup != nullptr ? onlineGroup->squad_members().size() : 0,
+				serverObject->m_tGraphID, serverObject->m_tNodeID, position.x, position.y, position.z, client != nullptr ? client->getDestroy() : false, state.JobWaitTicks, state.RestorePending, state.RestoreWaitTicks, section, scheme, gulag);
+		}
+		catch (const std::exception& error)
+		{
+			Msg("! [simulation-stress] cannot inspect Lua job state for NPC %u: %s", state.JobNpcId, error.what());
+		}
+	}
+
 	constexpr u64 MillisecondsPerDay = 24ull * 60ull * 60ull * 1000ull;
 	constexpr u64 CheckpointIntervalMs = 60000;
 	constexpr u32 RequiredModuleCount = 39;
@@ -288,6 +343,11 @@ namespace ViewerPatrolSoakDetail
 	const char* SnorkPathName();
 }
 
+namespace ViewerPrimaryTestDetail
+{
+	CSE_ALifeDynamicObject* FindStoryObject(const char* storyId);
+}
+
 namespace ViewerSimulationStressDetail
 {
 	bool ValidCheckpoint(const CInifile& state)
@@ -452,7 +512,7 @@ void ImUtils::Viewer::CViewerSession::StartSimulationStressTest(const char* args
 	const bool marathon = 0 == _stricmp(mode, "marathon");
 	const bool endurance = 0 == _stricmp(mode, "endurance");
 	const bool resume = strstr(args, "resume") != nullptr;
-	if (SimulationStress.Active || Lifecycle.Active || PatrolSoak.Active || (!marathon && !endurance) || days <= 0.f || days > 28.f || (marathon && acceleration <= 0.f) || (endurance && acceleration < 0.f))
+	if (SimulationStress.Active || SimulationStress.PendingStart || Lifecycle.Active || PatrolSoak.Active || (!marathon && !endurance) || days <= 0.f || days > 28.f || (marathon && acceleration <= 0.f) || (endurance && acceleration < 0.f))
 	{
 		Msg("! simulation_stress_test <marathon|endurance> [days] [factor] [resume]");
 		return;
@@ -473,6 +533,13 @@ void ImUtils::Viewer::CViewerSession::StartSimulationStressTest(const char* args
 	}
 	if (!IsActive() || ActivePreset().EditorKind != EViewerEditorKind::LevelSandbox)
 	{
+		if (ViewerState.Session == EViewerSessionState::Starting || Requests.Contains(EViewerRequest::StartSession))
+		{
+			SimulationStress.PendingStart = true;
+			SimulationStress.PendingArgs = args;
+			Msg("* [simulation-stress] start deferred until the requested level sandbox is active");
+			return;
+		}
 		Msg("! [simulation-stress] an active level sandbox is required");
 		if (AutorunDone)
 			Autotest::Complete(false);
@@ -509,34 +576,62 @@ bool ImUtils::Viewer::CViewerSession::StartScriptedJobs()
 
 	CAI_Stalker* selectedNpc = nullptr;
 	smart_cover::object* selectedCover = nullptr;
-	float nearestDistance = 50.f;
+	CSE_ALifeDynamicObject* stock = ViewerPrimaryTestDetail::FindStoryObject("zat_a2_stalker_barmen");
+	if (stock != nullptr)
+	{
+		CObject* object = Level().Objects.net_Find(stock->ID);
+		CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
+		if (stalker != nullptr && stalker->g_Alive() && !stalker->getDestroy())
+			selectedNpc = stalker;
+	}
 	const u32 count = Level().Objects.o_count();
 	for (u32 index = 0; index < count; ++index)
 	{
-		CObject* object = Level().Objects.o_get_by_iterator(index);
-		CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
-		if (stalker == nullptr || !stalker->g_Alive() || stalker->getDestroy())
-			continue;
-		for (u32 coverIndex = 0; coverIndex < count; ++coverIndex)
+		CObject* candidate = Level().Objects.o_get_by_iterator(index);
+		smart_cover::object* cover = candidate != nullptr ? smart_cast<smart_cover::object*>(candidate) : nullptr;
+		if (cover != nullptr && cover->HasCover() && 0 == _stricmp(cover->cName().c_str(), "zat_a2_sc_barmen"))
 		{
-			CObject* candidate = Level().Objects.o_get_by_iterator(coverIndex);
-			smart_cover::object* cover = candidate != nullptr ? smart_cast<smart_cover::object*>(candidate) : nullptr;
-			if (cover == nullptr || !cover->HasCover() || cover->cName().size() == 0)
+			selectedCover = cover;
+			break;
+		}
+	}
+	float nearestDistance = 50.f;
+	if (selectedNpc != nullptr && selectedCover != nullptr)
+		nearestDistance = selectedNpc->Position().distance_to(selectedCover->Position());
+	else if (selectedCover != nullptr && SimulationStress.JobRetryCount > 0)
+	{
+		for (u32 index = 0; index < count; ++index)
+		{
+			CObject* object = Level().Objects.o_get_by_iterator(index);
+			CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
+			if (stalker == nullptr || !stalker->g_Alive() || stalker->getDestroy())
 				continue;
-			const float distance = stalker->Position().distance_to(cover->Position());
+			const float distance = stalker->Position().distance_to(selectedCover->Position());
 			if (distance < nearestDistance)
 			{
-				nearestDistance = distance;
 				selectedNpc = stalker;
-				selectedCover = cover;
+				nearestDistance = distance;
 			}
 		}
 	}
-	if (selectedNpc == nullptr || selectedCover == nullptr || ai().patrol_paths().shared_path(ViewerPatrolSoakDetail::SnorkPathName(), true) == nullptr)
+	const bool patrolReady = ai().patrol_paths().shared_path(ViewerPatrolSoakDetail::SnorkPathName(), true) != nullptr;
+	if (selectedNpc == nullptr || selectedCover == nullptr || !patrolReady)
 	{
-		Msg("! [simulation-stress] no stock stalker/smart-cover pair or patrol path is available");
+		if (!SimulationStress.FixturePositionInitialized)
+		{
+			SimulationStress.FixturePositionInitialized = true;
+			if (stock != nullptr)
+			{
+				ViewerPatrolSoakDetail::MoveActor(stock->o_Position);
+				Msg("* [simulation-stress] moved the primary actor to existing stock NPC %u through the ordinary ALife switch", stock->ID);
+				return false;
+			}
+		}
+		if (SimulationStress.FixtureWaitTicks % 300 == 0)
+			Msg("* [simulation-stress] waiting for stock fixture: stalker=%d cover=%d patrol-path=%d", selectedNpc != nullptr, selectedCover != nullptr, patrolReady);
 		return false;
 	}
+	SimulationStress.FixtureAttempted = true;
 
 	constexpr char config[] =
 		"[patrol@simulation_stress]\n"
@@ -549,7 +644,30 @@ bool ImUtils::Viewer::CViewerSession::StartScriptedJobs()
 		"help_wounded_enabled = false\n"
 		"corpse_detection_enabled = false\n"
 		"use_camp = false\n"
-		"[smartcover@simulation_stress]\n"
+		"[remark@simulation_stress]\n"
+			"target = story | actor\n"
+			"anim = threat\n"
+			"meet = no_meet\n"
+			"invulnerable = true\n"
+			"combat_ignore_cond = true\n"
+			"gather_items_enabled = false\n"
+			"help_wounded_enabled = false\n"
+			"corpse_detection_enabled = false\n"
+			"use_camp = false\n"
+			"[camper@simulation_stress]\n"
+			"shoot = none\n"
+			"sniper = false\n"
+			"def_state_moving = patrol\n"
+			"def_state_campering = threat\n"
+			"def_state_campering_fire = threat_fire\n"
+			"meet = no_meet\n"
+			"invulnerable = true\n"
+			"combat_ignore_cond = true\n"
+			"gather_items_enabled = false\n"
+			"help_wounded_enabled = false\n"
+			"corpse_detection_enabled = false\n"
+			"use_camp = false\n"
+			"[smartcover@simulation_stress]\n"
 		"cover_state = idle_target\n"
 		"idle_min_time = 1\n"
 		"idle_max_time = 2\n"
@@ -567,6 +685,8 @@ bool ImUtils::Viewer::CViewerSession::StartScriptedJobs()
 	SimulationStress.JobIni.reset(new CScriptIniFile(&reader, FS.get_path(_game_config_)->m_Path));
 	SimulationStress.JobIni->set_readonly(false);
 	SimulationStress.JobIni->w_string("patrol@simulation_stress", "path_walk", ViewerPatrolSoakDetail::SnorkPathName(), "");
+	SimulationStress.JobIni->w_string("camper@simulation_stress", "path_walk", ViewerPatrolSoakDetail::SnorkPathName(), "");
+	SimulationStress.JobIni->w_string("camper@simulation_stress", "path_look", "zat_b33_snork_jump_02_01", "");
 	SimulationStress.JobIni->w_string("smartcover@simulation_stress", "cover_name", selectedCover->cName().c_str(), "");
 	CScriptGameObject* npc = selectedNpc->lua_game_object();
 	SimulationStress.JobNpcId = selectedNpc->ID();
@@ -580,8 +700,17 @@ bool ImUtils::Viewer::CViewerSession::StartScriptedJobs()
 		Msg("! [simulation-stress] the selected NPC has no server object");
 		return false;
 	}
-	SimulationStress.JobOriginalCanSwitchOffline = serverObject->can_switch_offline();
-	ai().get_alife()->set_switch_offline(SimulationStress.JobNpcId, false);
+	SimulationStress.JobOriginalCanSwitchOffline = serverObject->CSE_ALifeObject::can_switch_offline();
+	SimulationStress.JobGroupId = ALife::INVALID_OBJECT_ID;
+	SimulationStress.JobGroupCaptured = false;
+	if (const CSE_ALifeMonsterAbstract* groupMember = serverObject->cast_monster_abstract(); groupMember != nullptr && groupMember->m_group_id != ALife::INVALID_OBJECT_ID)
+	{
+		SimulationStress.JobGroupId = groupMember->m_group_id;
+		const CSE_ALifeDynamicObject* group = ai().alife().objects().object(SimulationStress.JobGroupId, true);
+		SimulationStress.JobGroupCaptured = group != nullptr;
+		SimulationStress.JobOriginalGroupCanSwitchOffline = group != nullptr && group->can_switch_offline();
+	}
+	ViewerSimulationStressDetail::SetScriptedJobOfflinePermission(SimulationStress, false);
 	SimulationStress.JobOriginalInvulnerable = selectedNpc->invulnerable();
 	selectedNpc->invulnerable(true);
 	SimulationStress.ScriptedJobsActive = true;
@@ -622,6 +751,7 @@ bool ImUtils::Viewer::CViewerSession::StartScriptedJobs()
 		Msg("* [simulation-stress] stock smart-cover job assigned to NPC %u at '%s' (%.2f m); previous='%s' gulag='%s' patrol=%d cover=%d active='%s' scheme='%s' script-control=%d", selectedNpc->ID(), selectedCover->cName().c_str(), nearestDistance,
 			SimulationStress.OriginalJobSection.empty() ? "<nil>" : SimulationStress.OriginalJobSection.c_str(), SimulationStress.OriginalGulagName.c_str(), patrolAssigned, coverAssigned,
 			activeSection.type() == LUA_TSTRING ? luabind::object_cast<const char*>(activeSection) : "<nil>", activeScheme.type() == LUA_TSTRING ? luabind::object_cast<const char*>(activeScheme) : "<nil>", selectedNpc->GetScriptControl());
+		ViewerSimulationStressDetail::LogScriptedJobState(SimulationStress, "assigned");
 		return true;
 	}
 	catch (const std::exception& error)
@@ -679,7 +809,11 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 			if (stalker != nullptr)
 				stalker->invulnerable(SimulationStress.JobOriginalInvulnerable);
 			if (ai().get_alife() != nullptr)
+			{
 				ai().get_alife()->set_switch_offline(npcId, SimulationStress.JobOriginalCanSwitchOffline);
+				if (SimulationStress.JobGroupCaptured)
+					ai().get_alife()->set_switch_offline(SimulationStress.JobGroupId, SimulationStress.JobOriginalGroupCanSwitchOffline);
+			}
 			SimulationStress.ScriptedJobsActive = false;
 			SimulationStress.RestorePending = false;
 			SimulationStress.RestoreWaitTicks = 0;
@@ -689,6 +823,8 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 			SimulationStress.OriginalJobSection.clear();
 			SimulationStress.OriginalJobScheme.clear();
 			SimulationStress.OriginalGulagName.clear();
+		SimulationStress.JobGroupCaptured = false;
+		SimulationStress.JobGroupId = ALife::INVALID_OBJECT_ID;
 			Msg("* [simulation-stress] NPC %u died during the probe; original metadata restored without reactivating logic", npcId);
 			return true;
 		}
@@ -728,10 +864,21 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 			SimulationStress.ScriptedJobsActive = false;
 			Msg("* [simulation-stress] waiting for offline NPC %u to return online", npcId);
 		}
-		ViewerPatrolSoakDetail::MoveActor(serverObject->o_Position);
+		const CSE_ALifeMonsterAbstract* groupMember = serverObject->cast_monster_abstract();
+		const CSE_ALifeDynamicObject* group = groupMember != nullptr && groupMember->m_group_id != ALife::INVALID_OBJECT_ID ? ai().alife().objects().object(groupMember->m_group_id, true) : nullptr;
+		ViewerPatrolSoakDetail::MoveActor(group != nullptr ? group->o_Position : serverObject->o_Position);
+		ai().get_alife()->set_switch_offline(npcId, true);
 		ai().get_alife()->set_switch_online(npcId, true);
+		if (group != nullptr)
+		{
+			ai().get_alife()->set_switch_offline(group->ID, true);
+			ai().get_alife()->set_switch_online(group->ID, true);
+		}
 		if (SimulationStress.RestoreWaitTicks % 60 == 0)
+		{
+			ViewerSimulationStressDetail::LogScriptedJobState(SimulationStress, "offline-restore");
 			ai().get_alife()->update_switch();
+		}
 		if (++SimulationStress.RestoreWaitTicks > 1800)
 		{
 			SimulationStress.RestorePending = false;
@@ -750,6 +897,8 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 		const luabind::object npcStorage = storage[npcId];
 		stalker->invulnerable(SimulationStress.JobOriginalInvulnerable);
 		ai().get_alife()->set_switch_offline(npcId, SimulationStress.JobOriginalCanSwitchOffline);
+		if (SimulationStress.JobGroupCaptured)
+			ai().get_alife()->set_switch_offline(SimulationStress.JobGroupId, SimulationStress.JobOriginalGroupCanSwitchOffline);
 		npcStorage["gulag_name"] = originalGulag.c_str();
 		luabind::functor<void> callback;
 		const char* function = originalSection.empty() ? "xr_logic.configure_schemes" : "xr_logic.switch_to_section";
@@ -780,6 +929,8 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 		SimulationStress.OriginalJobSection.clear();
 		SimulationStress.OriginalJobScheme.clear();
 		SimulationStress.OriginalGulagName.clear();
+		SimulationStress.JobGroupCaptured = false;
+		SimulationStress.JobGroupId = ALife::INVALID_OBJECT_ID;
 		return true;
 	}
 	catch (const std::exception& error)
@@ -789,6 +940,286 @@ bool ImUtils::Viewer::CViewerSession::RestoreScriptedJobs()
 		SimulationStress.RestorePending = false;
 		return false;
 	}
+}
+
+bool ImUtils::Viewer::CViewerSession::TickEnduranceCoverage()
+{
+	enum class ECoverageStep : u8
+	{
+		Remark,
+		Camper,
+		MobJump,
+		MobWalker,
+		MobDeath,
+		WaitForDeath,
+	};
+	constexpr u64 RemarkMask = 1ull << 26;
+	constexpr u64 CamperMask = 1ull << 28;
+	constexpr u64 JumpMask = 1ull << 17;
+	constexpr u64 DeathMask = 1ull << 20;
+	ViewerSimulationStressDetail::AccumulateRuntime(SimulationStress);
+	if (SimulationStress.Counters.ScriptErrors != 0)
+	{
+		FinishSimulationStressTest(false, "Lua reported a runtime error during endurance module coverage");
+		return false;
+	}
+	auto advance = [this](ECoverageStep step)
+	{
+		SimulationStress.EnduranceCoverageStep = static_cast<u32>(step);
+		SimulationStress.EnduranceCoverageWaitTicks = 0;
+	};
+	auto switchSection = [this](CGameObject& object, CScriptIniFile* ini, const char* section)
+	{
+		try
+		{
+			luabind::functor<bool> callback;
+			if (ini == nullptr || !ai().script_engine().functor("xr_logic.switch_to_section", callback) || !callback(object.lua_game_object(), ini, section))
+			{
+				Msg("! [simulation-stress] cannot activate endurance section '%s' on NPC %u", section, object.ID());
+				return false;
+			}
+			return true;
+		}
+		catch (const std::exception& error)
+		{
+			Msg("! [simulation-stress] endurance section '%s' failed on NPC %u: %s", section, object.ID(), error.what());
+			return false;
+		}
+	};
+	const u32 wait = ++SimulationStress.EnduranceCoverageWaitTicks;
+	if (wait > 1800)
+	{
+		Msg("! [simulation-stress] endurance coverage timeout: step=%u snork=%u mask=0x%llx", SimulationStress.EnduranceCoverageStep, SimulationStress.CoverageSnorkId,
+			static_cast<unsigned long long>(SimulationStress.RequiredModuleMask));
+		FinishSimulationStressTest(false, "an endurance Lua scheme did not execute within its bounded interval");
+		return false;
+	}
+	if (wait % 60 == 0)
+	{
+		ValidateSimulationStressObjects();
+		if (!SimulationStress.Active)
+			return false;
+	}
+
+	constexpr u64 CoverageMask = RemarkMask | CamperMask | JumpMask | DeathMask;
+	if (SimulationStress.ResumeRequested && (SimulationStress.RequiredModuleMask & CoverageMask) == CoverageMask)
+		return true;
+	if (SimulationStress.EnduranceCoverageStep == static_cast<u32>(ECoverageStep::Remark) && (SimulationStress.RequiredModuleMask & RemarkMask) != 0)
+		advance(ECoverageStep::Camper);
+	if (SimulationStress.EnduranceCoverageStep == static_cast<u32>(ECoverageStep::Camper) && (SimulationStress.RequiredModuleMask & CamperMask) != 0)
+		advance(ECoverageStep::MobJump);
+	if (SimulationStress.EnduranceCoverageStep == static_cast<u32>(ECoverageStep::MobJump) && (SimulationStress.RequiredModuleMask & JumpMask) != 0)
+		advance(ECoverageStep::MobWalker);
+
+	switch (static_cast<ECoverageStep>(SimulationStress.EnduranceCoverageStep))
+	{
+
+	case ECoverageStep::Remark:
+	{
+		CObject* object = Level().Objects.net_Find(SimulationStress.JobNpcId);
+		CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
+		if (stalker == nullptr || !stalker->g_Alive() || !switchSection(*stalker, SimulationStress.JobIni.get(), "remark@simulation_stress"))
+		{
+			FinishSimulationStressTest(false, "the stock stalker could not start the real remark scheme");
+			return false;
+		}
+		Msg("* [simulation-stress] endurance remark assigned to NPC %u", stalker->ID());
+		advance(ECoverageStep::Camper);
+		return false;
+	}
+	case ECoverageStep::Camper:
+	{
+		ViewerPatrolSoakDetail::MoveActor(SimulationStress.JobAnchor);
+		if ((SimulationStress.RequiredModuleMask & RemarkMask) == 0)
+			return false;
+		CObject* object = Level().Objects.net_Find(SimulationStress.JobNpcId);
+		CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
+		if (stalker == nullptr || !stalker->g_Alive() || !switchSection(*stalker, SimulationStress.JobIni.get(), "camper@simulation_stress"))
+		{
+			FinishSimulationStressTest(false, "the stock stalker could not start the real camper scheme after remark");
+			return false;
+		}
+		Msg("* [simulation-stress] endurance camper assigned to NPC %u", stalker->ID());
+		advance(ECoverageStep::MobJump);
+		return false;
+	}
+	case ECoverageStep::MobJump:
+	{
+		if ((SimulationStress.RequiredModuleMask & CamperMask) == 0)
+			return false;
+		if (SimulationStress.CoverageMonsterIni == nullptr)
+		{
+			SimulationStress.CoverageMonsterIni.reset(new CScriptIniFile(true, "scripts\\zaton\\zat_b33_snork_jump.ltx", _game_config_));
+			if (!SimulationStress.CoverageMonsterIni->section_exist("mob_jump@zat_b33_snork_jump_05_01") ||
+				!SimulationStress.CoverageMonsterIni->section_exist("mob_walker@zat_b33_snork_jump_05"))
+			{
+				FinishSimulationStressTest(false, "the stock fifth snork job configuration is incomplete");
+				return false;
+			}
+		}
+		CSnork* snork = SimulationStress.CoverageSnorkId != ALife::INVALID_OBJECT_ID ? smart_cast<CSnork*>(Level().Objects.net_Find(SimulationStress.CoverageSnorkId)) : nullptr;
+		if (snork != nullptr && (!snork->g_Alive() || snork->getDestroy()))
+		{
+			FinishSimulationStressTest(false, "the stock fifth snork died before the jump probe");
+			return false;
+		}
+		if (snork != nullptr)
+		{
+			try
+			{
+				const luabind::object globals = luabind::get_globals(ai().script_engine().lua());
+				const luabind::object database = globals["db"];
+				const luabind::object storage = database["storage"];
+				const luabind::object modules = globals["modules"];
+				const luabind::object mobileType = modules["stype_mobile"];
+				luabind::functor<void> configure;
+				if (mobileType.type() != LUA_TNUMBER || !ai().script_engine().functor("xr_logic.configure_schemes", configure))
+				{
+					FinishSimulationStressTest(false, "the stock monster configuration path is unavailable");
+					return false;
+				}
+				configure(snork->lua_game_object(), SimulationStress.CoverageMonsterIni.get(), "scripts\\zaton\\zat_b33_snork_jump.ltx", luabind::object_cast<int>(mobileType), "logic@zat_b33_snork_jump_05", "zat_b33");
+				const luabind::object npcStorage = storage[snork->ID()];
+				const luabind::object deathHandler = npcStorage["mob_death"];
+				if (deathHandler.type() != LUA_TTABLE)
+				{
+					FinishSimulationStressTest(false, "the stock fifth snork has no registered mob_death handler after ordinary logic configuration");
+					return false;
+				}
+			}
+			catch (const std::exception& error)
+			{
+				Msg("! [simulation-stress] cannot configure the stock fifth snork: %s", error.what());
+				FinishSimulationStressTest(false, "ordinary stock logic configuration failed for the fifth snork");
+				return false;
+			}
+			if (!switchSection(*snork, SimulationStress.CoverageMonsterIni.get(), "mob_jump@zat_b33_snork_jump_05_01"))
+			{
+				FinishSimulationStressTest(false, "the stock fifth snork could not start mob_jump");
+				return false;
+			}
+			Msg("* [simulation-stress] endurance stock mob_jump assigned to snork %u", snork->ID());
+			advance(ECoverageStep::MobWalker);
+			return false;
+		}
+		try
+		{
+			CSE_ALifeDynamicObject* squad = ViewerPrimaryTestDetail::FindStoryObject("zat_b33_snork_second_wave");
+			if (squad == nullptr && !SimulationStress.CoverageSquadRequested)
+			{
+				luabind::functor<void> createSquad;
+				if (!ai().script_engine().functor("xr_effects.create_squad", createSquad))
+				{
+					FinishSimulationStressTest(false, "the stock second-wave squad creation function is unavailable");
+					return false;
+				}
+				luabind::object parameters = luabind::newtable(ai().script_engine().lua());
+				parameters[1] = "zat_b33_snork_second_wave";
+				parameters[2] = "zat_b33";
+				createSquad(g_actor->lua_game_object(), luabind::object(), parameters);
+				SimulationStress.CoverageSquadRequested = true;
+				Msg("* [simulation-stress] requested the stock second-wave snork squad through the ordinary ALife script");
+			}
+			if (squad != nullptr)
+			{
+				CSE_ALifeOnlineOfflineGroup* group = squad->cast_online_offline_group();
+				const auto& members = group != nullptr ? group->squad_members() : CSE_ALifeOnlineOfflineGroup::MEMBERS{};
+				if (members.empty())
+				{
+					FinishSimulationStressTest(false, "the stock second-wave squad has no snork");
+					return false;
+				}
+				const auto& [id, member] = *members.begin();
+				CSE_ALifeDynamicObject* server = member != nullptr && member->g_Alive() ? ViewerPatrolSoakDetail::ServerObject(id) : nullptr;
+				if (server == nullptr)
+				{
+					FinishSimulationStressTest(false, "the stock second-wave squad member is missing or dead");
+					return false;
+				}
+				SimulationStress.CoverageSnorkId = server->ID;
+				ViewerPatrolSoakDetail::MoveActor(server->o_Position);
+				ai().get_alife()->set_switch_online(server->ID, true);
+				Msg("* [simulation-stress] waiting for stock fifth snork %u to come online", server->ID);
+			}
+			return false;
+		}
+		catch (const std::exception& error)
+		{
+			Msg("! [simulation-stress] cannot acquire the stock fifth snork: %s", error.what());
+			FinishSimulationStressTest(false, "the stock fifth snork could not be acquired through ordinary ALife");
+			return false;
+		}
+	}
+	case ECoverageStep::MobWalker:
+	{
+		if ((SimulationStress.RequiredModuleMask & JumpMask) == 0)
+			return false;
+		CSnork* snork = smart_cast<CSnork*>(Level().Objects.net_Find(SimulationStress.CoverageSnorkId));
+		if (snork == nullptr || !snork->g_Alive() || !switchSection(*snork, SimulationStress.CoverageMonsterIni.get(), "mob_walker@zat_b33_snork_jump_05"))
+		{
+			FinishSimulationStressTest(false, "the stock fifth snork could not restore mob_walker with its stock death handler");
+			return false;
+		}
+		Msg("* [simulation-stress] endurance stock death handler restored on snork %u", SimulationStress.CoverageSnorkId);
+		advance(ECoverageStep::MobDeath);
+		return false;
+	}
+	case ECoverageStep::MobDeath:
+	{
+		CSnork* snork = smart_cast<CSnork*>(Level().Objects.net_Find(SimulationStress.CoverageSnorkId));
+		if (snork == nullptr || !snork->g_Alive())
+		{
+			FinishSimulationStressTest(false, "the stock fifth snork was lost before its ordinary death callback");
+			return false;
+		}
+		if (wait < 60)
+			return false;
+		snork->Die(g_actor);
+		SimulationStress.CoverageDeathRequested = true;
+		try
+		{
+			const luabind::object globals = luabind::get_globals(ai().script_engine().lua());
+			const luabind::object database = globals["db"];
+			const luabind::object storage = database["storage"];
+			const luabind::object npcStorage = storage[SimulationStress.CoverageSnorkId];
+			if (npcStorage.type() == LUA_TTABLE)
+			{
+				const luabind::object death = npcStorage["death"];
+				if (death.type() == LUA_TTABLE)
+				{
+					const luabind::object killer = death["killer"];
+					SimulationStress.CoverageDeathCallbackObserved = killer.type() == LUA_TNUMBER && luabind::object_cast<int>(killer) == static_cast<int>(g_actor->ID());
+				}
+			}
+		}
+		catch (const std::exception& error)
+		{
+			Msg("! [simulation-stress] cannot validate the stock snork death callback: %s", error.what());
+		}
+		snork->setDestroy(true);
+		if (!SimulationStress.CoverageDeathCallbackObserved)
+		{
+			FinishSimulationStressTest(false, "the stock fifth snork did not record its ordinary actor-killer death callback");
+			return false;
+		}
+		Msg("* [simulation-stress] stock snork %u death callback recorded killer %u", SimulationStress.CoverageSnorkId, g_actor->ID());
+		advance(ECoverageStep::WaitForDeath);
+		return false;
+	}
+	case ECoverageStep::WaitForDeath:
+	{
+		if ((SimulationStress.RequiredModuleMask & DeathMask) != 0 && SimulationStress.CoverageDeathCallbackObserved)
+		{
+			Msg("* [simulation-stress] endurance remark, camper, mob_jump and mob_death callbacks observed");
+			return true;
+		}
+		if (SimulationStress.CoverageDeathRequested && wait % 300 == 0)
+			Msg("* [simulation-stress] waiting for the stock mob_death callback on snork %u", SimulationStress.CoverageSnorkId);
+		return false;
+	}
+	}
+	FinishSimulationStressTest(false, "invalid endurance coverage stage");
+	return false;
 }
 
 void ImUtils::Viewer::CViewerSession::FinishSimulationStressTest(bool passed, const char* reason)
@@ -866,11 +1297,20 @@ void ImUtils::Viewer::CViewerSession::FinishSimulationStressTest(bool passed, co
 
 void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 {
+	if (SimulationStress.PendingStart)
+	{
+		if (ViewerState.Session == EViewerSessionState::Starting || Requests.Contains(EViewerRequest::StartSession))
+			return;
+		const xr_string args = std::move(SimulationStress.PendingArgs);
+		SimulationStress.PendingStart = false;
+		SimulationStress.PendingArgs.clear();
+		StartSimulationStressTest(args.c_str());
+	}
 	if (!SimulationStress.Active)
 		return;
 	CPrimaryEditorContextGuard primaryContext;
 	if (SimulationStress.ScriptedJobsActive && SimulationStress.JobNpcId != ALife::INVALID_OBJECT_ID && ai().get_alife() != nullptr)
-		ai().get_alife()->set_switch_offline(SimulationStress.JobNpcId, false);
+		ViewerSimulationStressDetail::SetScriptedJobOfflinePermission(SimulationStress, false);
 	if (SimulationStress.RestorePending)
 	{
 		if (!RestoreScriptedJobs())
@@ -890,6 +1330,16 @@ void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 			FinishSimulationStressTest(passed, reason);
 			return;
 		}
+	}
+	if (SimulationStress.Stage == SViewerSimulationStressState::EStage::ScriptedJobs && SimulationStress.ResumeProbeAfterRestore && !SimulationStress.RestorePending)
+	{
+		SimulationStress.ResumeProbeAfterRestore = false;
+		if (!StartScriptedJobs())
+		{
+			FinishSimulationStressTest(false, "the smart-cover job could not be resumed after an ordinary offline/online transition");
+			return;
+		}
+		Msg("* [simulation-stress] smart-cover job resumed after the offline NPC returned online");
 	}
 	if (!IsActive() || ActivePreset().EditorKind != EViewerEditorKind::LevelSandbox)
 	{
@@ -950,6 +1400,22 @@ void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 			FinishSimulationStressTest(false, "ALife, Lua or another coverage driver is unavailable");
 			return;
 		}
+		if (!StartScriptedJobs())
+		{
+			if (SimulationStress.FixtureAttempted)
+			{
+				FinishSimulationStressTest(false, "stock patrol or smart-cover job activation failed");
+				return;
+			}
+			if (++SimulationStress.FixtureWaitTicks >= 1800)
+			{
+				FinishSimulationStressTest(false, "the stock stalker, smart cover or patrol path did not become available within the bounded preparation interval");
+				return;
+			}
+			return;
+		}
+		if (SimulationStress.FixtureWaitTicks != 0)
+			Msg("* [simulation-stress] stock fixture became ready after %u ticks", SimulationStress.FixtureWaitTicks);
 		SimulationStress.PreviousTimeFactor = Device.time_factor();
 		SimulationStress.PreviousAlifeTimeFactor = Level().Server->game->GetGameTimeFactor();
 		SimulationStress.PreviousEnvironmentTimeFactor = Level().Server->game->GetEnvironmentGameTimeFactor();
@@ -1032,13 +1498,9 @@ void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 		}
 		CObject* object = Level().Objects.net_Find(SimulationStress.JobNpcId);
 		CAI_Stalker* stalker = object != nullptr ? object->cast_stalker() : nullptr;
-		bool serverDead = false;
-		if (stalker == nullptr)
-		{
-			CSE_ALifeDynamicObject* serverObject = ViewerPatrolSoakDetail::ServerObject(SimulationStress.JobNpcId);
-			CSE_ALifeCreatureAbstract* serverCreature = serverObject != nullptr ? smart_cast<CSE_ALifeCreatureAbstract*>(serverObject) : nullptr;
-			serverDead = serverCreature != nullptr && !serverCreature->g_Alive();
-		}
+		CSE_ALifeDynamicObject* serverObject = ViewerPatrolSoakDetail::ServerObject(SimulationStress.JobNpcId);
+		const CSE_ALifeCreatureAbstract* serverCreature = stalker == nullptr && serverObject != nullptr ? smart_cast<CSE_ALifeCreatureAbstract*>(serverObject) : nullptr;
+		const bool serverDead = serverCreature != nullptr && !serverCreature->g_Alive();
 		if ((stalker != nullptr && !stalker->g_Alive()) || serverDead)
 		{
 			if (SimulationStress.JobRetryCount >= 3)
@@ -1061,12 +1523,40 @@ void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 			Msg("* [simulation-stress] replacement probe %u/3 assigned to NPC %u", SimulationStress.JobRetryCount, SimulationStress.JobNpcId);
 			return;
 		}
+		if (stalker == nullptr && serverObject != nullptr && !serverObject->m_bOnline)
+		{
+			if (SimulationStress.JobOfflineRetryCount >= 3)
+			{
+				FinishSimulationStressTest(false, "three scripted-job probes could not recover the NPC from an ordinary offline transition");
+				return;
+			}
+			++SimulationStress.JobOfflineRetryCount;
+			SimulationStress.ResumeProbeAfterRestore = true;
+			ViewerSimulationStressDetail::LogScriptedJobState(SimulationStress, "offline-probe");
+			if (!RestoreScriptedJobs())
+			{
+				FinishSimulationStressTest(false, "the offline probe NPC could not be restored");
+				return;
+			}
+			return;
+		}
+		if (SimulationStress.JobWaitTicks % 300 == 0)
+			ViewerSimulationStressDetail::LogScriptedJobState(SimulationStress, "cover-wait");
+		if (stalker != nullptr && SimulationStress.JobWaitTicks % 300 == 0)
+		{
+			const auto& target = stalker->movement().target_params();
+			const smart_cover::cover* cover = target.cover();
+			const Fvector& position = stalker->Position();
+			Msg("* [simulation-stress] cover wait: npc=%u position=(%.2f,%.2f,%.2f) target='%s' loophole='%s' resolved=%d distance=%.2f path-completed=%d detail-actual=%d detail-completed=%d script-control=%d", stalker->ID(), position.x, position.y, position.z,
+				target.cover_id().c_str(), target.cover_loophole() != nullptr ? target.cover_loophole()->id().c_str() : "<none>", cover != nullptr,
+				cover != nullptr ? position.distance_to(cover->object().Position()) : -1.f, stalker->movement().path_completed(), stalker->movement().detail().actual(), stalker->movement().detail().completed(position), stalker->GetScriptControl());
+		}
 		if (stalker != nullptr && stalker->movement().in_smart_cover())
 		{
 			ValidateSimulationStressObjects();
 			if (!SimulationStress.Active)
 				return;
-			SimulationStress.Stage = SViewerSimulationStressState::EStage::Run;
+			SimulationStress.Stage = SimulationStress.Mode == SViewerSimulationStressState::EMode::Endurance ? SViewerSimulationStressState::EStage::EnduranceCoverage : SViewerSimulationStressState::EStage::Run;
 			Msg("* [simulation-stress] NPC %u entered smart cover after %u ticks", SimulationStress.JobNpcId, SimulationStress.JobWaitTicks);
 			return;
 		}
@@ -1074,6 +1564,21 @@ void ImUtils::Viewer::CViewerSession::TickSimulationStressTest()
 		{
 			FinishSimulationStressTest(false, "the selected NPC did not enter smart cover within the bounded probe interval");
 			return;
+		}
+		return;
+	}
+
+	if (SimulationStress.Stage == SViewerSimulationStressState::EStage::EnduranceCoverage)
+	{
+		if (TickEnduranceCoverage())
+		{
+			if (!SimulationStress.ResumeRequested && !SimulationStress.CoverageDeathCallbackObserved)
+			{
+				FinishSimulationStressTest(false, "endurance coverage completed without the required stock snork death callback");
+				return;
+			}
+			SimulationStress.Stage = SViewerSimulationStressState::EStage::Run;
+			SimulationStress.LastCheckpointWall = ViewerSimulationStressDetail::ElapsedWall(SimulationStress);
 		}
 		return;
 	}

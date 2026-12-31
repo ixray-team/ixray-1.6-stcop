@@ -32,26 +32,26 @@ void CMonsterSquad::RegisterMember(CEntity *pE)
 
 void CMonsterSquad::RemoveMember(CEntity *pE)
 {
-	// удалить из целей
-	MEMBER_GOAL_MAP_IT it_goal = m_goals.find(pE);
-	if (it_goal == m_goals.end()) return;	
-	m_goals.erase(it_goal);
+	m_goals.erase(pE);
+	m_commands.erase(pE);
 
-	// удалить из команд
-	MEMBER_COMMAND_MAP_IT it_command = m_commands.find(pE);
-	if (it_command == m_commands.end()) return;	
-	m_commands.erase(it_command);
-
-	// если удаляемый елемент является лидером - переназначить лидера
-	if (leader == pE)  {
-		if (m_goals.empty()) leader = 0;
-		else leader = m_goals.begin()->first;
+	if (leader == pE)
+	{
+		leader = nullptr;
+		for (const auto& [Entity, Goal] : m_goals)
+		{
+			if (Entity != nullptr && !Entity->getDestroy())
+			{
+				leader = Entity;
+				break;
+			}
+		}
 	}
 
-	// усли последний элемент, очистить залоченные каверы
-	if (m_goals.empty()) {
-		m_locked_covers.clear	();
-		m_locked_corpses.clear	();
+	if (m_goals.empty())
+	{
+		m_locked_covers.clear();
+		m_locked_corpses.clear();
 	}
 }
 

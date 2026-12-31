@@ -948,7 +948,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	}
 
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
-	CInifile* ini = pKinematics->LL_UserData();
+	CInifile* ini = Definitions();
 
 	ApplyBoneBindOverrides(pKinematics, ini);
 
@@ -3700,7 +3700,7 @@ void CCar::ParseDefinitions()
 	LoadCollisionSounds();
 
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
-	CInifile* ini = pKinematics->LL_UserData();
+	CInifile* ini = Definitions();
 	if (ini)
 	{
 		SurgeProtection = ini->read_if_exists<bool>("car_definition", "surge_protection", false);
@@ -4686,10 +4686,22 @@ void CCar::LoadVisualDefinitions(CInifile* ini)
 	ReloadUI3D();
 }
 
+CInifile* CCar::Definitions()
+{
+	CInifile* model = smart_cast<IKinematics*>(Visual())->LL_UserData();
+	CInifile* spawn = spawn_ini();
+	if (spawn != nullptr && spawn->line_exist("car_definition", "driving_wheels") && spawn->line_exist("car_definition", "breaking_wheels") &&
+		(model == nullptr || !model->line_exist("car_definition", "driving_wheels") || !model->line_exist("car_definition", "breaking_wheels")))
+	{
+		return spawn;
+	}
+	return model;
+}
+
 void CCar::LoadBoneMap()
 {
 	IKinematics* pKinematics = smart_cast<IKinematics*>(Visual());
-	CInifile* ini = pKinematics->LL_UserData();
+	CInifile* ini = Definitions();
 	if (ini)
 	{
 		if (ini->line_exist("car_definition", "driving_wheels"))
@@ -4739,7 +4751,7 @@ void CCar::Init()
 	CPHCollisionDamageReceiver::Init();
 
 	IKinematics* pKinematics=smart_cast<IKinematics*>(Visual());
-	CInifile* ini = pKinematics->LL_UserData();
+	CInifile* ini = Definitions();
 
 	SetCollisionHitThreshold(ini->read_if_exists<float>("car_definition", "collision_hit_threshold", 1.f));
 	SetCollisionHitCooldown(ini->read_if_exists<float>("car_definition", "collision_hit_cooldown", 0.1f));
@@ -6585,7 +6597,7 @@ bool CCar::UpdateWheelPhysics(float StepSeconds, bool CheckForSleep)
 			else if (Wheel.collision_element && Wheel.collision_element->isEnabled())
 			{
 				// Only release active wheels. Sleeping wheels retain contacts within this generation.
-				Kinematics->SetTireContacts(Wheel.bone_id, { Generation });
+				Kinematics->SetTireContacts(Wheel.bone_id, IKinematics::TireContacts{ Generation });
 			}
 		}
 

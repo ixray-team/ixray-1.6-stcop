@@ -16,6 +16,7 @@
 #include "../../GamePersistent.h"
 #include "../../Actor.h"
 #include "../../../xrEngine/CameraManager.h"
+#include "../../../xrEngine/Environment.h"
 #include "../../../xrEngine/x_ray.h"
 #include "../../../xrEngine/Autotest.h"
 #include "../../../xrPhysics/IPHWorld.h"
@@ -893,6 +894,13 @@ namespace ViewerWindowDetail
 			}
 			CViewerSession& session = EnsureViewerSession(index);
 			Msg("* Level viewer: selected session %d", session.Index());
+			if (const char* command = strchr(args, ' '))
+			{
+				while (*command == ' ')
+					++command;
+				if (*command != 0 && strncmp(command, "viewer_session", 14) != 0)
+					Console->Execute(command);
+			}
 		}
 	};
 
@@ -914,7 +922,7 @@ namespace ViewerWindowDetail
 				serverPreset.Terrain.Kind = Sandbox::ETerrainKind::Analytic;
 				serverPreset.Terrain.Analytic = Sandbox::EAnalyticPreset::Plane;
 				serverPreset.StartAlife = false;
-				serverPreset.SpawnActor = false;
+				serverPreset.SpawnActor = true;
 				serverPreset.ArmActor = true;
 			}
 			else
@@ -934,6 +942,7 @@ namespace ViewerWindowDetail
 			SViewerRequest startServer;
 			startServer.Type = EViewerRequest::StartSession;
 			startServer.Preset = serverPreset;
+			server.ViewerState.PairStartRequested = true;
 			server.PushRequest(startServer);
 			SViewerRequest startClient;
 			startClient.Type = EViewerRequest::StartSession;
@@ -960,51 +969,105 @@ namespace ViewerWindowDetail
 		}
 	};
 
+}
+
+	void ImUtils::Viewer::CViewerSession::VerifyPairNow(int attempt)
+	{
+		CViewerSession* server = ViewerSessionAt(0);
+		CViewerSession* client = ViewerSessionAt(1);
+#if defined(IXRAY_UNIT_TEST)
+		if (Autotest::Active() && server != nullptr && !server->GetState().PairStartRequested)
+		{
+			if (attempt >= 3600)
+			{
+				Msg("! viewer_pair_verify: timed out waiting for the pair start request");
+				Autotest::Complete(false);
+				return;
+			}
+			SViewerRequest retry;
+			retry.Type = EViewerRequest::VerifyPair;
+			retry.IntValue = attempt + 1;
+			EnsureViewerSession(0).PushRequest(retry);
+			return;
+		}
+#endif
+#if defined(IXRAY_UNIT_TEST)
+		if (Autotest::Active() && attempt % 30 == 0)
+		{
+			for (CViewerSession* session : { server, client })
+			{
+				if (session != nullptr && session->IsActive() && !session->ActorMovementInProgress() && !session->ActorMovementPassed())
+					session->BeginActorMovementTest();
+			}
+		}
+#endif
+		const bool movementReady = server != nullptr && client != nullptr && server->IsActive() && client->IsActive() &&
+			server->ActorMovementPassed() && client->ActorMovementPassed() && server->ActorMovementDistance() > 0.25f && client->ActorMovementDistance() > 0.25f;
+		if (!movementReady)
+		{
+			if (attempt < 3600)
+			{
+				if (attempt % 600 == 0)
+				{
+					Msg("* viewer_pair_verify: waiting for two actors and completed stock movement (attempt %d)", attempt);
+				}
+				SViewerRequest retry;
+				retry.Type = EViewerRequest::VerifyPair;
+				retry.IntValue = attempt + 1;
+				EnsureViewerSession(0).PushRequest(retry);
+				return;
+			}
+			Msg("! viewer_pair_verify: timed out waiting for two actors and completed stock movement");
+#if defined(IXRAY_UNIT_TEST)
+			if (Autotest::Active())
+				Autotest::Complete(false);
+#endif
+			return;
+		}
+
+		CLevel* serverLevel = server->GetLevel();
+		CLevel* clientLevel = client->GetLevel();
+		const bool ownerBound = serverLevel->Server != nullptr && serverLevel->Server->GetOwnerLevel() == serverLevel &&
+			clientLevel->Server == nullptr && clientLevel->RemoteServerEndpoint() == serverLevel->Server;
+		const xrClientData* hostOnServer = ownerBound ? static_cast<const xrClientData*>(serverLevel->Server->GetServerClient()) : nullptr;
+		const xrClientData* clientOnServer = ownerBound ? serverLevel->Server->ID_to_client(clientLevel->GetClientID()) : nullptr;
+		const bool profilesBound = hostOnServer != nullptr && hostOnServer->ps != nullptr && clientOnServer != nullptr &&
+			clientOnServer->ps != nullptr && hostOnServer->ID != clientOnServer->ID;
+		const CSE_Abstract* hostActor = hostOnServer != nullptr ? hostOnServer->owner : nullptr;
+		const CSE_Abstract* assignedActor = clientOnServer != nullptr ? clientOnServer->owner : nullptr;
+		const CObject* serverView = serverLevel->CurrentViewEntity();
+		const CObject* clientView = clientLevel->CurrentViewEntity();
+		const CActor* serverPlayer = server->PlayerActor();
+		const CActor* clientPlayer = client->PlayerActor();
+		const bool hostActorBound = hostActor != nullptr && serverView != nullptr && serverView->ID() == hostActor->ID && serverPlayer == serverView;
+		const bool actorBound = assignedActor != nullptr && clientView != nullptr && clientView->Local() &&
+			clientView->ID() == assignedActor->ID && clientPlayer == clientView && client->GetState().HasActor;
+		const bool independentCameras = serverPlayer != nullptr && clientPlayer != nullptr && serverPlayer != clientPlayer &&
+			serverPlayer->Cameras().Position().distance_to(clientPlayer->Cameras().Position()) > 0.05f;
+		const bool passed = ownerBound && profilesBound && hostActorBound && actorBound && independentCameras;
+		Msg("* viewer_pair_verify: server/client objects %u/%u, owner binding %s, profiles %s, host actor %u, client actor %u local=%d, player views %u/%u, camera distance %.3f, movement %.3f/%.3f -> %s",
+			serverLevel->Objects.o_count(), clientLevel->Objects.o_count(), ownerBound ? "OK" : "FAIL", profilesBound ? "OK" : "FAIL",
+			hostActor != nullptr ? hostActor->ID : 0, assignedActor != nullptr ? assignedActor->ID : 0,
+			clientView != nullptr && clientView->Local(), serverPlayer != nullptr ? serverPlayer->ID() : 0, clientPlayer != nullptr ? clientPlayer->ID() : 0,
+			independentCameras ? serverPlayer->Cameras().Position().distance_to(clientPlayer->Cameras().Position()) : 0.f,
+			server->ActorMovementDistance(), client->ActorMovementDistance(), passed ? "PASS" : "FAIL");
+#if defined(IXRAY_UNIT_TEST)
+		if (Autotest::Active())
+			Autotest::Complete(passed);
+#endif
+	}
+
+	namespace ViewerWindowDetail
+	{
 	class CCC_ViewerPairVerify : public IConsole_Command
 	{
 	public:
 		CCC_ViewerPairVerify(const char* N) : IConsole_Command(N) { bEmptyArgsHandled = true; }
 		void Execute(const char*) override
 		{
-			CViewerSession* server = ViewerSessionAt(0);
-			CViewerSession* client = ViewerSessionAt(1);
-			if (server == nullptr || client == nullptr || !server->IsActive() || !client->IsActive())
-			{
-				Msg("! viewer_pair_verify: server/client sessions are not both ready");
-				return;
-			}
-			CLevel* serverLevel = server->GetLevel();
-			CLevel* clientLevel = client->GetLevel();
-			const bool ownerBound = serverLevel->Server != nullptr && serverLevel->Server->GetOwnerLevel() == serverLevel &&
-				clientLevel->Server == nullptr && clientLevel->RemoteServerEndpoint() == serverLevel->Server;
-			const xrClientData* hostOnServer = ownerBound ? static_cast<const xrClientData*>(serverLevel->Server->GetServerClient()) : nullptr;
-			const xrClientData* clientOnServer = ownerBound ? serverLevel->Server->ID_to_client(clientLevel->GetClientID()) : nullptr;
-			const bool profilesBound = hostOnServer != nullptr && hostOnServer->ps != nullptr && clientOnServer != nullptr &&
-				clientOnServer->ps != nullptr && hostOnServer->ID != clientOnServer->ID;
-			const CSE_Abstract* hostActor = hostOnServer != nullptr ? hostOnServer->owner : nullptr;
-			const CSE_Abstract* assignedActor = clientOnServer != nullptr ? clientOnServer->owner : nullptr;
-			const CObject* serverView = serverLevel->CurrentViewEntity();
-			const CObject* clientView = clientLevel->CurrentViewEntity();
-			const CActor* serverPlayer = server->PlayerActor();
-			const CActor* clientPlayer = client->PlayerActor();
-			const bool hostActorBound = hostActor != nullptr && serverView != nullptr && serverView->ID() == hostActor->ID && serverPlayer == serverView;
-			const bool actorBound = assignedActor != nullptr && clientView != nullptr && clientView->Local() &&
-				clientView->ID() == assignedActor->ID && clientPlayer == clientView && client->GetState().HasActor;
-			const bool independentCameras = serverPlayer != nullptr && clientPlayer != nullptr && serverPlayer != clientPlayer &&
-				serverPlayer->Cameras().Position().distance_to(clientPlayer->Cameras().Position()) > 0.05f;
-			const bool movementPassed = server->ActorMovementPassed() && client->ActorMovementPassed() &&
-				server->ActorMovementDistance() > 0.25f && client->ActorMovementDistance() > 0.25f;
-			const bool passed = ownerBound && profilesBound && hostActorBound && actorBound && independentCameras && movementPassed;
-			Msg("* viewer_pair_verify: server/client objects %u/%u, owner binding %s, profiles %s, host actor %u, client actor %u local=%d, player views %u/%u, camera distance %.3f, movement %.3f/%.3f -> %s",
-				serverLevel->Objects.o_count(), clientLevel->Objects.o_count(), ownerBound ? "OK" : "FAIL", profilesBound ? "OK" : "FAIL",
-				hostActor != nullptr ? hostActor->ID : 0, assignedActor != nullptr ? assignedActor->ID : 0,
-				clientView != nullptr && clientView->Local(), serverPlayer != nullptr ? serverPlayer->ID() : 0, clientPlayer != nullptr ? clientPlayer->ID() : 0,
-				independentCameras ? serverPlayer->Cameras().Position().distance_to(clientPlayer->Cameras().Position()) : 0.f,
-				server->ActorMovementDistance(), client->ActorMovementDistance(), passed ? "PASS" : "FAIL");
-#if defined(IXRAY_UNIT_TEST)
-			if (Autotest::Active())
-				Autotest::Complete(passed);
-#endif
+			SViewerRequest request;
+			request.Type = EViewerRequest::VerifyPair;
+			EnsureViewerSession(0).PushRequest(request);
 		}
 	};
 
@@ -1042,31 +1105,31 @@ namespace ViewerWindowDetail
 		const ImVec2 canvasPos = ImGui::GetCursorScreenPos();
 		const ImVec2 canvasSize = ImGui::GetContentRegionAvail();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		const auto drawScene = [&session, canvasSize](ImTextureRef texture, const ImVec2& uv0, const ImVec2& uv1)
+		drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), IM_COL32(12, 16, 20, 255));
+		const auto DrawSceneLambda = [&session, canvasSize](ImTextureRef texture, float sourceWidth, float sourceHeight)
 		{
-			const ImVec2 position = ImGui::GetCursorScreenPos();
-			ImGui::Image(texture, canvasSize, uv0, uv1);
+			const auto fit = ViewerViewport::FitWithin(sourceWidth, sourceHeight, canvasSize.x, canvasSize.y);
+			const ImVec2 position = ImVec2(ImGui::GetCursorScreenPos().x + fit.Offset.x, ImGui::GetCursorScreenPos().y + fit.Offset.y);
+			const ImVec2 size = ImVec2(fit.Size.x, fit.Size.y);
+			ImGui::SetCursorScreenPos(position);
+			ImGui::Image(texture, size);
 			ImGui::SetCursorScreenPos(position);
 			ImGui::SetNextItemAllowOverlap();
-			ImGui::InvisibleButton("##ViewerSceneInput", canvasSize, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
+			ImGui::InvisibleButton("##ViewerSceneInput", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight);
 			session.ViewerState.ViewportHovered = ImGui::IsItemHovered();
 			session.UiProbeObserve("Viewport orbit", false);
 		};
 
 		if (state.Primary && state.HasRenderScene)
 		{
-			const auto Crop = ViewerViewport::CenteredCoverCrop(float(Device.Width), float(Device.Height), canvasSize.x, canvasSize.y);
-			drawScene(GRHI->DevicePtr->RenderSRV, ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
+			DrawSceneLambda(GRHI->DevicePtr->RenderSRV, float(Device.Width), float(Device.Height));
 		}
 		else
 		{
 			const float SourceWidth = float(session.Renderer.IsReady() ? session.Renderer.ViewportWidth() : state.ViewportWidth);
 			const float SourceHeight = float(session.Renderer.IsReady() ? session.Renderer.ViewportHeight() : state.ViewportHeight);
-			const auto Crop = ViewerViewport::CenteredCoverCrop(SourceWidth, SourceHeight, canvasSize.x, canvasSize.y);
 			if (session.Renderer.IsReady())
-				drawScene(session.Renderer.ViewSRV(), ImVec2(Crop.Min.x, Crop.Min.y), ImVec2(Crop.Max.x, Crop.Max.y));
-			else
-				drawList->AddRectFilled(canvasPos, ImVec2(canvasPos.x + canvasSize.x, canvasPos.y + canvasSize.y), IM_COL32(12, 16, 20, 255));
+				DrawSceneLambda(session.Renderer.ViewSRV(), SourceWidth, SourceHeight);
 			if (!session.IsActive())
 				drawList->AddText(ImVec2(canvasPos.x + 8.f, canvasPos.y + 8.f), IM_COL32(140, 140, 140, 255),
 					state.Session == EViewerSessionState::Starting ? "loading..." : "no session");
@@ -1085,7 +1148,7 @@ namespace ViewerWindowDetail
 
 		const u32 width = session.Renderer.IsReady() ? session.Renderer.ViewportWidth() : state.ViewportWidth;
 		const u32 height = session.Renderer.IsReady() ? session.Renderer.ViewportHeight() : state.ViewportHeight;
-		ImGui::TextDisabled("%u x %u source pixels; the viewport follows the docked panel.", width, height);
+		ImGui::TextDisabled("%u x %u source pixels; fitted into the available viewport without cropping.", width, height);
 
 		if (!state.Primary)
 		{
@@ -1335,35 +1398,85 @@ namespace ViewerWindowDetail
 		if (!ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen))
 			return;
 
-		// Deferred rendering relights from the environment descriptor every
-		// frame: moving a slider is visible on the next frame, no rebuild step.
 		SViewerState& controls = session.ViewerState;
-		constexpr const char* cycles[] = { "default_clear", "default_cloudy", "default_rain", "default_thunder" };
-		ImGui::BeginDisabled(!session.IsActive());
-		if (ImGui::BeginCombo("Weather cycle", controls.WeatherCycle))
+		CEnvironment* environment = session.WeatherEnvironment();
+		ImGui::BeginDisabled(!session.IsActive() || environment == nullptr);
+		ImGui::SetNextItemWidth(260.f);
+		const bool opened = ImGui::BeginCombo("Weather cycle", controls.WeatherCycle);
+		session.UiProbeObserve("Weather cycle", opened);
+		if (opened)
 		{
-			for (const char* cycle : cycles)
+			for (const shared_str& cycle : session.WeatherCycleNames())
 			{
-				if (ImGui::Selectable(cycle, xr_strcmp(controls.WeatherCycle, cycle) == 0))
+				if (cycle.size() >= sizeof(SViewerRequest::Section))
+				{
+					Msg("! Level viewer: weather cycle name is too long: '%s'", cycle.c_str());
+					continue;
+				}
+				const bool selected = ImGui::Selectable(cycle.c_str(), xr_strcmp(controls.WeatherCycle, cycle.c_str()) == 0);
+				session.UiProbeObserve(cycle.c_str(), selected);
+				if (selected)
 				{
 					SViewerRequest request;
 					request.Type = EViewerRequest::SetWeatherCycle;
-					xr_strcpy(request.Section, cycle);
+					xr_strcpy(request.Section, cycle.c_str());
 					session.PushRequest(request);
 				}
 			}
 			ImGui::EndCombo();
 		}
+
+		if (environment != nullptr)
+		{
+			u32 hours = 0, minutes = 0, seconds = 0;
+			environment->GetGameTime(hours, minutes, seconds);
+			ImGui::Text("Weather time: %02u:%02u:%02u", hours, minutes, seconds);
+			float timeFactor = session.GetLevel() != nullptr ? session.GetLevel()->GetEnvironmentTimeFactor() : environment->fTimeFactor;
+			if (ImGui::SliderFloat("Time factor", &timeFactor, 0.f, 1000.f))
+			{
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetWeatherTimeFactor;
+				request.FloatValue = timeFactor;
+				session.PushRequest(request);
+			}
+			if (environment->CurrentWeather != nullptr && environment->Current[0] != nullptr)
+			{
+				if (ImGui::BeginCombo("Current section", environment->Current[0]->m_identifier.c_str()))
+				{
+					for (const CEnvDescriptor* descriptor : *environment->CurrentWeather)
+					{
+						if (descriptor == nullptr || descriptor->m_identifier.size() >= sizeof(SViewerRequest::Section))
+							continue;
+						if (!ImGui::Selectable(descriptor->m_identifier.c_str(), descriptor == environment->Current[0]))
+							continue;
+						SViewerRequest request;
+						request.Type = EViewerRequest::SetWeatherSection;
+						xr_strcpy(request.Section, descriptor->m_identifier.c_str());
+						session.PushRequest(request);
+					}
+					ImGui::EndCombo();
+				}
+			}
+			const float rainDensity = environment->CurrentEnv != nullptr ? environment->CurrentEnv->rain_density : 0.f;
+			ImGui::Text("Rain now: %.3f (%s)", rainDensity, rainDensity > EPS_L ? "active outdoors" : "no drops in this section");
+			ImGui::TextDisabled("A preset is a 24-hour cycle, not a rain switch. Select a section\nwith rain_density > 0 or edit it below; shelters block drops.");
+			if (environment->Current[0] != nullptr && ImGui::CollapsingHeader("Weather Editor settings"))
+				session.WeatherEditor().DrawDescriptor(*environment, *environment->Current[0]);
+		}
 		ImGui::EndDisabled();
-		ImGui::Checkbox("Override session lighting", &controls.LightingOverride);
-		ImGui::BeginDisabled(!controls.LightingOverride);
-		ImGui::SliderFloat("Sun azimuth", &controls.SunAzimuthDeg, 0.f, 360.f, "%.0f deg");
-		ImGui::SliderFloat("Sun elevation", &controls.SunElevationDeg, -90.f, 0.f, "%.0f deg");
-		ImGui::SliderFloat("Sun intensity", &controls.SunIntensity, 0.f, 3.f, "%.2f");
-		ImGui::SliderFloat("Ambient intensity", &controls.AmbientIntensity, 0.f, 3.f, "%.2f");
-		ImGui::SliderFloat("Fog density", &controls.FogDensity, 0.f, 1.f, "%.2f");
-		ImGui::EndDisabled();
-		ImGui::TextDisabled("Applied to the parallel pass only; the primary session's\nweather is restored right after the pass.");
+
+		if (ImGui::CollapsingHeader("Simple render override"))
+		{
+			ImGui::Checkbox("Override session lighting", &controls.LightingOverride);
+			ImGui::BeginDisabled(!controls.LightingOverride);
+			ImGui::SliderFloat("Sun azimuth", &controls.SunAzimuthDeg, 0.f, 360.f, "%.0f deg");
+			ImGui::SliderFloat("Sun elevation", &controls.SunElevationDeg, -90.f, 0.f, "%.0f deg");
+			ImGui::SliderFloat("Sun intensity", &controls.SunIntensity, 0.f, 3.f, "%.2f");
+			ImGui::SliderFloat("Ambient intensity", &controls.AmbientIntensity, 0.f, 3.f, "%.2f");
+			ImGui::SliderFloat("Fog density", &controls.FogDensity, 0.f, 1.f, "%.2f");
+			ImGui::EndDisabled();
+			ImGui::TextDisabled("Applied to the parallel pass only; the primary session's\nweather is restored right after the pass.");
+		}
 	}
 
 	void DrawOverlayControls(CViewerSession& session)
@@ -1559,6 +1672,7 @@ namespace ViewerWindowDetail
 	{
 		if (session.ViewerState.RequestedEditorKind == kind && (session.State() != EViewerSessionState::Idle || session.ViewerState.StartRequested))
 			return;
+		session.ViewerState.RequestedEditorKind = kind;
 		for (const SEditorWindowBinding& binding : EditorWindows)
 		{
 			if (binding.Kind == kind)
@@ -1578,19 +1692,18 @@ namespace ViewerWindowDetail
 		}
 		ui.Preset.EditorKind = kind;
 		ui.SyncToPreset();
+		ui.Preset.SceneFile.clear();
+#if defined(IXRAY_UNIT_TEST)
+		Msg("* [viewer] select editor=%u preset=%u previous-request=%u state=%u pending=%u", u32(kind), u32(ui.Preset.EditorKind), u32(session.ViewerState.RequestedEditorKind), u32(session.State()), session.PendingRequests());
+#endif
 		if (CViewerSceneStorage::HasScenes(kind))
 		{
 			session.OpenSavedScenes(CViewerSceneStorage::Folder(kind));
 			return;
 		}
-		ui.Preset.SceneFile.clear();
 		SViewerRequest request;
 		request.Type = EViewerRequest::StartSession;
 		request.Preset = ui.Preset;
-#if defined(IXRAY_UNIT_TEST)
-		Msg("* [viewer] request editor=%u state=%u", u32(kind), u32(session.State()));
-#endif
-		session.ViewerState.RequestedEditorKind = kind;
 		session.ViewerState.StartRequested = session.PushRequest(request);
 	}
 
@@ -1660,6 +1773,23 @@ namespace ViewerWindowDetail
 			EnsureViewerSession().RequestEditorCommand(type, argument, value);
 		}
 	};
+#if defined(IXRAY_UNIT_TEST)
+	class CCC_ViewerUpstreamRegression final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerUpstreamRegression(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char*) override
+		{
+			Console->Execute("level_viewer on");
+			CViewerSession& session = EnsureViewerSession();
+			if (!session.IsActive())
+				Console->Execute("sandbox_start flat");
+			SViewerRequest request;
+			request.Type = EViewerRequest::UpstreamRegression;
+			session.PushRequest(request);
+		}
+	};
+#endif
 }
 
 bool ViewerWindowIsVisible()
@@ -1697,6 +1827,7 @@ void RegisterViewerConsoleCommand()
 #if defined(IXRAY_UNIT_TEST)
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
+	CMD1(CCC_ViewerUpstreamRegression, "viewer_upstream_regression");
 	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
 	CMD1(CCC_SimulationStressTest, "simulation_stress_test");
 #endif
@@ -1752,6 +1883,7 @@ namespace ViewerWindowDetail
 		ImGui::SetNextWindowSizeConstraints(ImVec2(640.f, 400.f), ImVec2(std::max(640.f, ViewportSize.x - 20.f), std::max(400.f, ViewportSize.y - 20.f)));
 		ImGui::SetNextWindowSize(InitialSize, ImGuiCond_Appearing);
 		ImGui::SetNextWindowPos(InitialPosition, ImGuiCond_Appearing);
+		ImGui::SetNextWindowBgAlpha(0.88f);
 		if (ImGui::Begin(title, &open))
 		{
 			ImGui::PushID(int(session.Index()));

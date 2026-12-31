@@ -7,6 +7,7 @@
 
 // refs
 class  dxRender_Visual;
+class CRender;
 struct motions_container;
 namespace PS	{ 
 	struct  SEmitter; 
@@ -37,6 +38,7 @@ private:
 	typedef xr_map<dxRender_Visual*,shared_str>					REGISTRY;
 	typedef REGISTRY::iterator									REGISTRY_IT;
 private:
+	CRender* Owner = nullptr;
 	xr_hash_map<shared_str, ModelEntry*>		Models;
 	xr_hash_map<dxRender_Visual*, ModelEntry*>	ModelsByVisual;
 	xrSRWLock									ModelsLock;
@@ -66,6 +68,9 @@ private:
 	void						WaitAll				();
 public:
                             CModelPool			(bool primary = true);
+#if defined(IXRAY_UNIT_TEST)
+	motions_container* MotionsContainerForTest() const { return Motions; }
+#endif
 	virtual 				~CModelPool			();
 	void					ActivateMotions();
 	dxRender_Visual*		Instance_Create		(u32 Type);
@@ -115,4 +120,7 @@ public:
 	void 					Render				(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, int priority, bool strictB2F, float m_fLOD);
 	void 					RenderSingle		(dxRender_Visual* m_pVisual, const Fmatrix& mTransform, float m_fLOD);
 };
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateMotionPoolLifetimeForTest();
+#endif
 #endif //ModelPoolH

@@ -61,6 +61,62 @@ void CFontManager::Render()
 		Font->OnRender();
 }
 
+CFontPendingScope::CFontPendingScope(CFontManager& FontManager) : Manager(FontManager), Active(true)
+{
+	Save(Saved);
+}
+
+CFontPendingScope::CFontPendingScope(CFontManager& FontManager, CFontPendingQueue& Queue, bool Enabled) : Manager(FontManager), ActiveQueue(&Queue), Active(Enabled)
+{
+	if (!Active)
+		return;
+	Save(Saved);
+	Restore(*ActiveQueue);
+}
+
+CFontPendingScope::~CFontPendingScope()
+{
+	if (!Active)
+		return;
+	if (ActiveQueue != nullptr)
+		Save(*ActiveQueue);
+	else
+		Clear();
+	Restore(Saved);
+}
+
+void CFontPendingScope::Save(CFontPendingQueue& Queue)
+{
+	Queue.Entries.clear();
+	Queue.Entries.reserve(Manager.Fonts.size());
+	for (const auto& [FontName, Font] : Manager.Fonts)
+	{
+		if (Font == nullptr)
+			continue;
+		CFontPendingQueue::SEntry& Entry = Queue.Entries.emplace_back();
+		Entry.Font = Font;
+		Font->DetachPending(Entry.Pending);
+	}
+}
+
+void CFontPendingScope::Restore(CFontPendingQueue& Queue)
+{
+	for (CFontPendingQueue::SEntry& Entry : Queue.Entries)
+	{
+		if (Entry.Font != nullptr)
+			Entry.Font->RestorePending(Entry.Pending);
+	}
+}
+
+void CFontPendingScope::Clear()
+{
+	for (const auto& [FontName, Font] : Manager.Fonts)
+	{
+		if (Font != nullptr)
+			Font->Clear();
+	}
+}
+
 #if defined(IXRAY_UNIT_TEST)
 u32 CFontManager::PendingStringCountForTest() const
 {

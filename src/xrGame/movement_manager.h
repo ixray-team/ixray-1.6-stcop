@@ -263,6 +263,7 @@ public:
 #if defined(IXRAY_UNIT_TEST)
 	int path_state_for_test() const { return int(m_path_state); }
 	bool build_path_at_once_for_test() const { return m_build_at_once; }
+	bool level_path_build_pending_for_test() const { return m_path_state == ePathStateBuildLevelPath; }
 #endif
 };
 

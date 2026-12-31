@@ -34,6 +34,7 @@ namespace
 
 #include "controlled_entity.h"
 #include "../../sound_player.h"
+#include "../../Level.h"
 
 CMonsterEnemyManager::CMonsterEnemyManager()
 {
@@ -41,7 +42,8 @@ CMonsterEnemyManager::CMonsterEnemyManager()
 	enemy							= 0;
 	flags.zero						();
 	forced							= false;
-	prev_enemy						= 0;
+	PreviousEnemyId = ALife::INVALID_OBJECT_ID;
+	PreviousEnemyDied = false;
 	danger_type						= eNone;
 	my_vertex_enemy_last_seen		= u32(-1);
 	enemy_vertex_enemy_last_seen	= u32(-1);
@@ -52,11 +54,63 @@ CMonsterEnemyManager::CMonsterEnemyManager()
 }
 
 CMonsterEnemyManager::~CMonsterEnemyManager() = default;
+const CEntityAlive* CMonsterEnemyManager::CObjectReference::Resolve() const
+{
+	if (Id == ALife::INVALID_OBJECT_ID || Owner == nullptr || Owner->monster == nullptr || Owner->monster->OwnerLevel == nullptr)
+	{
+		return nullptr;
+	}
+	CObject* Object = Owner->monster->OwnerLevel->Objects.net_Find(Id);
+	return Object != nullptr ? Object->cast_entity_alive() : nullptr;
+}
+
+CMonsterEnemyManager::CObjectReference& CMonsterEnemyManager::CObjectReference::operator=(const CEntityAlive* Object)
+{
+	Id = Object != nullptr ? Object->ID() : ALife::INVALID_OBJECT_ID;
+	return *this;
+}
+
+bool CMonsterEnemyManager::CObjectReference::operator==(const CObject* Object) const
+{
+	return Object != nullptr && Id == Object->ID();
+}
+
+bool CMonsterEnemyManager::CObjectReference::operator!=(const CObject* Object) const
+{
+	return !(*this == Object);
+}
+
+CMonsterEnemyManager::CObjectReference::operator const CEntityAlive*() const
+{
+	return Resolve();
+}
+
+const CEntityAlive* CMonsterEnemyManager::CObjectReference::operator->() const
+{
+	return Resolve();
+}
+
 void CMonsterEnemyManager::init_external(CBaseMonster *M)
 {
 	monster = M;
+	enemy.Owner = this;
+	m_script_enemy.Owner = this;
 }
 
+
+void CMonsterEnemyManager::UpdateEnemyFlags()
+{
+	flags.zero();
+	const bool SameEnemy = enemy != nullptr && PreviousEnemyId == enemy->ID();
+	CObject* PreviousObject = PreviousEnemyId != ALife::INVALID_OBJECT_ID && g_pGameLevel != nullptr ? Level().Objects.net_Find(PreviousEnemyId) : nullptr;
+	const CEntityAlive* PreviousEnemy = PreviousObject != nullptr ? PreviousObject->cast_entity_alive() : nullptr;
+	if (SameEnemy && time_last_seen != Device.dwTimeGlobal)
+		flags.bor(FLAG_ENEMY_LOST_SIGHT);
+	if (PreviousEnemyDied || (PreviousEnemy != nullptr && !PreviousEnemy->g_Alive()))
+		flags.bor(FLAG_ENEMY_DIE);
+	if (!enemy_see_me)
+		flags.bor(FLAG_ENEMY_DOESNT_SEE_ME);
+}
 
 void CMonsterEnemyManager::update()
 {
@@ -146,15 +200,10 @@ void CMonsterEnemyManager::update()
 		case 0 : 	danger_type = eWeak;		break;
 	}
 
-	// обновить флаги
-	flags.zero();
-
-	if ((prev_enemy == enemy) && (time_last_seen != Device.dwTimeGlobal))	flags.bor(FLAG_ENEMY_LOST_SIGHT);
-	if (prev_enemy && !prev_enemy->g_Alive())									flags.bor(FLAG_ENEMY_DIE);
-	if (!enemy_see_me)															flags.bor(FLAG_ENEMY_DOESNT_SEE_ME);
+	UpdateEnemyFlags();
 
 	float dist_now, dist_prev;
-	if (prev_enemy == enemy) {
+	if (PreviousEnemyId == enemy->ID()) {
 		dist_now	= position.distance_to(monster->Position());
 		dist_prev	= prev_enemy_position.distance_to(monster->Position());
 
@@ -173,7 +222,8 @@ void CMonsterEnemyManager::update()
 	} else flags.bor(FLAG_ENEMY_STATS_NOT_READY);
 
 	// сохранить текущего врага
-	prev_enemy			= enemy;
+	PreviousEnemyId = enemy->ID();
+	PreviousEnemyDied = false;
 	prev_enemy_position = position;
 
 	expediency			= true;
@@ -231,7 +281,8 @@ void CMonsterEnemyManager::reinit()
 	time_last_seen				= 0;
 	flags.zero					();
 	forced						= false;
-	prev_enemy					= 0;
+	PreviousEnemyId = ALife::INVALID_OBJECT_ID;
+	PreviousEnemyDied = false;
 	danger_type					= eNone;
 
 	my_vertex_enemy_last_seen		= monster->ai_location().level_vertex_id();
@@ -350,7 +401,7 @@ bool CMonsterEnemyManager::see_enemy_recently(const CEntityAlive* enemy_)
 
 bool CMonsterEnemyManager::enemy_see_me_now()
 {
-	CEntityAlive* cast_enemy = const_cast<CEntityAlive*>(enemy);
+	CEntityAlive* cast_enemy = const_cast<CEntityAlive*>(enemy.Resolve());
 	const CActor* actor = cast_enemy != nullptr ? cast_enemy->cast_actor() : nullptr;
 	if (actor)
 	{
@@ -358,7 +409,7 @@ bool CMonsterEnemyManager::enemy_see_me_now()
 	}
 	else
 	{
-		CCreature *cm = const_cast<CEntityAlive*>(enemy)->cast_creature();
+		CCreature *cm = const_cast<CEntityAlive*>(enemy.Resolve())->cast_creature();
 		if ( cm )
 		{
 			return cm->memory().visual().visible_right_now(monster);
@@ -1254,9 +1305,10 @@ void CMonsterEnemyManager::remove_links (CObject* O)
 	{
 		enemy			= nullptr;
 	}
-	if ( prev_enemy == O )
+	if (O != nullptr && PreviousEnemyId == O->ID())
 	{
-		prev_enemy		= nullptr;
+		const CEntityAlive* RemovedEnemy = O->cast_entity_alive();
+		PreviousEnemyDied = RemovedEnemy != nullptr && !RemovedEnemy->g_Alive();
 	}
 	if ( m_script_enemy	==	O )
 	{
@@ -1270,7 +1322,8 @@ void CMonsterEnemyManager::ResetEnemySharingState(bool ResetSelection)
 	if (ResetSelection && !forced && !m_script_enemy)
 	{
 		enemy = nullptr;
-		prev_enemy = nullptr;
+		PreviousEnemyId = ALife::INVALID_OBJECT_ID;
+		PreviousEnemyDied = false;
 		flags.zero();
 	}
 	DamageFocus = nullptr;
@@ -1290,3 +1343,21 @@ void CMonsterEnemyManager::ResetEnemySharingState(bool ResetSelection)
 		NextSharingUpdate = Device.dwTimeGlobal + EnemySharingDelay();
 	}
 }
+
+
+#if defined(IXRAY_UNIT_TEST)
+bool CMonsterEnemyManager::ValidatePreviousEnemyRemovalForTest(CEntityAlive& RemovedEnemy)
+{
+	CMonsterEnemyManager SavedState = *this;
+	const float SavedHealth = RemovedEnemy.GetfHealth();
+	PreviousEnemyId = RemovedEnemy.ID();
+	PreviousEnemyDied = false;
+	RemovedEnemy.SetfHealth(0.f);
+	remove_links(&RemovedEnemy);
+	UpdateEnemyFlags();
+	const bool Passed = PreviousEnemyId == RemovedEnemy.ID() && PreviousEnemyDied && flags.is(FLAG_ENEMY_DIE);
+	RemovedEnemy.SetfHealth(SavedHealth);
+	*this = SavedState;
+	return Passed;
+}
+#endif

@@ -51,7 +51,8 @@ IC void CBackend::RenderInstancedIndexed(ERHI_PRIMITIVE_TOPOLOGY topology, u32 b
 
 	GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-	ApplyVertexLayout();
+	if (!ApplyVertexLayout())
+		return;
 	GRHI->StateManager->Apply();
 	
 	//	State manager may alter constants
@@ -79,7 +80,8 @@ IC void CBackend::RenderInstanced(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, 
 	GRHI->SetPrimitiveTopology(topology);
 	GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-	ApplyVertexLayout();
+	if (!ApplyVertexLayout())
+		return;
 	GRHI->StateManager->Apply();
 
 	constants.flush();
@@ -109,7 +111,8 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 baseV, u32 startV
     GRHI->SetPrimitiveTopology(topology);
     GRHI->ShaderResourceCache->Apply();
     GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
+    if (!ApplyVertexLayout())
+		return;
     GRHI->StateManager->Apply();
 
     // State manager may alter constants
@@ -135,7 +138,8 @@ IC void CBackend::Render(ERHI_PRIMITIVE_TOPOLOGY topology, u32 startV, u32 PC)
     GRHI->SetPrimitiveTopology(topology);
     GRHI->ShaderResourceCache->Apply();
 	GRHI->ApplyRenderTargetChange();
-    ApplyVertexLayout();
+    if (!ApplyVertexLayout())
+		return;
     GRHI->StateManager->Apply();
     
     // State manager may alter constants
@@ -166,35 +170,31 @@ IC void CBackend::set_Geometry(SGeometry* _geom)
 {
 	set_Format(&*_geom->dcl);
 
-	set_Vertices(_geom->vb, _geom->vb_stride);
-	set_Indices(_geom->ib);
+	set_Vertices(_geom->vb, _geom->vb_stride, _geom->vb_offset);
+	set_Indices(_geom->ib, _geom->ib_offset);
 }
 
-IC void CBackend::ApplyVertexLayout()
+IC bool CBackend::ApplyVertexLayout()
 {
-	VERIFY(decl);
 	if (!decl || !m_pInputSignature)
-		return;
+		return true;
 
-	xr_map<ID3DBlob*, ID3DInputLayout*>::iterator	it;
+	auto it = decl->vs_to_layout.find(m_pInputSignature);
+	if (it != decl->vs_to_layout.end() && it->second == nullptr)
+		return false;
 
-	it = decl->vs_to_layout.find(m_pInputSignature);
-
-	if (it==decl->vs_to_layout.end())
+	if (it == decl->vs_to_layout.end())
 	{
-		ID3DInputLayout* pLayout;
-
-		HRESULT hr = RDevice->CreateInputLayout
-		(
+		ID3DInputLayout* pLayout = nullptr;
+		const HRESULT hr = RDevice->CreateInputLayout(
 			(D3D11_INPUT_ELEMENT_DESC*)decl->dx10_dcl_code.data(),
 			decl->dx10_dcl_code.size(),
 			m_pInputSignature->GetBufferPointer(),
 			m_pInputSignature->GetBufferSize(),
-			&pLayout
-		);
-		if (FAILED(hr))
+			&pLayout);
+		if (FAILED(hr) || pLayout == nullptr)
 		{
-			Msg("! CreateInputLayout failed for VS [%s]", CurrentVS ? CurrentVS->cName.c_str() : "");
+			Msg("! CreateInputLayout failed for VS [%s], hr=0x%08X; draw skipped", CurrentVS ? CurrentVS->cName.c_str() : "", u32(hr));
 			for (const RHIInputElementDesc& e : decl->dx10_dcl_code)
 				Msg("!   decl %s%u fmt=%u slot=%u off=%u", e.SemanticName, e.SemanticIndex, (u32)e.Format, e.InputSlot, e.AlignedByteOffset);
 			for (u32 i = 0; i < 8; ++i)
@@ -203,7 +203,7 @@ IC void CBackend::ApplyVertexLayout()
 
 			ID3DBlob* code = CurrentVS ? CurrentVS->vs_code : nullptr;
 			const void* data = code ? code->GetBufferPointer() : m_pInputSignature->GetBufferPointer();
-			SIZE_T size = code ? code->GetBufferSize() : m_pInputSignature->GetBufferSize();
+			const SIZE_T size = code ? code->GetBufferSize() : m_pInputSignature->GetBufferSize();
 			ID3DShaderReflection* refl = nullptr;
 			if (SUCCEEDED(D3DReflect(data, size, IID_ID3DShaderReflection, (void**)&refl)))
 			{
@@ -221,18 +221,20 @@ IC void CBackend::ApplyVertexLayout()
 			{
 				Msg("!   input signature is not reflectable (%s)", code ? "vs bytecode" : "signature blob");
 			}
+			_RELEASE(pLayout);
+			decl->vs_to_layout.emplace(m_pInputSignature, nullptr);
+			return false;
 		}
-		CHK_DX(hr);
 
-		it = decl->vs_to_layout.insert(
-			std::pair<ID3DBlob*, ID3DInputLayout*>(m_pInputSignature, pLayout)).first;
+		it = decl->vs_to_layout.emplace(m_pInputSignature, pLayout).first;
 	}
 
-	if ( m_pInputLayout != it->second)
+	if (m_pInputLayout != it->second)
 	{
 		m_pInputLayout = it->second;
 		RContext->IASetInputLayout(m_pInputLayout);
-	}	
+	}
+	return true;
 }
 
 ICF void CBackend::set_VS(ref_vs& _vs)

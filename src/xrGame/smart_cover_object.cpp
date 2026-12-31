@@ -106,12 +106,17 @@ bool smart_cover::object::net_Spawn		(CSE_Abstract *server_entity)
 
 void smart_cover::object::Center			(Fvector &result) const
 {
+	if (CFORM() == nullptr)
+	{
+		result = Position();
+		return;
+	}
 	XFORM().transform_tiny			(result,CFORM()->getSphere().P);
 }
 
 float smart_cover::object::Radius		() const
 {
-	return							(CFORM()->getRadius());
+	return CFORM() != nullptr ? CFORM()->getRadius() : 0.f;
 }
 
 void smart_cover::object::UpdateCL		()
@@ -183,7 +188,8 @@ void smart_cover::object::OnRender		()
 bool smart_cover::object::inside			(Fvector const &position) const
 {
 	CCF_Shape						*shape = static_cast<CCF_Shape*>(collidable.model);
-	VERIFY							(shape);
+	if (shape == nullptr)
+		return false;
 
 	typedef xr_vector<CCF_Shape::shape_def>	Shapes;
 	Shapes::const_iterator			i = shape->shapes.begin();

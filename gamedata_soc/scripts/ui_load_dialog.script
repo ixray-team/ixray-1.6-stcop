@@ -161,7 +161,10 @@ function file_data(fname)
 	local f_cnt = flist:Size()
 
 	if f_cnt > 0 then
-		local file		=	flist:GetAt(0)
+		if not valid_saved_game(fname) then
+			return game.translate_string("ui_st_invalid_saved_game")
+		end
+
 		local sg = CSavedGameWrapper(fname)
 
 		local y,m,d,h,min,sec,ms = 0,0,0,0,0,0,0

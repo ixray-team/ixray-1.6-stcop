@@ -43,7 +43,6 @@ CUIInventoryWnd::CUIInventoryWnd()
 {
 	m_iCurrentActiveSlot				= NO_ACTIVE_SLOT;
 	UIRank								= nullptr;
-	m_pInvOwner							= nullptr;
 	Init								();
 	SetCurrentItem						(nullptr);
 
@@ -193,10 +192,17 @@ void CUIInventoryWnd::Init()
 
 void CUIInventoryWnd::Update()
 {
-	CObject* current_entity = Level().CurrentEntity();
-	CEntityAlive *pEntityAlive			= current_entity != nullptr ? GetInventoryOwner()->cast_entity_alive() : nullptr;
+	CInventoryOwner* Owner = GetInventoryOwner();
+	const ALife::_OBJECT_ID OwnerId = Owner != nullptr ? Owner->object_id() : ALife::INVALID_OBJECT_ID;
+	if (OwnerId != InventoryOwnerId)
+	{
+		InitInventory();
+		Owner = GetInventoryOwner();
+	}
 
-	if (pEntityAlive) 
+	CObject* current_entity = Level().CurrentEntity();
+	CEntityAlive* pEntityAlive = current_entity != nullptr && Owner != nullptr ? Owner->cast_entity_alive() : nullptr;
+	if (pEntityAlive)
 	{
 		float v = pEntityAlive->conditions().GetHealth()*100.0f;
 		UIProgressBarHealth.SetProgressPos		(v);
@@ -207,8 +213,8 @@ void CUIInventoryWnd::Update()
 		v = pEntityAlive->conditions().GetRadiation()*100.0f;
 		UIProgressBarRadiation.SetProgressPos	(v);
 
-		CInventoryOwner* pOurInvOwner	= pEntityAlive != nullptr ? pEntityAlive->cast_inventory_owner() : nullptr;
-		u32 _money						= pOurInvOwner->get_money();
+		CInventoryOwner* pOurInvOwner = Owner;
+		u32 _money = pOurInvOwner->get_money();
 
 		if (!IsGameTypeSingle())
 		{
@@ -226,7 +232,7 @@ void CUIInventoryWnd::Update()
 		// update outfit parameters
 		PIItem inv_item = pOurInvOwner->inventory().m_slots[OUTFIT_SLOT].m_pIItem;
 		CCustomOutfit* outfit = inv_item != nullptr ? inv_item->cast_outfit() : nullptr;
-		UIOutfitInfo.UpdateInfo			(outfit);		
+		UIOutfitInfo.UpdateInfo			(outfit);
 	}
 
 	UIStaticTimeString.SetText(*InventoryUtilities::GetGameTimeAsString(InventoryUtilities::etpTimeToMinutes));
@@ -300,8 +306,10 @@ void CUIInventoryWnd::Show(bool status)
 }
 
 void CUIInventoryWnd::UpdateActor()
-{	
-	if (CActor* actor = GetInventoryOwner()->cast_actor())
+{
+	CInventoryOwner* Owner = GetInventoryOwner();
+	CActor* actor = Owner != nullptr ? Owner->cast_actor() : nullptr;
+	if (actor != nullptr)
 	{
 		if (CWeapon* wp = actor->inventory().ActiveItem() ? actor->inventory().ActiveItem()->cast_weapon() : nullptr)
 		{

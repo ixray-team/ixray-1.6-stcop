@@ -295,3 +295,66 @@ IParticleDefinition* CRender::find_particle_definition(const char* name)
 {
 	return PSLibrary.FindPED(name);
 }
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateParticleStorageForTest()
+{
+	auto OwnsStorage = [](const PAPI::Particles& particles)
+	{
+		return particles.buff_arr != nullptr && particles.pos_arr != nullptr && particles.posB_arr != nullptr && particles.posI_arr != nullptr &&
+			particles.vel_arr != nullptr && particles.velI_arr != nullptr && particles.rot_vel_arr != nullptr && particles.rot_velS_arr != nullptr &&
+			particles.size_arr != nullptr && particles.sizeI_arr != nullptr && particles.sizeMod_arr != nullptr && particles.rot_arr != nullptr &&
+			particles.rotI_arr != nullptr && particles.color_arr != nullptr && particles.colorMod_arr != nullptr && particles.age_arr != nullptr &&
+			particles.frame_arr != nullptr && particles.flags_arr != nullptr;
+	};
+	auto IsEmpty = [](const PAPI::Particles& particles)
+	{
+		return particles.buff_arr == nullptr && particles.pos_arr == nullptr && particles.posB_arr == nullptr && particles.posI_arr == nullptr &&
+			particles.vel_arr == nullptr && particles.velI_arr == nullptr && particles.rot_vel_arr == nullptr && particles.rot_velS_arr == nullptr &&
+			particles.size_arr == nullptr && particles.sizeI_arr == nullptr && particles.sizeMod_arr == nullptr && particles.rot_arr == nullptr &&
+			particles.rotI_arr == nullptr && particles.color_arr == nullptr && particles.colorMod_arr == nullptr && particles.age_arr == nullptr &&
+			particles.frame_arr == nullptr && particles.flags_arr == nullptr;
+	};
+	const Fvector Position = { 1.f, 2.f, 3.f };
+	const Fvector Velocity = { 4.f, 5.f, 6.f };
+	PAPI::Particles source;
+	source.Realloc(4);
+	if (!OwnsStorage(source))
+		return false;
+	source.Add(0, Position, Position, Position, Position, Velocity, Velocity, 0);
+	PAPI::Particles moved(std::move(source));
+	if (!IsEmpty(source) || !OwnsStorage(moved) || moved.velI_arr[0].y != 5.f || moved.rotI_arr[0].x != 1.f)
+		return false;
+	PAPI::Particles assigned;
+	assigned.Realloc(1);
+	assigned = std::move(moved);
+	if (!IsEmpty(moved) || !OwnsStorage(assigned) || assigned.velI_arr[0].y != 5.f || assigned.rotI_arr[0].x != 1.f)
+		return false;
+	assigned.Free();
+	assigned.Free();
+	if (!IsEmpty(assigned))
+		return false;
+	assigned.Realloc(0);
+	assigned.Realloc(2);
+	if (!OwnsStorage(assigned))
+		return false;
+
+	PAPI::ParticleHolder holder;
+	holder.SetMaxParticles(8);
+	if (!holder.AddParticle(Position, Position, Position, Position, Velocity, Velocity, 0))
+		return false;
+	holder.SetMaxParticles(32);
+	if (holder.p_count != 1 || holder.particles_allocated != 32 || !OwnsStorage(holder.particles) || holder.particles.velI_arr[0].y != 5.f)
+		return false;
+	PAPI::PAFollow follow = {};
+	follow.magnitude = 1.f;
+	follow.epsilon = EPS_S;
+	follow.max_radius = 16.f;
+	float time = 1.f;
+	follow.Execute(&holder, 1.f / 60.f, time);
+	holder.StopEffect(false);
+	follow.Execute(&holder, 1.f / 60.f, time);
+	follow.Execute(nullptr, 1.f / 60.f, time);
+	return holder.p_count == 0;
+}
+#endif

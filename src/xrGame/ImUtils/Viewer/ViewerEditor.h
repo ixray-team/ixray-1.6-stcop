@@ -2,7 +2,7 @@
 
 #include "ViewerEditorHistory.h"
 
-namespace ImUtils::Viewer { class CViewerSession; }
+namespace ImUtils::Viewer { class CViewerSession; class CViewerRenderer; }
 
 namespace ImUtils::Viewer
 {
@@ -32,6 +32,7 @@ namespace ImUtils::Viewer
 		Save,
 		Rotate,
 		Reset,
+		ScenePreview,
 	};
 
 	struct SViewerMemoryConfig
@@ -86,12 +87,19 @@ namespace ImUtils::Viewer
 		void Tick(CViewerSession& session) override;
 		void RenderUI(CViewerSession& session) override;
 		bool HandleRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) override;
+		virtual bool BeginAssetPreview(CViewerSession& session) { return false; }
+		virtual void EndAssetPreview(CViewerSession& session, bool rendered) {}
+		virtual CViewerRenderer* AssetPreviewRenderer() { return nullptr; }
+		virtual CViewerRenderer* AssetPreviewAuxiliaryRenderer() { return nullptr; }
+		virtual void BeginAssetPreviewAuxiliary(CViewerSession& session) {}
+		virtual void EndAssetPreviewAuxiliary(CViewerSession& session, bool rendered) {}
 		SViewerMemoryConfig MemoryConfig;
 		CViewerCpuPool CpuPool;
 		CViewerEditorHistory History;
 #if defined(IXRAY_UNIT_TEST)
 		bool CommitHistoryForTest(const char* label) { return CommitHistory(label); }
 		bool VerifyMemoryRollbackForTest(CViewerSession& session);
+		u32 AssetTooltipFramesForTest() const { return AssetTooltipFrames; }
 #endif
 
 	protected:
@@ -117,5 +125,19 @@ namespace ImUtils::Viewer
 		bool ApplyMemory(CViewerSession& session);
 		bool TestHistory(CViewerSession& session);
 		void CenterCamera(CViewerSession& session, const Fvector& focus, float distance, float pitch = -0.2f);
+		void MarkAssetTooltip()
+		{
+			AssetTooltipSeen = true;
+#if defined(IXRAY_UNIT_TEST)
+			++AssetTooltipFrames;
+#endif
+		}
+
+	private:
+		bool AssetTooltipSeen = false;
+		bool AssetTooltipWasSeen = false;
+#if defined(IXRAY_UNIT_TEST)
+		u32 AssetTooltipFrames = 0;
+#endif
 	};
 }

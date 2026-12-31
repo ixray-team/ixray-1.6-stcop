@@ -127,6 +127,12 @@ CSE_Abstract *CLevelSpawnConstructor::create_object(IReader *chunk)
 	{
 		abstract->Spawn_Read(net_packet);
 	}
+#if defined(IXRAY_UNIT_TEST)
+	static thread_local u32 DebugSpawnObjects = 0;
+	const bool IsActor = smart_cast<CSE_ALifeCreatureActor*>(abstract) != nullptr;
+	if (IsActor || s_name == "actor" || s_name == "se_actor" || DebugSpawnObjects++ < 8)
+		Msg("* COMPILER_SMOKE: spawn object section='%s' type=%u game_type=%u actor_cast=%d", s_name.c_str(), abstract->m_tClassID, abstract->m_gameType, IsActor);
+#endif
 	return abstract;
 }
 

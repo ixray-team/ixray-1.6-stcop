@@ -5,6 +5,7 @@
 #include "ViewerSceneStorage.h"
 #include "../../Level.h"
 #include "../../LevelInspector.h"
+#include "../../../xrCore/FS_internal.h"
 
 #include <filesystem>
 
@@ -52,12 +53,12 @@ bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& cha
 	bounds[0] = 0;
 	string_path fullPath;
 	FS.update_path(fullPath, "$logs$", path);
-	IReader* reader = FS.r_open(fullPath);
+	xr_unique_ptr<CFileReader> reader = xr_make_unique<CFileReader>(fullPath);
 	if (reader == nullptr || reader->length() < 54)
 	{
 		if (reader != nullptr)
 		{
-			FS.r_close(reader);
+			reader.reset();
 		}
 		return false;
 	}
@@ -66,7 +67,7 @@ bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& cha
 	const u32 height = reader->r_u32();
 	if (width == 0 || height == 0 || reader->length() < 54 + width * height * 3)
 	{
-		FS.r_close(reader);
+		reader.reset();
 		return false;
 	}
 	reader->seek(54);
@@ -76,7 +77,7 @@ bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& cha
 	u32 actualWidth = 0, actualHeight = 0, pitch = 0;
 	if (!GRHI->DevicePtr->ReadRenderTargetPixels(target, pixels.data(), u32(pixels.size()), actualWidth, actualHeight, pitch) || actualWidth != width || actualHeight != height)
 	{
-		FS.r_close(reader);
+		reader.reset();
 		return false;
 	}
 	const u8* topLeft = expected + (height - 1) * width * 3;
@@ -87,7 +88,7 @@ bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& cha
 	const u32 lastY = u32(clampr(iFloor(region.y2) + 1, 0, int(height)));
 	if (firstX >= lastX || firstY >= lastY)
 	{
-		FS.r_close(reader);
+		reader.reset();
 		return false;
 	}
 	u32 minX = width, minY = height, maxX = 0, maxY = 0;
@@ -117,7 +118,7 @@ bool CountChangedPixels(IRHIRenderTargetView* target, const char* path, u32& cha
 	{
 		xr_sprintf(bounds, "%u,%u..%u,%u", minX, minY, maxX, maxY);
 	}
-	FS.r_close(reader);
+	reader.reset();
 	return true;
 }
 } // namespace ViewerAssetTestsDetail
@@ -196,6 +197,29 @@ void CViewerSession::TickAssetTest()
 			{
 				fail("installed particle catalog or live preview is unavailable");
 				return;
+			}
+			else
+			{
+				const char* Path = "alexmx\\test1_00_old00";
+				IParticleDefinition* Definition = SceneRenderer() != nullptr ? SceneRenderer()->find_particle_definition(Path) : nullptr;
+				if (Definition != nullptr)
+				{
+					Msg("* [asset-checks] selecting installed legacy particle '%s': shader=%u texture=%u", Path, u32(Definition->GetShaderName().size()), u32(Definition->GetTextureName().size()));
+					if (!particle->LoadEffect(*this, Path) || !particle->PlayingForTest())
+					{
+						fail("the installed legacy particle could not be selected safely");
+						return;
+					}
+				}
+				else
+				{
+					Msg("* [asset-checks] legacy particle '%s' is not installed; using the deterministic long-metadata fixture", Path);
+					if (!particle->LoadMetadataRegressionForTest(*this))
+					{
+						fail("a real particle stream with long metadata could not be selected safely");
+						return;
+					}
+				}
 			}
 			ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_OBJECTS, false);
 			ViewerState.InspectorSkeletonFlags.set(LevelInspector::ESI_BONES | LevelInspector::ESI_BONES_LINKS | LevelInspector::ESI_BONES_VERTS | LevelInspector::ESI_PH_BBOX | LevelInspector::ESI_ACTOR, true);
@@ -290,24 +314,385 @@ void CViewerSession::TickAssetTest()
 				}
 			}
 			SetInspectorNow("all_off", false);
+			if (material != nullptr)
+			{
+				string128 originalShader;
+				xr_strcpy(originalShader, material->CurrentShaderForTest());
+				const char* candidate = material->ShaderPathForTest(0);
+				const char* path = material->TexturePathForTest(0);
+				const auto select = [this, path](const char* shader)
+				{
+					const xr_string shaderArgument = shader != nullptr ? xr_string("shader ") + shader : xr_string();
+					const xr_string textureArgument = path != nullptr ? xr_string("texture ") + path : xr_string();
+					return shader != nullptr && path != nullptr &&
+						Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, shaderArgument.c_str(), 0.f) &&
+						Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, textureArgument.c_str(), 0.f);
+				};
+				if (originalShader[0] == 0 || candidate == nullptr || path == nullptr || !select(candidate))
+				{
+					fail("material test fixtures could not be selected");
+					return;
+				}
+				const bool candidateApplied = Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, "apply", 0.f);
+				if (candidateApplied && material->AppliedSurfaceCountForTest() == 0)
+				{
+					fail("material Apply reported success without updating a surface");
+					return;
+				}
+				if (!candidateApplied && (material->AppliedSurfaceCountForTest() != 0 || material->MaterialStatusForTest()[0] == 0))
+				{
+					fail("an incompatible material was rejected without restoring the surface and reporting the reason");
+					return;
+				}
+				if (!candidateApplied && (!select(originalShader) || !Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, "apply", 0.f)))
+				{
+					fail("the original compatible material could not be restored after an incompatible candidate");
+					return;
+				}
+				if (!material->MaterialMetadataReadyForTest() || material->EditableTextureSlotCountForTest() == 0 || material->AppliedSurfaceCountForTest() == 0 || material->ShaderDescriptionForTest()[0] == 0)
+				{
+					fail("material metadata or the compatible Apply result is invalid");
+					return;
+				}
+				Msg("* [asset-checks] material candidate='%s' applied=%d restored-shader='%s' texture='%s' editable-slots=%u applied-surfaces=%u", candidate, candidateApplied, originalShader, path, material->EditableTextureSlotCountForTest(), material->AppliedSurfaceCountForTest());
+			}
 			if (!editor->VerifyMemoryRollbackForTest(*this))
 			{
 				fail("GPU allocation rollback destroyed the previous terrain or allocator state");
 				return;
 			}
 			Msg("* [asset-checks] catalogs, live preview, skeleton/Selection and camera bounds passed for %s", Mode()->Name());
-			if (ogf == nullptr)
-			{
-				advance(EViewerAssetTestStage::SaveScene);
-				break;
-			}
 			if (!CViewerRenderer::DumpRTVToBmp(Renderer.SceneTargetView(), "viewer_asset_preview.bmp"))
 			{
 				fail("could not capture the actual OGF scene preview");
 				return;
 			}
-			ogf->PreviewObject(*this)->setVisible(false);
-			ogf->PreviewObject(*this)->spatial_unregister();
+			const char* path = ogf != nullptr ? ogf->ModelPathForTest(0) : particle->ParticlePathForTest(*this, 0);
+			if (material != nullptr)
+				path = material->ShaderPathForTest(0);
+			if (path == nullptr)
+			{
+				fail("no installed asset is available for the tooltip probe");
+				return;
+			}
+			xr_strcpy(test.OriginalModel, path);
+			xr_strcpy(test.SelectedModel, ogf != nullptr ? ogf->PreviewPathForTest() : particle->EffectNameForTest());
+			test.TooltipPass = 0;
+			test.TooltipValue = ogf != nullptr ? ogf->StaticPreviewRendersForTest() : particle->LivePreviewPassesForTest();
+			test.TooltipFrames = editor->AssetTooltipFramesForTest();
+			const char* title = ogf != nullptr ? "Installed OGF models" : "Installed particle effects";
+			if (material != nullptr)
+				title = "Registered shaders";
+			UiProbeHover(title);
+			advance(EViewerAssetTestStage::TooltipNavigate);
+			break;
+		}
+		case EViewerAssetTestStage::TooltipNavigate:
+			if (test.Wait == 1 || test.Wait % 120 == 0)
+			{
+				Msg("* [asset-checks] tooltip navigation control='%s' active=%d rectangle=%d activated=%d material=%d pass=%u", Lifecycle.Ui.Control, Lifecycle.Ui.Active, Lifecycle.Ui.RectangleSeen, Lifecycle.Ui.Activated, material != nullptr, test.TooltipPass);
+			}
+			if (!Lifecycle.Ui.Activated)
+				return;
+			if (material != nullptr && test.TooltipPass == 1)
+				material->FilterTextureForTest(test.OriginalModel);
+			UiProbeHover(test.OriginalModel);
+			advance(EViewerAssetTestStage::TooltipWait);
+			break;
+		case EViewerAssetTestStage::TooltipWait:
+		{
+			if (test.Wait == 1 || test.Wait % 120 == 0)
+			{
+				const ImVec2 mouse = ImGui::GetIO().MousePos;
+				Msg("* [asset-checks] tooltip wait control='%s' active=%d activated=%d rectangle=%d center=[%.1f %.1f] mouse=[%.1f %.1f] frames=%u/%u static=%u/%u live=%u/%u", Lifecycle.Ui.Control, Lifecycle.Ui.Active, Lifecycle.Ui.Activated, Lifecycle.Ui.RectangleSeen,
+					Lifecycle.Ui.Center.x, Lifecycle.Ui.Center.y, mouse.x, mouse.y, editor->AssetTooltipFramesForTest(), test.TooltipFrames,
+					ogf != nullptr ? ogf->StaticPreviewRendersForTest() : 0, test.TooltipValue,
+					particle != nullptr ? particle->LivePreviewPassesForTest() : 0, test.TooltipValue);
+			}
+			if (!Lifecycle.Ui.Activated || editor->AssetTooltipFramesForTest() <= test.TooltipFrames)
+				return;
+			const char* selected = ogf != nullptr ? ogf->PreviewPathForTest() : particle->EffectNameForTest();
+			if (0 != _stricmp(selected, test.SelectedModel))
+			{
+				fail("hovering an asset changed the selected model or effect");
+				return;
+			}
+			if (material != nullptr)
+			{
+				if (test.TooltipPass == 0)
+				{
+					if (!material->MaterialMetadataReadyForTest() || material->EditableTextureSlotCountForTest() == 0 || material->ShaderDescriptionForTest()[0] == 0)
+						return;
+					if (ogf->StaticPreviewRendersForTest() != test.TooltipValue)
+					{
+						fail("a metadata-only shader tooltip started a scene render");
+						return;
+					}
+				}
+				else
+				{
+					if (!material->TexturePreviewReadyForTest())
+						return;
+					if (!material->TextureMetadataReadyForTest())
+					{
+						fail("the DDS preview has no file metadata");
+						return;
+					}
+				}
+			}
+			else if (ogf != nullptr)
+			{
+				CViewerRenderer* target = ogf->LatestStaticPreviewForTest();
+				if (ogf->StaticPreviewRendersForTest() <= test.TooltipValue || target == nullptr)
+					return;
+				if (target->ViewportWidth() != AssetPreviewSize || target->ViewportHeight() != AssetPreviewSize)
+				{
+					fail("the static preview target is not square");
+					return;
+				}
+				if (target->VerifyReadback("viewer_tooltip_static.bmp") <= 0.f)
+				{
+					fail("the static tooltip has no rendered scene pixels");
+					return;
+				}
+			}
+			else
+			{
+				if (particle->LivePreviewPassesForTest() <= test.TooltipValue || particle->LivePreviewSpritesForTest() == 0)
+					return;
+				const CViewerRenderer* target = particle->LivePreviewRendererForTest();
+				if (target == nullptr || target->ViewportWidth() != AssetPreviewSize || target->ViewportHeight() != AssetPreviewSize)
+				{
+					fail("the live preview target is not square");
+					return;
+				}
+				if (particle->LivePreviewSubmissionsForTest() == 0 || particle->LivePreviewSuppressedSceneCallsForTest() == 0)
+				{
+					if (test.Wait < 120)
+						return;
+					fail("the particle preview was not submitted to its target and suppressed in the ordinary viewport");
+					return;
+				}
+				if (!particle->PlayingForTest())
+				{
+					fail("the selected particle was lost while its tooltip was rendered");
+					return;
+				}
+				test.TooltipSuppressed = particle->LivePreviewSuppressedSceneCallsForTest();
+				if (!test.ParticlePixelCaptured)
+				{
+					u32 changed = 0;
+					string128 bounds;
+					const Frect region = {0.f, 0.f, float(AssetPreviewSize), float(AssetPreviewSize)};
+					if (particle->LivePreviewTargetForTest() == nullptr || !CViewerRenderer::DumpRTVToBmp(particle->LivePreviewTargetForTest(), "viewer_tooltip_particle.bmp") ||
+						!ViewerAssetTestsDetail::CountChangedPixels(particle->LivePreviewTargetForTest(), "viewer_particle_baseline.bmp", changed, bounds, region) || changed < 8)
+					{
+						fail("the live particle tooltip did not change the scene pixels");
+						return;
+					}
+					test.ParticlePixelCaptured = true;
+					Msg("* [asset-checks] live particle pixel proof: %u changed pixels, bounds %s", changed, bounds);
+				}
+				if (!particle->PreviewBoundsValidForTest())
+					return;
+				const float MinimumDistance = particle->PreviewBoundsRadiusForTest() / std::sin(deg2rad(Device.fFOV) * 0.5f);
+				if (particle->PreviewCameraDistanceForTest() + EPS_L < MinimumDistance)
+				{
+					fail("the particle camera clips its actual bounds");
+					return;
+				}
+				if (!particle->PreviewCameraLockedForTest())
+				{
+					fail("the particle camera did not lock after fitting its bounds");
+					return;
+				}
+				if (test.TooltipPass == 0)
+				{
+					test.ParticleCameraCenter = particle->PreviewBoundsCenterForTest();
+					test.ParticleCameraDistance = particle->PreviewCameraDistanceForTest();
+					test.ParticleCameraPass = particle->LivePreviewPassesForTest();
+					test.TooltipPass = 1;
+					return;
+				}
+				if (particle->LivePreviewPassesForTest() < test.ParticleCameraPass + 3)
+					return;
+				if (!test.ParticleCameraCenter.similar(particle->PreviewBoundsCenterForTest(), EPS_L) || !fsimilar(test.ParticleCameraDistance, particle->PreviewCameraDistanceForTest()))
+				{
+					fail("the particle camera moved after its one-time fit");
+					return;
+				}
+				Msg("* [asset-checks] particle framing: target=%ux%u radius=%.3f distance=%.3f locked=1 stable-passes=3", target->ViewportWidth(), target->ViewportHeight(), particle->PreviewBoundsRadiusForTest(), particle->PreviewCameraDistanceForTest());
+			}
+			test.TooltipValue = ogf != nullptr ? ogf->StaticPreviewRendersForTest() : particle->LivePreviewPassesForTest();
+			test.TooltipFrames = editor->AssetTooltipFramesForTest();
+			UiProbeHover(nullptr);
+			advance(EViewerAssetTestStage::TooltipRehover);
+			break;
+		}
+		case EViewerAssetTestStage::TooltipRehover:
+			if (test.Wait < 5)
+				return;
+			UiProbeHover(test.OriginalModel);
+			advance(EViewerAssetTestStage::TooltipCached);
+			break;
+		case EViewerAssetTestStage::TooltipCached:
+		{
+			if (!Lifecycle.Ui.Activated || editor->AssetTooltipFramesForTest() <= test.TooltipFrames)
+				return;
+			const char* selected = ogf != nullptr ? ogf->PreviewPathForTest() : particle->EffectNameForTest();
+			if (0 != _stricmp(selected, test.SelectedModel))
+			{
+				fail("cached tooltip rendering changed the selected asset");
+				return;
+			}
+			if (particle != nullptr && !particle->PlayingForTest())
+			{
+				fail("cached tooltip rendering stopped the selected particle");
+				return;
+			}
+			if (material != nullptr)
+			{
+				if (ogf->StaticPreviewRendersForTest() != test.TooltipValue)
+				{
+					fail("a metadata or DDS-only tooltip started a scene render on rehover");
+					return;
+				}
+			}
+			else if (ogf != nullptr)
+			{
+				if (ogf->StaticPreviewRendersForTest() != test.TooltipValue || ogf->StaticPreviewHitsForTest() == 0)
+				{
+					fail("a cached OGF was rendered again on the second hover");
+					return;
+				}
+			}
+			else if (particle->LivePreviewPassesForTest() <= test.TooltipValue || particle->LivePreviewSpritesForTest() == 0 ||
+				particle->LivePreviewSuppressedSceneCallsForTest() <= test.TooltipSuppressed)
+			{
+				return;
+			}
+			Msg("* [asset-checks] real tooltip hover: static-renders=%u cache-hits=%u live-passes=%u sprites=%u scene-calls=%u suppressed-main-submits=%u preview-submits=%u -> PASS",
+				ogf != nullptr ? ogf->StaticPreviewRendersForTest() : 0,
+				ogf != nullptr ? ogf->StaticPreviewHitsForTest() : 0,
+				particle != nullptr ? particle->LivePreviewPassesForTest() : 0,
+				particle != nullptr ? particle->LivePreviewSpritesForTest() : 0,
+				particle != nullptr ? particle->LivePreviewSceneCallsForTest() : 0,
+				particle != nullptr ? particle->LivePreviewSuppressedSceneCallsForTest() : 0,
+				particle != nullptr ? particle->LivePreviewSubmissionsForTest() : 0);
+			if (material != nullptr && test.TooltipPass == 0)
+			{
+				const char* path = material->TexturePathForTest(0);
+				if (path == nullptr)
+				{
+					fail("no texture is available for the material tooltip probe");
+					return;
+				}
+				test.TooltipPass = 1;
+				xr_strcpy(test.OriginalModel, path);
+				test.TooltipValue = ogf->StaticPreviewRendersForTest();
+				test.TooltipFrames = editor->AssetTooltipFramesForTest();
+				UiProbeHover("Registered textures");
+				advance(EViewerAssetTestStage::TooltipNavigate);
+				break;
+			}
+			if (material != nullptr)
+			{
+				const char* original = material->TextureNameForTest(0);
+				const char* path = material->TexturePathForTest(0, original);
+				if (original == nullptr || path == nullptr)
+				{
+					fail("an alternate installed texture is required for the material selector probe");
+					return;
+				}
+				xr_strcpy(test.SelectedModel, original);
+				xr_strcpy(test.OriginalModel, path);
+				test.TooltipValue = material->AppliedSurfaceCountForTest();
+				material->FilterTextureForTest(path);
+				UiProbeStart("Select material texture");
+				advance(EViewerAssetTestStage::OpenTextureSelector);
+				break;
+			}
+			UiProbeHover(nullptr);
+			advance(particle != nullptr ? EViewerAssetTestStage::TextureMetadata : EViewerAssetTestStage::VerifyHidden);
+			break;
+		}
+		case EViewerAssetTestStage::TextureMetadata:
+		{
+			if (test.Wait == 1)
+			{
+				const char* path = particle->ParticlePathForTest(*this, 0);
+				if (path == nullptr || !particle->LoadEffect(*this, path) || !particle->PlayingForTest())
+				{
+					fail("a particle with a valid texture is required for the metadata hover");
+					return;
+				}
+				UiProbeHover("Texture");
+				return;
+			}
+			if (!Lifecycle.Ui.Activated)
+				return;
+			if (!particle->TextureMetadataReadyForTest() || !particle->TexturePreviewReadyForTest())
+			{
+				if (test.Wait < 120)
+					return;
+				fail("the particle texture field did not load its DDS image and metadata");
+				return;
+			}
+			Msg("* [asset-checks] particle texture hover loaded the image and DDS metadata -> PASS");
+			UiProbeStart("Clear texture");
+			advance(EViewerAssetTestStage::ClearTexture);
+			break;
+		}
+		case EViewerAssetTestStage::ClearTexture:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			if (test.Wait < 3)
+				return;
+			if (particle->TextureNameForTest()[0] != 0)
+			{
+				fail("the separate Particle Clear button did not clear the assigned texture");
+				return;
+			}
+			Msg("* [asset-checks] separate Particle Clear button removed the assigned texture -> PASS");
+			advance(EViewerAssetTestStage::SaveScene);
+			break;
+		}
+		case EViewerAssetTestStage::OpenTextureSelector:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			if (!material->TexturePickerOpenForTest())
+			{
+				fail("Select... did not open the material texture modal");
+				return;
+			}
+			if (test.Wait < 3)
+				return;
+			UiProbeStart(test.OriginalModel, "Select material texture");
+			advance(EViewerAssetTestStage::ChooseModalTexture);
+			break;
+		}
+		case EViewerAssetTestStage::ChooseModalTexture:
+		{
+			if (!Lifecycle.Ui.Activated)
+				return;
+			if (test.Wait < 3)
+				return;
+			const char* chosen = material->TextureNameForTest(0);
+			if (material->TexturePickerOpenForTest() || chosen == nullptr || 0 != _stricmp(chosen, test.OriginalModel) || 0 == _stricmp(chosen, test.SelectedModel) || material->AppliedSurfaceCountForTest() != test.TooltipValue)
+			{
+				fail("modal texture selection did not update the pending base slot without applying the material");
+				return;
+			}
+			Msg("* [asset-checks] modal texture selector changed base slot '%s' -> '%s' before Apply -> PASS", test.SelectedModel, chosen);
+			const xr_string argument = xr_string("texture ") + test.SelectedModel;
+			if (!Mode()->HandleRequest(*this, EViewerEditorCommand::SetParameter, argument.c_str(), 0.f))
+			{
+				fail("the material texture could not be restored after the modal selector probe");
+				return;
+			}
+			material->FilterTextureForTest("");
 			advance(EViewerAssetTestStage::VerifyHidden);
 			break;
 		}
@@ -375,6 +760,9 @@ void CViewerSession::TickAssetTest()
 		case EViewerAssetTestStage::RedoAlternate:
 			if (0 == _stricmp(test.OriginalModel, ogf->PreviewPathForTest()) || !ogf->CameraBoundsValidForTest(*this) || ogf->PreviewBottomForTest() + 0.001f < ogf->PreviewGroundForTest())
 			{
+				if (test.Wait < 120)
+					return;
+				Msg("! [asset-checks] Redo geometry: expected-other='%s' actual='%s' bottom=%.6f ground=%.6f", test.OriginalModel, ogf->PreviewPathForTest(), ogf->PreviewBottomForTest(), ogf->PreviewGroundForTest());
 				fail("Redo did not restore the alternate OGF and its camera/terrain bounds");
 				return;
 			}
@@ -489,6 +877,8 @@ void CViewerSession::TickAssetTest()
 			restart.Preset.SceneFile.clear();
 			restart.Preset.Terrain.Kind = Sandbox::ETerrainKind::Analytic;
 			restart.Preset.Terrain.Analytic = Sandbox::EAnalyticPreset::Slope;
+			restart.Preset.Terrain.Size = 64.f;
+			restart.Preset.Terrain.Cell = 0.25f;
 			PushRequest(restart);
 			advance(EViewerAssetTestStage::VerifyTerrain);
 			break;
@@ -501,7 +891,9 @@ void CViewerSession::TickAssetTest()
 			}
 			const bool terrainReady = ActivePreset().Terrain.Kind == Sandbox::ETerrainKind::Analytic && ActivePreset().Terrain.Analytic == Sandbox::EAnalyticPreset::Slope &&
 									  ResourceState(ELevelResource::RenderScene) == EResourceState::Ready;
-			if (!terrainReady || (particle != nullptr && !particle->PlayingForTest()) ||
+			const Sandbox::STerrainMesh mesh = Sandbox::BuildTerrainMesh(ActivePreset().Terrain);
+			const float extent = mesh.Bounds.max.x - mesh.Bounds.min.x;
+			if (!terrainReady || mesh.Verts.size() > 65025 || !fsimilar(extent, ActivePreset().Terrain.Size) || (particle != nullptr && !particle->PlayingForTest()) ||
 				(ogf != nullptr && (ogf->PreviewObject(*this) == nullptr || !ogf->CameraBoundsValidForTest(*this) || ogf->PreviewBottomForTest() + 0.001f < ogf->PreviewGroundForTest())))
 			{
 				if (test.Wait < 120)

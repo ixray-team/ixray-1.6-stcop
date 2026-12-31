@@ -53,8 +53,6 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		VERIFY				(nullptr==p_rm_Vertices);
 
 		p_rm_Vertices		= RImplementation.getVB			(ID);
-		p_rm_Vertices->AddRef();
-		vBase				+= RImplementation.getVB_Base	(ID);
 
 		// indices
 		dwPrimitives		= 0;
@@ -65,6 +63,13 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
 		
 		VERIFY				(nullptr==p_rm_Indices);
 		p_rm_Indices			= RImplementation.getIB		(ID);
+		if (p_rm_Vertices == nullptr || p_rm_Indices == nullptr || vFormat == nullptr)
+		{
+			dwPrimitives = 0;
+			return;
+		}
+		p_rm_Vertices->AddRef();
+		vBase				+= RImplementation.getVB_Base	(ID);
 		p_rm_Indices->AddRef	();
 		iBase				+= RImplementation.getIB_Base	(ID);
 	}
@@ -206,10 +211,14 @@ void FTreeVisual_ST::Release	()
 void FTreeVisual_ST::Load		(const char* N, IReader *data, u32 dwFlags)
 {
 	inherited::Load				(N,data,dwFlags);
+	if (!rm_geom)
+		return;
 	Device.m_trees_poses_st.push_back(&xform);
 }
 void FTreeVisual_ST::Render		(float LOD)
 {
+	if (!rm_geom)
+		return;
 	inherited::Render			(LOD);
 	RCache.set_Geometry			(rm_geom);
 	RCache.Render				(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST,vBase,0,vCount,iBase,dwPrimitives);
@@ -241,6 +250,8 @@ void FTreeVisual_PM::Release	()
 void FTreeVisual_PM::Load		(const char* N, IReader *data, u32 dwFlags)
 {
 	inherited::Load				(N,data,dwFlags);
+	if (!rm_geom)
+		return;
 
 	bool FoundedChunk = !!data->find_chunk(OGF_SWICONTAINER);
 	R_ASSERT2(FoundedChunk, "Not found chunk OGF_SWICONTAINER");
@@ -255,6 +266,8 @@ void FTreeVisual_PM::Load		(const char* N, IReader *data, u32 dwFlags)
 
 void FTreeVisual_PM::Render		(float LOD)
 {
+	if (pSWI == nullptr || pSWI->count == 0 || pSWI->sw == nullptr || !rm_geom)
+		return;
 	inherited::Render			(LOD);
 	int lod_id					= last_lod;
 	if (LOD>=0.f) {

@@ -38,6 +38,7 @@ CBlender_Compile::~CBlender_Compile		()
 void	CBlender_Compile::_cpp_Compile	(ShaderElement* _SH)
 {
 	SH =			_SH;
+	SH->TextureBindings.clear();
 	RS.Invalidate	();
 
 	//	TODO: Check if we need such wired system for

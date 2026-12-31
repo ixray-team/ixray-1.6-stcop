@@ -32,6 +32,25 @@ class CGlowManager;
 class dxRender_Visual;
 class CLightR_Manager;
 class Fvisual;
+class CRender;
+extern thread_local CRender* g_R4SceneContext;
+
+class RENDER_API CRenderSceneScope
+{
+public:
+	explicit CRenderSceneScope(CRender* Scene);
+	~CRenderSceneScope();
+	CRenderSceneScope(const CRenderSceneScope&) = delete;
+	CRenderSceneScope& operator=(const CRenderSceneScope&) = delete;
+
+private:
+	CRender* Previous;
+};
+
+#if defined(IXRAY_UNIT_TEST)
+bool ValidateParticleStorageForTest();
+bool ValidateStaticLightDeactivationForTest();
+#endif
 
 // definition
 class RENDER_API CRender	:	public R_dsgraph_structure
@@ -212,6 +231,7 @@ public:
 	void							render_main					(bool deffered, bool zfill = false);
 	void render_static();
 	void EnsureStaticLightingResources();
+	void ResetLightSelection();
 	void							render_forward				();
 	void							render_lights				(light_Package& LP	);
 	void							render_menu					();
@@ -255,8 +275,8 @@ public:
 	RHIInputElementDesc*			getVB_Format				(int id, size_t* Count, bool	_alt=false);
 	IRHIBuffer*			getVB						(int id, bool	_alt=false);
 	IRHIBuffer*			getIB						(int id, bool	_alt=false);
-	u32					getVB_Base					(int id, bool	_alt=false)	{ return (_alt?xVBBase:nVBBase)[id]; }
-	u32					getIB_Base					(int id, bool	_alt=false)	{ return (_alt?xIBBase:nIBBase)[id]; }
+	u32					getVB_Base					(int id, bool	_alt=false)	{ const auto& base = _alt ? xVBBase : nVBBase; return id >= 0 && id < int(base.size()) ? base[id] : 0; }
+	u32					getIB_Base					(int id, bool	_alt=false)	{ const auto& base = _alt ? xIBBase : nIBBase; return id >= 0 && id < int(base.size()) ? base[id] : 0; }
 	FSlideWindowItem*				getSWI						(int id);
 	IRender_Portal*					getPortal					(int id);
 	IRender_Sector*					getSectorActive				();
@@ -519,6 +539,7 @@ public:
 	virtual IRenderVisual*			model_CreateParticles		(const char* name) override;
 	particles_systems::library_interface* particle_library() override { return &PSLibrary; }
 	void get_blender_names(xr_vector<shared_str>& names) override;
+	bool GetShaderMetadata(const char* name, const char* baseTexture, SShaderMetadata& metadata) override;
 	IParticleDefinition* find_particle_definition(const char* name) override;
 	IParticleDefinition* create_particle_definition(IReader& reader) override;
 	bool validate_particle_definition(IReader& reader) override;
@@ -544,6 +565,7 @@ public:
 	// runtime-built terrain visual, for levels without compiled geometry.
 	// Owned by CRender members (never registered in Visuals/ModelPool).
 	virtual IRenderVisual*			CreateRuntimeTerrainScene	(const Fvector* positions, u32 vertCount, const u32* indices, u32 indexCount, float uvWorldScale, const char* textureName, IRenderRuntimeBufferAllocator* bufferAllocator = nullptr) override;
+	virtual IRenderVisual*			CreateUvPreviewQuad		(IRenderRuntimeBufferAllocator* bufferAllocator, SRuntimeBufferSlice& vertexSlice, SRuntimeBufferSlice& indexSlice) override;
 	virtual void					DestroyRuntimeTerrainScene	() override;
 	virtual bool					HasRuntimeTerrainScene		() const override	{ return RuntimeTerrainVisual != nullptr; }
 	virtual void					SetRuntimeTerrainBufferAllocator(IRenderRuntimeBufferAllocator* bufferAllocator) override { RuntimeTerrainBufferAllocator = bufferAllocator; }
@@ -655,8 +677,15 @@ protected:
 	virtual void					ScreenshotImpl				(ScreenshotMode mode, const char* name, CMemoryWriter* memory_writer) override;
 
 #if defined(IXRAY_UNIT_TEST)
+	bool GetRuntimeGeometryLayoutForTest(IRenderVisual* visual, SRuntimeGeometryLayout& layout) override;
+	bool ValidateMotionPoolLifetimeForTest() override { return ::ValidateMotionPoolLifetimeForTest(); }
+	bool ValidateParticleStorageForTest() override { return ::ValidateParticleStorageForTest(); }
+	bool ValidateShaderFallbackForTest() override;
+	bool ValidateStaticLightSourceInvalidationForTest() override { return ::ValidateStaticLightSourceInvalidationForTest(); }
+	bool ValidateStaticLightDeactivationForTest() override { return ::ValidateStaticLightDeactivationForTest(); }
 	bool ValidateSamplerStatesForTest() override;
 	bool ValidateStaticLightingForTest() override;
+	bool GetDryGlassForTest(Fbox& box) const override;
 	u32 StaticLightingFrameCount = 0;
 #endif
 
@@ -668,7 +697,7 @@ private:
 extern RENDER_API CRender PrimaryRender;
 inline CRender& CRender::Current()
 {
-	CRender& scene = ::Render != nullptr ? *static_cast<CRender*>(::Render) : PrimaryRender;
+	CRender& scene = g_R4SceneContext != nullptr ? *g_R4SceneContext : ::Render != nullptr ? *static_cast<CRender*>(::Render) : PrimaryRender;
 	if (scene.Models != nullptr)
 		scene.Models->ActivateMotions();
 	return scene;

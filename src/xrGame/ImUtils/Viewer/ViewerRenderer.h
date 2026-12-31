@@ -7,12 +7,18 @@
 
 namespace ImUtils::Viewer
 {
+	constexpr u32 AssetPreviewSize = 256;
+
 	class CViewerRenderer
 	{
 	public:
 		// Creates the color target and scene-resolve resources.
 		// False (logged) on any failure.
 		bool Init(u32 width, u32 height);
+		~CViewerRenderer() { Shutdown(); }
+		CViewerRenderer() = default;
+		CViewerRenderer(const CViewerRenderer&) = delete;
+		CViewerRenderer& operator=(const CViewerRenderer&) = delete;
 		void Shutdown();
 		bool IsReady() const { return ColorSRV != nullptr; }
 

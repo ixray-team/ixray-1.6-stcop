@@ -195,8 +195,16 @@ void GlassRain::Update(const Fbox& WorldBox)
 	}
 }
 
+static bool HasWindowLightConstant()
+{
+	const RHIShaderConstant* Constant = RCache.hemi.WindowLightData;
+	return Constant != nullptr && (Constant->destination & RC_dest_pixel) && Constant->fixed_id <= 0;
+}
+
 void LightList::Upload(float RainAmount, float RainTime) const
 {
+	if (!HasWindowLightConstant())
+		return;
 	// WindowLightData in forward_base.ps: count, rain amount, time and drop mode, then three float4 rows per source.
 	static_assert(sizeof(Fvector4) == 16);
 	Fvector4 Rows[1 + 3 * MaxLights]{};
@@ -216,15 +224,39 @@ void LightList::Upload(float RainAmount, float RainTime) const
 	RCache.SetPixelConstantBlock(*RCache.hemi.WindowLightData, Rows, sizeof(Rows));
 }
 
-static void SetDryGlass(const Fbox& Box)
+#if defined(IXRAY_UNIT_TEST)
+static Fbox LastRigidDryGlass;
+static u32 LastRigidFrame = u32(-1);
+#endif
+
+static void SetDryGlass(const Fbox& Box, bool Rigid = false)
 {
+#if defined(IXRAY_UNIT_TEST)
+	if (Rigid)
+	{
+		LastRigidDryGlass = Box;
+		LastRigidFrame = RDEVICE.dwFrame;
+	}
+#endif
 	RCache.set_c("DryGlassMin", Box.min.x, Box.min.y, Box.min.z, 0.f);
 	RCache.set_c("DryGlassMax", Box.max.x, Box.max.y, Box.max.z, 0.f);
 }
 
+#if defined(IXRAY_UNIT_TEST)
+bool CurrentDryGlassForTest(Fbox& box)
+{
+	if (LastRigidFrame == u32(-1))
+		return false;
+	box = LastRigidDryGlass;
+	return true;
+}
+#endif
+
 void ApplyRigid(const Fbox& LocalBox, const Fmatrix& World)
 {
-	SetDryGlass({});
+	SetDryGlass({}, true);
+	if (!HasWindowLightConstant())
+		return;
 	Fbox Box;
 	Box.xform(LocalBox, World);
 	LightList Lights;

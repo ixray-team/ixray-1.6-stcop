@@ -28,10 +28,23 @@ public:
 
 	virtual void set_shader(shared_str sh_name) { ; }
 	virtual void set_texture(shared_str tex_name) { ; }
+	virtual void set_texture_slots(const xr_vector<shared_str>& textures)
+	{
+		if (!textures.empty())
+			set_texture(textures.front());
+	}
 
 	virtual void reload_shader() { ; }
 	virtual void restore_shader() { ; }
 	virtual void restore_texture() { ; }
+	virtual bool IsShaderValid() const { return true; }
+	virtual bool ApplyMaterial(shared_str shaderName, const xr_vector<shared_str>& textures)
+	{
+		set_shader(shaderName);
+		set_texture_slots(textures);
+		reload_shader();
+		return IsShaderValid();
+	}
 
 	virtual	IKinematics*	_BCL	dcast_PKinematics			()				{ return 0;	}
 	virtual	IKinematicsAnimated*	dcast_PKinematicsAnimated	()				{ return 0;	}

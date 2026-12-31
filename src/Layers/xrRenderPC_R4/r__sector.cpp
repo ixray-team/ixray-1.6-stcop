@@ -248,7 +248,8 @@ void CSector::load		(IReader& fs)
 	while (count) {
 		u16 ID		= fs.r_u16();
 		CPortal* P	= (CPortal*)RImplementation.getPortal	(ID);
-		m_portals.push_back(P);
+		if (P != nullptr)
+			m_portals.push_back(P);
 		count--;
 	}
 

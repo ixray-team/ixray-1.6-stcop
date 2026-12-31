@@ -326,7 +326,13 @@ void CEngineApp::LoadStage()
 
 void CEngineApp::LoadStage(int MaxStages)
 {
-	VERIFY(ll_dwReference);
+	if (g_pGameLevel != nullptr && g_pGameLevel->IsParallel())
+		return;
+	if (ll_dwReference == 0)
+	{
+		Msg("! Load stage (%d) ignored because no primary load is active", MaxStages);
+		return;
+	}
 
 	max_load_stage = MaxStages;
 	LoadDraw();

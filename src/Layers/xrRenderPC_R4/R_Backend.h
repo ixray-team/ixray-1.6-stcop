@@ -91,6 +91,8 @@ private:
 	IRHIBuffer* vb;
 	IRHIBuffer* ib;
 	u32								vb_stride;
+	u32								vb_offset = 0;
+	u32								ib_offset = 0;
 
 	// Pixel/Vertex constants
 	ALIGN(16)	R_constants			constants;
@@ -228,8 +230,8 @@ protected:	//	In DX10 we need input shader signature which is stored in ref_vs
 
 public:
 
-		void						set_Vertices		(IRHIBuffer* _vb, u32 _vb_stride);
-		void						set_Indices			(IRHIBuffer* _ib);
+		void						set_Vertices		(IRHIBuffer* _vb, u32 _vb_stride, u32 _vb_offset);
+		void						set_Indices			(IRHIBuffer* _ib, u32 _ib_offset = 0);
 	ICF void						set_Geometry		(SGeometry* _geom);
 	ICF void						set_Geometry		(ref_geom& _geom)					{	set_Geometry(_geom ? &*_geom : nullptr);		}
 	IC  void						set_Stencil			(u32 _enable, u32 _func=D3DCMP_ALWAYS, u32 _ref=0x00, u32 _mask=0x00, u32 _writemask=0x00, u32 _fail=D3DSTENCILOP_KEEP, u32 _pass=D3DSTENCILOP_KEEP, u32 _zfail=D3DSTENCILOP_KEEP);
@@ -327,7 +329,7 @@ public:
 
 private:
 	//	DirectX 10 internal functionality
-	void	ApplyVertexLayout();
+	bool	ApplyVertexLayout();
 
 private:
 	ID3DBlob*				m_pInputSignature;

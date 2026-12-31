@@ -41,6 +41,11 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 		VERIFY				(nullptr==p_rm_Vertices);
 
 		p_rm_Vertices		= RImplementation.getVB			(ID);
+		if (p_rm_Vertices == nullptr)
+		{
+			dwPrimitives = 0;
+			return;
+		}
 		p_rm_Vertices->AddRef	();
 		vBase				+= RImplementation.getVB_Base	(ID);
 
@@ -55,6 +60,11 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 
 		VERIFY				(nullptr==p_rm_Indices);
 		p_rm_Indices		= RImplementation.getIB		(ID);
+		if (p_rm_Vertices == nullptr || p_rm_Indices == nullptr)
+		{
+			dwPrimitives = 0;
+			return;
+		}
 		p_rm_Indices->AddRef();
 		iBase				+= RImplementation.getIB_Base	(ID);
 		// check for fast-vertices
@@ -75,8 +85,6 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 
 			VERIFY(nullptr == m_fast->p_rm_Vertices);
 			m_fast->p_rm_Vertices = RImplementation.getVB(ID, true);
-			m_fast->p_rm_Vertices->AddRef();
-			m_fast->vBase += RImplementation.getVB_Base(ID, true);
 			fmt = RImplementation.getVB_Format(ID, &fmtSize, true);
 
 			// indices
@@ -87,11 +95,18 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 
 			VERIFY(nullptr == m_fast->p_rm_Indices);
 			m_fast->p_rm_Indices = RImplementation.getIB(ID, true);
-			m_fast->p_rm_Indices->AddRef();
-			m_fast->iBase += RImplementation.getIB_Base(ID, true);
-
-			// geom
-			m_fast->rm_geom.create(fmt, fmtSize, m_fast->p_rm_Vertices, m_fast->p_rm_Indices);
+			if (m_fast->p_rm_Vertices == nullptr || m_fast->p_rm_Indices == nullptr || fmt == nullptr)
+			{
+				xr_delete(m_fast);
+			}
+			else
+			{
+				m_fast->p_rm_Vertices->AddRef();
+				m_fast->vBase += RImplementation.getVB_Base(ID, true);
+				m_fast->p_rm_Indices->AddRef();
+				m_fast->iBase += RImplementation.getIB_Base(ID, true);
+				m_fast->rm_geom.create(fmt, fmtSize, m_fast->p_rm_Vertices, m_fast->p_rm_Indices);
+			}
 		}
 	}
 
@@ -159,6 +174,11 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 
 	if (dwFlags&VLOAD_NOVERTICES)	
 		return;
+	if (vFormat == nullptr || p_rm_Vertices == nullptr || p_rm_Indices == nullptr)
+	{
+		dwPrimitives = 0;
+		return;
+	}
 
 	rm_geom.create(vFormat, FormatSize, p_rm_Vertices,p_rm_Indices);
 }
@@ -166,18 +186,33 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 static SVS* incompatible_vertex_shader(const ref_shader& sh, u32 element, const ref_geom& geom)
 {
 	ShaderElement* E = sh ? &*sh->E[element] : nullptr;
-	if (!E || E->passes.empty() || !E->passes[0]->vs || !E->passes[0]->vs->signature || !geom)
+	if (!E || !geom || !geom->dcl)
 		return nullptr;
 
-	SVS* vs = &*E->passes[0]->vs;
-	ID3DBlob* signature = vs->signature->signature;
-	const xr_vector<RHIInputElementDesc>& dcl = geom->dcl->dx10_dcl_code;
-	ID3DInputLayout* layout = nullptr;
-	if (FAILED(RDevice->CreateInputLayout((D3D11_INPUT_ELEMENT_DESC*)dcl.data(), (UINT)dcl.size(), signature->GetBufferPointer(), signature->GetBufferSize(), &layout)))
-		return vs;
-
-	_RELEASE(layout);
+	for (const ref_pass& passRef : E->passes)
+	{
+		const SPass* pass = passRef._get();
+		if (pass == nullptr || !pass->vs || !pass->vs->signature)
+			continue;
+		SVS* vs = pass->vs._get();
+		ID3DBlob* signature = vs->signature->signature;
+		const xr_vector<RHIInputElementDesc>& dcl = geom->dcl->dx10_dcl_code;
+		ID3DInputLayout* layout = nullptr;
+		if (FAILED(RDevice->CreateInputLayout((D3D11_INPUT_ELEMENT_DESC*)dcl.data(), (UINT)dcl.size(), signature->GetBufferPointer(), signature->GetBufferSize(), &layout)))
+			return vs;
+		_RELEASE(layout);
+	}
 	return nullptr;
+}
+
+bool Fvisual::IsShaderCompatible(const ref_shader& candidate) const
+{
+	for (u32 element : {u32(SE_R2_NORMAL_HQ), u32(SE_R2_NORMAL_LQ), u32(SE_R2_SHADOW)})
+	{
+		if (incompatible_vertex_shader(candidate, element, rm_geom) != nullptr)
+			return false;
+	}
+	return true;
 }
 
 bool Fvisual::fast_usable()
@@ -209,10 +244,7 @@ void Fvisual::Render(float)
 {
 	if (dwPrimitives == 0)
 		return;
-	if (RCache.hemi.WindowLightData)
-	{
-		WindowLighting::ApplyRigid(vis.box, RCache.xforms.m_w);
-	}
+	WindowLighting::ApplyRigid(vis.box, RCache.xforms.m_w);
 	if (m_fast && RImplementation.phase == CRender::PHASE_SMAP && fast_usable())
 	{
 		RCache.set_Geometry(m_fast->rm_geom);

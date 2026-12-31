@@ -89,6 +89,16 @@ private:
 		Fmatrix World;
 	};
 
+public:
+	struct SPendingState
+	{
+	private:
+		xr_vector<String> Strings;
+		xr_vector<WorldString> WorldStrings;
+		friend class CGameFont;
+	};
+
+private:
 	struct BaseData
 	{
 		bool OpenType = false;
@@ -250,6 +260,8 @@ public:
 	 * Выводит шрифт на экран.
 	 */
 	void OnRender();
+	void DetachPending(SPendingState& State);
+	void RestorePending(SPendingState& State);
 	void InitWorldSpace(const char* shader);
 	void Out3D(const Fmatrix& world, u32 color, EAligment alignment, const char* text);
 	void OnRender3D();

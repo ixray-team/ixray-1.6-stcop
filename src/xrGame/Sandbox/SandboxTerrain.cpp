@@ -124,9 +124,13 @@ STerrainMesh BuildTerrainMesh(const STerrainParams& params)
 	if (params.Kind == ETerrainKind::PrebuiltLevel || params.Cell <= 0.f || params.Size <= 0.f)
 		return Mesh;
 
-	const int Cells = std::max(1, iFloor(params.Size / params.Cell + 0.5f));
+	const int RequestedCells = std::max(1, iFloor(params.Size / params.Cell + 0.5f));
+	const int Cells = std::min(RequestedCells, MaxTerrainCells);
 	const int Side = Cells + 1;
-	const float Half = float(Cells) * params.Cell * 0.5f;
+	const float Step = params.Size / float(Cells);
+	const float Half = params.Size * 0.5f;
+	if (RequestedCells > MaxTerrainCells)
+		Msg("* Sandbox: terrain grid limited to %u vertices for the 16-bit renderer", u32((MaxTerrainCells + 1) * (MaxTerrainCells + 1)));
 
 	// Load the heightmap once instead of per-vertex re-reads through SampleHeight.
 	xr_vector<float> Heights;
@@ -141,8 +145,8 @@ STerrainMesh BuildTerrainMesh(const STerrainParams& params)
 		for (int X = 0; X < Side; ++X)
 		{
 			Fvector Position;
-			Position.x = -Half + float(X) * params.Cell;
-			Position.z = -Half + float(Z) * params.Cell;
+			Position.x = -Half + float(X) * Step;
+			Position.z = -Half + float(Z) * Step;
 			if (UseHeightmap)
 			{
 				// Same mapping as SampleHeight: patch [-Size/2, Size/2] -> [0, 1]².

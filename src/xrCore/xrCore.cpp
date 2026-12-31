@@ -14,7 +14,6 @@
 #include "discord/discord.h"
 #include "stack_string.h"
 #include "Components/ComponentRegistry.h"
-#include "IniCache.h"
 
 #ifndef IXR_WINDOWS
 static char g_CommandLine[4096] = {};
@@ -54,7 +53,6 @@ char g_application_path[256];
 
 //. extern xr_vector<shared_str>*	LogFile;
 
-extern xr_hash_map<xr_string, CInifile*>* cached_ini_map;
 
 void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb, bool init_fs, const char* fs_fname)
 {
@@ -63,7 +61,6 @@ void xrCore::_initialize	(const char* _ApplicationName, xrLogger::LogCallback cb
 	if (0==init_counter) 
 	{
 		GComponentRegistry = new CComponentRegistry;
-		cached_ini_map = new xr_hash_map<xr_string, CInifile*>();
 
 		// Init COM so we can use CoCreateInstance
 #ifdef IXR_WINDOWS
@@ -190,8 +187,6 @@ void xrCore::_destroy()
 
 		xr_delete(g_IniReadAhead);
 		TaskPool::Shutdown();
-		ClearCachedIniFiles();
-		xr_delete(cached_ini_map);
 		CInifile::ClearMemoryCache();
 		FS._destroy();
 		EFS._destroy();

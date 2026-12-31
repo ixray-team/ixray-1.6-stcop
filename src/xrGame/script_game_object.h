@@ -57,6 +57,7 @@ namespace MemorySpace {
 };
 
 class CGameObject;
+class IGame_Level;
 class CScriptHit;
 class CScriptEntityAction;
 class CScriptTask;
@@ -127,6 +128,9 @@ struct CSightParams {
 
 class CScriptGameObject {
 	mutable CGameObject		*m_game_object;
+	ALife::_OBJECT_ID ObjectId = ALife::INVALID_OBJECT_ID;
+	IGame_Level* LevelOwner = nullptr;
+	mutable xr_unique_ptr<CGameObject> FallbackObject;
 	luabind::object m_LuaObjRef;
 							CScriptGameObject		(CScriptGameObject const& game_object);
 
@@ -137,6 +141,7 @@ public:
 							operator CObject*		();
 
 			CGameObject			&object				() const;
+			CGameObject* FindObject() const;
 			CScriptGameObject	*Parent				() const;
 			void				Hit					(CScriptHit *tLuaHit);
 			int					clsid				() const;

@@ -6,7 +6,14 @@
 void CMonsterSquad::ProcessIdle()
 {
 	m_temp_entities.clear();
-	VERIFY(leader && !leader->getDestroy());
+	if (leader != nullptr && leader->getDestroy())
+	{
+		RemoveMember(leader);
+	}
+	if (leader == nullptr || leader->getDestroy())
+	{
+		return;
+	}
 
 	// ¬ыделить элементы с общими врагами и сост€нием атаки 
 	for (MEMBER_GOAL_MAP_IT it_goal = m_goals.begin(); it_goal != m_goals.end(); it_goal++) {

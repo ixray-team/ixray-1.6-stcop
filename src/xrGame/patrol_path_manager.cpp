@@ -101,194 +101,167 @@ struct CAccessabilityEvaluator {
 	}
 };
 
-void CPatrolPathManager::select_point(const Fvector &position, u32 &dest_vertex_id)
+void CPatrolPathManager::StopInaccessible(const Fvector& position, u32& dest_vertex_id)
 {
+	if (!m_failed)
+	{
+		Msg("! Patrol path '%s' has no accessible destination for object '%s'; navigation is suspended until it is invalidated", m_path_name.c_str(), m_game_object != nullptr ? m_game_object->cName().c_str() : "<unknown>");
+		if (m_object != nullptr)
+			show_restrictions(m_object);
+	}
+	m_failed = true;
+	m_completed = true;
+	m_actuality = true;
+	m_dest_position = position;
+	dest_vertex_id = m_game_object != nullptr ? m_game_object->ai_location().level_vertex_id() : u32(-1);
+}
+
+void CPatrolPathManager::select_point(const Fvector& position, u32& dest_vertex_id)
+{
+	if (m_failed)
+		return;
 	if (!m_path || m_path->vertices().empty() || ai().get_level_graph() == nullptr || !ai().level_graph().has_nodes())
 	{
 		m_completed = true;
 		return;
 	}
-	const CPatrolPath::CVertex	*vertex = 0;
-	if (!actual() || !m_path->vertex(m_curr_point_index)) {
-		switch (m_start_type) {
-			case ePatrolStartTypeFirst : {
-				vertex		= m_path->vertex(0);
-				VERIFY3		(accessible(vertex) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-				break;
+	const CPatrolPath::CVertex* vertex = nullptr;
+	if (!actual() || !m_path->vertex(m_curr_point_index))
+	{
+		switch (m_start_type)
+		{
+		case ePatrolStartTypeFirst:
+			vertex = m_path->vertex(0);
+			break;
+		case ePatrolStartTypeLast:
+			vertex = m_path->vertex((u32)m_path->vertices().size() - 1);
+			break;
+		case ePatrolStartTypeNearest:
+			vertex = m_path->point(position, CAccessabilityEvaluator(this));
+			break;
+		case ePatrolStartTypePoint:
+			vertex = m_path->vertex(m_start_point_index);
+			break;
+		case ePatrolStartTypeNext:
+			if (m_prev_point_index != u32(-1))
+			{
+				if ((m_prev_point_index + 1) < m_path->vertex_count())
+					vertex = m_path->vertex(m_prev_point_index + 1);
+				else
+					vertex = m_path->vertex(get_next_point(m_prev_point_index));
+				if (!accessible(vertex))
+					vertex = nullptr;
 			}
-			case ePatrolStartTypeLast : {
-				vertex		= m_path->vertex((u32)m_path->vertices().size() - 1);
-				VERIFY3		(accessible(vertex) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-				break;
-			}
-			case ePatrolStartTypeNearest : {
-				vertex		= m_path->point(position,CAccessabilityEvaluator(this));
-				VERIFY3		(accessible(vertex) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-				break;
-			}
-			case ePatrolStartTypePoint : {
-				VERIFY3		(m_path->vertex(m_start_point_index),*m_path_name,*m_game_object->cName());
-				vertex		= m_path->vertex(m_start_point_index);
-				VERIFY3		(accessible(vertex) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-				break;
-			}
-			case ePatrolStartTypeNext : {
-				if (m_prev_point_index != u32(-1)) {
-					if ((m_prev_point_index + 1) < m_path->vertex_count()) {
-						vertex				= m_path->vertex(m_prev_point_index+1);
-					} else {
-						u32 next_point_id	= get_next_point(m_prev_point_index);
-						vertex				= m_path->vertex(next_point_id);
-					}
-
-					if ( !accessible(vertex) )
-						vertex				= 0;
-				}
-				
-				if (!vertex && m_path != nullptr)
-				{
-					vertex = m_path->point(position, CAccessabilityEvaluator(this));
-				}
-
-				VERIFY3		(accessible(vertex) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-				break;
-			}
-			default			: NODEFAULT;
+			if (vertex == nullptr)
+				vertex = m_path->point(position, CAccessabilityEvaluator(this));
+			break;
+		default:
+			StopInaccessible(position, dest_vertex_id);
+			return;
 		}
-		if ( !(vertex || show_restrictions(m_object)) ) {
-			// ugly HACK, just because Plecha asked...
-			VERIFY2					(
-				vertex || show_restrictions(m_object),
-				make_string<const char*>(
-					"any vertex in patrol path [%s] is inaccessible for object [%s]",
-					*m_path_name,
-					*m_game_object->cName()
-				)
-			);
-			dest_vertex_id			= m_game_object->ai_location().level_vertex_id();
+		if (vertex == nullptr || !_valid(vertex->data().position()) || !ai().level_graph().valid_vertex_id(vertex->data().level_vertex_id()) || !accessible(vertex))
+		{
+			StopInaccessible(position, dest_vertex_id);
 			return;
 		}
 
-		R_ASSERT2			(
-			ai().level_graph().valid_vertex_id(vertex->data().level_vertex_id()),
-			make_string<const char*>(
-				"patrol path[%s], point on path [%s],object [%s]",
-				*m_path_name,
-				*vertex->data().name(),
-				*m_game_object->cName()
-			)
-		);
-		if (vertex)
+		m_failed = false;
+		if (!m_path->vertex(m_prev_point_index))
+			m_prev_point_index = vertex->vertex_id();
+		m_curr_point_index = vertex->vertex_id();
+		if (!m_game_object->Position().similar(vertex->data().position(), .1f))
 		{
-			if (!m_path->vertex(m_prev_point_index))
-				m_prev_point_index = vertex->vertex_id();
-
-			m_curr_point_index = vertex->vertex_id();
-
-#if 0
-			// если выбранная нода не соответствует текущей ноде - все ок
-			// иначе выбрать следующую вершину патрульного пути
-			if (vertex->data().level_vertex_id() != m_game_object->ai_location().level_vertex_id()) {
-				dest_vertex_id = vertex->data().level_vertex_id();
-				m_dest_position = vertex->data().position();
-				VERIFY(accessible(m_dest_position) || show_restrictions(m_object));
-				m_actuality = true;
-				m_completed = false;
+			m_dest_position = vertex->data().position();
+			if (!accessible(m_dest_position))
+			{
+				StopInaccessible(position, dest_vertex_id);
 				return;
 			}
-#else
-		}
-		if (!m_game_object->Position().similar(vertex->data().position(),.1f)) {
-			dest_vertex_id		= vertex->data().level_vertex_id();
-			m_dest_position		= vertex->data().position();
-			VERIFY				(accessible(m_dest_position) || show_restrictions(m_object));
-			m_actuality			= true;
-			m_completed			= false;
+			dest_vertex_id = vertex->data().level_vertex_id();
+			m_actuality = true;
+			m_completed = false;
 			return;
 		}
-#endif
 	}
-	VERIFY3					(m_path->vertex(m_curr_point_index) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
+	vertex = m_path->vertex(m_curr_point_index);
+	if (vertex == nullptr)
+	{
+		StopInaccessible(position, dest_vertex_id);
+		return;
+	}
 
-	m_game_object->callback	(GameObject::ePatrolPathInPoint)(m_game_object->lua_game_object(),u32(ScriptEntity::eActionTypeMovement),m_curr_point_index);
+	m_game_object->callback(GameObject::ePatrolPathInPoint)(m_game_object->lua_game_object(), u32(ScriptEntity::eActionTypeMovement), m_curr_point_index);
 
-	u32							count = 0;		// количество разветвлений
-	float						sum = 0.f;		// сумма весов разветвления
-	vertex						= m_path->vertex(m_curr_point_index);
-	CPatrolPath::const_iterator	I = vertex->edges().begin(), E = vertex->edges().end();
-	u32							target = u32(-1);
-	
-	// вычислить количество разветвлений
-	for ( ; I != E; ++I) {
-		if ((*I).vertex_id() == m_prev_point_index)
+	u32 count = 0;
+	float sum = 0.f;
+	CPatrolPath::const_iterator I = vertex->edges().begin(), E = vertex->edges().end();
+	u32 target = u32(-1);
+	for (; I != E; ++I)
+	{
+		if ((*I).vertex_id() == m_prev_point_index || !accessible(m_path->vertex((*I).vertex_id())))
 			continue;
-
-		if (!accessible(m_path->vertex((*I).vertex_id())))
-			continue;
-
 		if (count == 0)
-			target				= (*I).vertex_id();
-		
-		sum						+= (*I).weight();
+			target = (*I).vertex_id();
+		sum += (*I).weight();
 		++count;
 	}
 
-	if (count == 0) {
-		switch (m_route_type) {
-			case ePatrolRouteTypeStop : {
-				m_completed	= true;
-				return;
+	if (count == 0)
+	{
+		switch (m_route_type)
+		{
+		case ePatrolRouteTypeStop:
+			m_completed = true;
+			return;
+		case ePatrolRouteTypeContinue:
+			for (I = vertex->edges().begin(); I != E; ++I)
+			{
+				if (!accessible(m_path->vertex((*I).vertex_id())))
+					continue;
+				target = (*I).vertex_id();
+				break;
 			}
-			case ePatrolRouteTypeContinue : {
-				for (I = vertex->edges().begin() ; I != E; ++I) {
-					if (!accessible(m_path->vertex((*I).vertex_id())))
-						continue;
-
-					target			= (*I).vertex_id();
-					break;
-				}
-				if (target != u32(-1))	break;
-
-				m_completed				= true;
-				return;
-			}
-			default : NODEFAULT;
+			if (target != u32(-1))
+				break;
+			m_completed = true;
+			return;
+		default:
+			StopInaccessible(position, dest_vertex_id);
+			return;
 		}
 	}
-	else {
-		float			fChoosed = 0.f;
-		
-		if (random() && (count > 1))
-			fChoosed	= ::Random.randF(sum);
-		
-		sum				= 0.f;
-		I				= vertex->edges().begin();
-
-		for ( ; I != E; ++I) {
-			if ((*I).vertex_id() == m_prev_point_index)
+	else
+	{
+		float chosen = 0.f;
+		if (random() && count > 1)
+			chosen = ::Random.randF(sum);
+		sum = 0.f;
+		I = vertex->edges().begin();
+		for (; I != E; ++I)
+		{
+			if ((*I).vertex_id() == m_prev_point_index || !accessible(m_path->vertex((*I).vertex_id())))
 				continue;
-
-			if (!accessible(m_path->vertex((*I).vertex_id())))
-				continue;
-
-			sum			+= (*I).weight();
-
-			if (sum >= fChoosed) {
-				target	= (*I).vertex_id();
+			sum += (*I).weight();
+			if (sum >= chosen)
+			{
+				target = (*I).vertex_id();
 				break;
 			}
 		}
 	}
 
-	VERIFY3				(m_path->vertex(target) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-
-	m_prev_point_index	= m_curr_point_index;
-	m_curr_point_index	= target;
-	dest_vertex_id		= m_path->vertex(m_curr_point_index)->data().level_vertex_id();
-	m_dest_position		= m_path->vertex(m_curr_point_index)->data().position();
-	VERIFY3				(accessible(m_dest_position) || show_restrictions(m_object),*m_path_name,*m_game_object->cName());
-	m_actuality			= true;
-	m_completed			= false;
+	const CPatrolPath::CVertex* targetVertex = m_path->vertex(target);
+	if (targetVertex == nullptr || !_valid(targetVertex->data().position()) || !ai().level_graph().valid_vertex_id(targetVertex->data().level_vertex_id()) || !accessible(targetVertex))
+	{
+		StopInaccessible(position, dest_vertex_id);
+		return;
+	}
+	m_prev_point_index = m_curr_point_index;
+	m_curr_point_index = target;
+	m_dest_position = targetVertex->data().position();
+	dest_vertex_id = targetVertex->data().level_vertex_id();
+	m_actuality = true;
+	m_completed = false;
 }
 
 u32 CPatrolPathManager::get_next_point(u32 prev_point_index)
@@ -296,6 +269,8 @@ u32 CPatrolPathManager::get_next_point(u32 prev_point_index)
 	u32							count	= 0;		// количество разветвлений
 	float						sum		= 0.f;		// сумма весов разветвления
 	const CPatrolPath::CVertex *vertex	= m_path->vertex(prev_point_index);
+	if (vertex == nullptr)
+		return u32(-1);
 	
 	CPatrolPath::const_iterator	I		= vertex->edges().begin(), E = vertex->edges().end();
 	u32							target	= u32(-1);

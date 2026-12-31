@@ -88,10 +88,17 @@ IC	void CDetailPathManager::set_dest_position	(const Fvector &dest_position)
 		m_failed = true;
 		m_dest_position = dest_position;
 		m_corrected_dest_position = dest_position;
+		m_dest_vertex_id = u32(-1);
 		m_path.clear();
+		m_current_travel_point = u32(-1);
+		m_distance_to_target_actual = false;
 		return;
 	}
-	THROW2					(!m_restricted_object || m_restricted_object->accessible(dest_position),"Old movement destination is not accessible after changing restrictions!");
+	if (m_restricted_object != nullptr && !m_restricted_object->accessible(dest_position))
+	{
+		RejectInaccessibleDestination(dest_position);
+		return;
+	}
 
 	bool					value = !!m_dest_position.similar(dest_position,.1f);
 	if (!value)

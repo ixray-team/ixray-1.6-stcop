@@ -91,6 +91,7 @@ void FHierrarhyVisual::Load(const char* N, IReader *data, u32 dwFlags)
 					for (size_t Index = 0; Index < Chunks.size(); ++Index)
 						LoadChild(Index);
 				}
+				children.erase(std::remove(children.begin(), children.end(), nullptr), children.end());
                 OBJ->close();
             }
 			bDontDelete = false;
@@ -111,8 +112,11 @@ void	FHierrarhyVisual::Copy(dxRender_Visual *pSrc)
 	children.clear	();
 	children.reserve(pFrom->children.size());
 	for (u32 i=0; i<pFrom->children.size(); i++) {
-		dxRender_Visual *p = (dxRender_Visual*) ::Render->model_Duplicate	(pFrom->children[i]);
-		children.push_back(p);
+		dxRender_Visual *p = nullptr;
+		if (pFrom->children[i] != nullptr)
+			p = (dxRender_Visual*) ::Render->model_Duplicate	(pFrom->children[i]);
+		if (p != nullptr)
+			children.push_back(p);
 	}
 	bDontDelete = false;
 }

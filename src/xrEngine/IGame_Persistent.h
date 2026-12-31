@@ -120,8 +120,8 @@ public:
 	virtual	void					destroy_particles	(bool all_particles) {};
 
 	virtual bool					OnRenderPPUI_query	() { return false; };	// should return true if we want to have second function called
-	virtual void					OnRenderPPUI_main	() {};
-	virtual void					OnRenderPPUI_PP		() {};
+	virtual void					OnRenderPPUI_main	(bool DrawPrimaryUI = true) {};
+	virtual void					OnRenderPPUI_PP		(bool DrawPrimaryUI = true) {};
 
 	virtual void					OnAppStart			() override;
 	virtual void					OnAppEnd			() override;

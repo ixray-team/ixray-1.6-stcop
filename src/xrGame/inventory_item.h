@@ -448,6 +448,7 @@ public:
 public:
 	virtual DLL_Pure* _construct() override;
 	IC CPhysicsShellHolder& object() const { VERIFY(m_object); return (*m_object); }
+	bool HasObject() const { return m_object != nullptr; }
 	ALife::_OBJECT_ID object_id() const;
 	ALife::_OBJECT_ID parent_id() const;
 	virtual void on_activate_physic_shell() { R_ASSERT2(0, "failed call of virtual function!"); }

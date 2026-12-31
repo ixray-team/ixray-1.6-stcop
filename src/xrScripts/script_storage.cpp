@@ -42,30 +42,30 @@ CScriptStorage::CScriptStorage() :
 
 CScriptStorage::~CScriptStorage()
 {
-	if (m_virtual_machine)
+	Close();
+}
+
+void CScriptStorage::Close()
+{
+	if (m_virtual_machine == nullptr)
 	{
-		IGame_Persistent* Persistent = GetGamePersistent();
-		if (Persistent != nullptr && Persistent->FrameworkScriptEngine == this)
-		{
-			Persistent->ixr_framework_onframe.reset();
-			Persistent->FrameworkScriptEngine = nullptr;
-		}
-		lua_close(m_virtual_machine);
+		return;
 	}
+
+	IGame_Persistent* Persistent = GetGamePersistent();
+	if (Persistent != nullptr && Persistent->FrameworkScriptEngine == this)
+	{
+		Persistent->ixr_framework_onframe.reset();
+		Persistent->FrameworkScriptEngine = nullptr;
+	}
+	lua_close(m_virtual_machine);
+	m_virtual_machine = nullptr;
+	m_current_thread = nullptr;
 }
 
 void CScriptStorage::reinit	()
 {
-	if (m_virtual_machine)
-	{
-		IGame_Persistent* Persistent = GetGamePersistent();
-		if (Persistent != nullptr && Persistent->FrameworkScriptEngine == this)
-		{
-			Persistent->ixr_framework_onframe.reset();
-			Persistent->FrameworkScriptEngine = nullptr;
-		}
-		lua_close(m_virtual_machine);
-	}
+	Close();
 
 	m_virtual_machine		= luaL_newstate();
 

@@ -208,7 +208,7 @@ void CRenderTarget::phase_combine()
 
 	if (g_pGamePersistent) 
 	{
-		g_pGamePersistent->OnRenderPPUI_main();
+		g_pGamePersistent->OnRenderPPUI_main(!RImplementation.IsSecondaryScene);
 	}
 
 	copy_position();

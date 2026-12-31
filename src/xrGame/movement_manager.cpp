@@ -141,13 +141,13 @@ GameGraph::_GRAPH_ID CMovementManager::game_dest_vertex_id() const
 
 void CMovementManager::set_level_dest_vertex	(u32 const& level_vertex_id)
 {
-	if (level_vertex_id == u32(-1) || ai().get_level_graph() == nullptr || !ai().level_graph().has_nodes())
+	const ILevelGraph* LevelGraph = ai().get_level_graph();
+	if (level_vertex_id == u32(-1) || LevelGraph == nullptr || !LevelGraph->has_nodes() || !LevelGraph->valid_vertex_id(level_vertex_id) || !restrictions().accessible(level_vertex_id))
 	{
 		m_path_actuality = false;
 		level_path().make_inactual();
 		return;
 	}
-	VERIFY2							(restrictions().accessible(level_vertex_id),*object().cName());
 	level_path().set_dest_vertex	(level_vertex_id);
 	m_path_actuality				= m_path_actuality && level_path().actual();
 	if (m_path_actuality && m_path_state == ePathStatePathCompleted) {
@@ -416,8 +416,10 @@ void CMovementManager::on_level_graph_change()
 			}
 		}
 	}
-	if (LevelGraph != nullptr && LevelGraph->has_nodes() && destination != u32(-1))
+	if (LevelGraph != nullptr && LevelGraph->has_nodes() && destination != u32(-1) && LevelGraph->valid_vertex_id(destination) && restrictions().accessible(destination))
+	{
 		level_path().set_dest_vertex(destination);
+	}
 	patrol().reinit();
 	if (patrolName.size() != 0 && ai().get_level_graph() != nullptr)
 		patrol().set_path(ai().patrol_paths().shared_path(patrolName, true), patrolName);

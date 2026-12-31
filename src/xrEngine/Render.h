@@ -44,6 +44,28 @@ public:
 class CEnvironment;
 struct RHITextureMetadata;
 
+struct SShaderTextureMetadata
+{
+	xr_string ResourceName;
+	xr_string TextureName;
+	u32 SourceIndex = u32(-1);
+};
+
+struct SShaderMetadata
+{
+	xr_string Name;
+	xr_string Description;
+	xr_vector<SShaderTextureMetadata> Textures;
+	xr_vector<shared_str> InputTextures;
+	xr_vector<xr_string> Constants;
+	xr_vector<xr_string> Matrices;
+	u32 PassCount = 0;
+	bool XmlBased = false;
+	bool SupportsLightmaps = false;
+	bool SupportsDetail = false;
+	bool SupportsSteepParallax = false;
+};
+
 enum class EModelLoadState : u8
 {
 	NotRequested,
@@ -364,6 +386,7 @@ public:
 	virtual IRenderVisual*			model_CreateParticles	(const char* name)								{return nullptr;}
 	virtual particles_systems::library_interface* particle_library() { return nullptr; }
 	virtual void get_blender_names(xr_vector<shared_str>& names) { (void)names; }
+	virtual bool GetShaderMetadata(const char* name, const char* baseTexture, SShaderMetadata& metadata) { return false; }
 	virtual IParticleDefinition* find_particle_definition(const char* name) { return nullptr; }
 	virtual IParticleDefinition* create_particle_definition(IReader& reader) { return nullptr; }
 	virtual bool validate_particle_definition(IReader& reader) { return false; }
@@ -384,6 +407,7 @@ public:
 	virtual void					models_GetLoaded		(xr_vector<shared_str>& Names)				{}
 
 	virtual IRenderVisual* CreateRuntimeTerrainScene(const Fvector* positions, u32 vertCount, const u32* indices, u32 indexCount, float uvWorldScale, const char* textureName, IRenderRuntimeBufferAllocator* bufferAllocator = nullptr) { return nullptr; }
+	virtual IRenderVisual* CreateUvPreviewQuad(IRenderRuntimeBufferAllocator* bufferAllocator, SRuntimeBufferSlice& vertexSlice, SRuntimeBufferSlice& indexSlice) { return nullptr; }
 	virtual void DestroyRuntimeTerrainScene() {}
 	virtual bool HasRuntimeTerrainScene() const { return false; }
 	virtual void SetRuntimeTerrainBufferAllocator(IRenderRuntimeBufferAllocator* bufferAllocator) { (void)bufferAllocator; }
@@ -444,8 +468,25 @@ public:
 	virtual float detail_trample_draw_radius() const { return 60.f; }
 
 #if defined(IXRAY_UNIT_TEST)
+	struct SRuntimeGeometryLayout
+	{
+		u32 VertexBase = 0;
+		u32 VertexCount = 0;
+		u32 VertexStride = 0;
+		u32 VertexOffset = 0;
+		u32 IndexBase = 0;
+		u32 IndexCount = 0;
+		u32 IndexOffset = 0;
+	};
+	virtual bool GetRuntimeGeometryLayoutForTest(IRenderVisual* visual, SRuntimeGeometryLayout& layout) { return false; }
+	virtual bool ValidateMotionPoolLifetimeForTest() { return false; }
+	virtual bool ValidateParticleStorageForTest() { return false; }
+	virtual bool ValidateShaderFallbackForTest() { return false; }
+	virtual bool ValidateStaticLightSourceInvalidationForTest() { return false; }
+	virtual bool ValidateStaticLightDeactivationForTest() { return false; }
 	virtual bool ValidateSamplerStatesForTest() { return false; }
 	virtual bool ValidateStaticLightingForTest() { return true; }
+	virtual bool GetDryGlassForTest(Fbox& box) const { return false; }
 #endif
 
 	// Constructor/destructor

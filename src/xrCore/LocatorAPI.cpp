@@ -1844,7 +1844,12 @@ void CLocatorAPI::w_close(IWriter*& S, bool force_register)
 		if (bReg)
 		{
 			time_t Time = 0;
-			size_t StSize = Platform::Stat(fname, Time);
+			const size_t StSize = Platform::Stat(fname, Time);
+			if (StSize == size_t(-1))
+			{
+				Msg("! Cannot read written file metadata: %s", fname);
+				return;
+			}
 			Register(fname, 0xffffffff, 0, 0, StSize, StSize, Time);
 		}
 	}

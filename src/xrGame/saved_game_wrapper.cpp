@@ -31,13 +31,17 @@ const char* CSavedGameWrapper::saved_game_full_name	(const char* saved_game_name
 
 bool CSavedGameWrapper::saved_game_exist		(const char* saved_game_name)
 {
+	if (!saved_game_name || !saved_game_name[0])
+		return false;
+
 	string_path					file_name;
 	return FS.exist(saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION));
 }
 
 bool CSavedGameWrapper::valid_saved_game		(IReader &stream)
 {
-	if (stream.length() < 8)
+	stream.rewind();
+	if (stream.length() < 12)
 		return					(false);
 
 	if (EngineExternal()[EEngineExternalSystem::AdvancedSerialization])
@@ -65,31 +69,42 @@ bool CSavedGameWrapper::valid_saved_game		(IReader &stream)
 
 bool CSavedGameWrapper::valid_saved_game		(const char* saved_game_name)
 {
-	string_path					file_name;
-	if (!FS.exist(saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION)))
+	if (!saved_game_exist(saved_game_name))
 		return false;
 
+	string_path					file_name;
+	saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION);
 	IReader						*stream = FS.r_open(file_name);
-	bool						result = valid_saved_game(*stream);
+	if (!stream)
+		return false;
+
+	const bool result = valid_saved_game(*stream);
 	FS.r_close					(stream);
 	return						(result);
 }
 
 CSavedGameWrapper::CSavedGameWrapper			(const char* saved_game_name)
 {
+	CALifeTimeManager time_manager(alife_section);
+	m_game_time = time_manager.game_time();
+	m_actor_health = 1.f;
+	m_level_id = _LEVEL_ID(-1);
+	m_level_name = "";
+
+	if (!saved_game_exist(saved_game_name))
+		return;
+
 	string_path					file_name;
-    saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION);
-
-    R_ASSERT3(FS.exist(file_name), "There is no saved game ", saved_game_name);
-
+	saved_game_full_name(saved_game_name, file_name, IXRAY_DEF_SAVE_EXTENSION);
 	IReader						*stream = FS.r_open(file_name);
+	if (!stream)
+	{
+		Msg("! Cannot open saved game %s", file_name);
+		return;
+	}
+
 	if (!valid_saved_game(*stream)) {
 		FS.r_close				(stream);
-		CALifeTimeManager		time_manager(alife_section);
-		m_game_time				= time_manager.game_time();
-		m_actor_health			= 1.f;
-		m_level_id				= _LEVEL_ID(-1);
-		m_level_name			= "";
 		return;
 	}
 
@@ -98,11 +113,6 @@ CSavedGameWrapper::CSavedGameWrapper			(const char* saved_game_name)
 		SGameInfoFast data;
 		if (!CSaveManager::GetInstance().GetGameInfoFast(stream, data)) {
 			FS.r_close(stream);
-			CALifeTimeManager		time_manager(alife_section);
-			m_game_time = time_manager.game_time();
-			m_actor_health = 1.f;
-			m_level_id = _LEVEL_ID(-1);
-			m_level_name = "";
 			return;
 		}
 		m_game_time = data.m_game_time;

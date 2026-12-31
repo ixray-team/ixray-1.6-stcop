@@ -1,13 +1,32 @@
 #pragma once
+#include <cstddef>
 #include "ai_monster_defs.h"
 #include "../../../xrEngine/AI/alife_space.h"
 
 class CBaseMonster;
 
 class CMonsterEnemyManager {
+	class CObjectReference
+	{
+	public:
+		ALife::_OBJECT_ID Id = ALife::INVALID_OBJECT_ID;
+		CMonsterEnemyManager* Owner = nullptr;
+
+		const CEntityAlive* Resolve() const;
+		CObjectReference& operator=(const CEntityAlive* Object);
+		bool operator==(const CObject* Object) const;
+		bool operator!=(const CObject* Object) const;
+		bool operator==(const CEntityAlive* Object) const { return Resolve() == Object; }
+		bool operator!=(const CEntityAlive* Object) const { return Resolve() != Object; }
+		bool operator==(std::nullptr_t) const { return Resolve() == nullptr; }
+		bool operator!=(std::nullptr_t) const { return Resolve() != nullptr; }
+		operator const CEntityAlive*() const;
+		const CEntityAlive* operator->() const;
+	};
+
 	CBaseMonster		*monster;
 
-	const CEntityAlive	*enemy;
+	CObjectReference enemy;
 	
 	Fvector				position;
 	Fvector				CarAwarePosition;
@@ -22,7 +41,8 @@ class CMonsterEnemyManager {
 
 	bool				expediency;
 
-	const CEntityAlive *prev_enemy;
+	ALife::_OBJECT_ID PreviousEnemyId = ALife::INVALID_OBJECT_ID;
+	bool PreviousEnemyDied = false;
 	Fvector				prev_enemy_position;
 
 	bool				enemy_see_me;
@@ -120,12 +140,16 @@ public:
 	u32					see_enemy_duration			();
 
 private:
-	const CEntityAlive	*m_script_enemy;
+	CObjectReference m_script_enemy;
+	void UpdateEnemyFlags();
 
 public:
 	const CEntityAlive *get_script_enemy			() {return m_script_enemy;}
 	void				script_enemy				();
 	void				script_enemy				(const CEntityAlive &enemy);
 	void				remove_links				(CObject* O);
+#if defined(IXRAY_UNIT_TEST)
+	bool ValidatePreviousEnemyRemovalForTest(CEntityAlive& RemovedEnemy);
+#endif
 };
 

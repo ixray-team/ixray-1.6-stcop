@@ -15,6 +15,20 @@
 #include "../../xrUI/UICursor.h"
 #include "../script_game_object.h"
 
+PIItem CUIActorMenuBase::LastFocusedDropItem() const
+{
+	PIItem Item = m_lastFocusRecivedItem;
+	if (Item == nullptr || m_cell_lastFocusRecivedItem == nullptr || m_cell_lastFocusRecivedItem->m_pData != Item)
+	{
+		return nullptr;
+	}
+	if (m_lastFocusLostItem_id == ALife::INVALID_OBJECT_ID || !Item->HasObject() || Item->m_pInventory == nullptr)
+	{
+		return nullptr;
+	}
+	return Item->object_id() != m_lastFocusLostItem_id ? Item : nullptr;
+}
+
 bool CUIActorMenuBase::OnItemDrop(CUICellItem* itm)
 {
 	InfoCurItem( nullptr );
@@ -45,14 +59,14 @@ bool CUIActorMenuBase::OnItemDrop(CUICellItem* itm)
 			CGameObject* GO1 = CurrentIItem() != nullptr ? CurrentIItem()->cast_game_object() : nullptr;
 			CGameObject* GO2 = nullptr;
 
-			if (m_lastFocusRecivedItem != nullptr && m_lastFocusLostItem_id != ALife::INVALID_OBJECT_ID && m_lastFocusRecivedItem->object_id() != m_lastFocusLostItem_id && m_lastFocusRecivedItem->m_pInventory != nullptr) 
+			if (PIItem LastFocusedItem = LastFocusedDropItem())
 			{
-				GO2 = m_lastFocusRecivedItem->cast_game_object();
+				GO2 = LastFocusedItem->cast_game_object();
 			}
 
 			is_on_item_dropped_callback_processed = true;
 
-			if (GO1 != nullptr && GO2 != nullptr && GO1->H_Parent()->ID() == GO2->H_Parent()->ID())
+			if (GO1 != nullptr && GO2 != nullptr && GO1->H_Parent() != nullptr && GO2->H_Parent() != nullptr && GO1->H_Parent()->ID() == GO2->H_Parent()->ID())
 			{
 				AntigasFilter* filter = smart_cast<AntigasFilter*>(GO1);
 				IAntigas* antigas = smart_cast<IAntigas*>(GO2);
@@ -179,14 +193,14 @@ bool CUIActorMenuBase::OnItemDrop(CUICellItem* itm)
 		CGameObject* GO1 = CurrentIItem() != nullptr ? CurrentIItem()->cast_game_object() : nullptr;
 		CGameObject* GO2 = nullptr;
 
-		if (m_lastFocusRecivedItem != nullptr && m_lastFocusLostItem_id != ALife::INVALID_OBJECT_ID && m_lastFocusRecivedItem->object_id() != m_lastFocusLostItem_id && m_lastFocusRecivedItem->m_pInventory != nullptr)
+		if (PIItem LastFocusedItem = LastFocusedDropItem())
 		{
-			GO2 = m_lastFocusRecivedItem->cast_game_object();
+			GO2 = LastFocusedItem->cast_game_object();
 		}
 
 		is_on_item_dropped_callback_processed = true;
 
-		if (GO1 != nullptr && GO2 != nullptr && GO1->H_Parent()->ID() == GO2->H_Parent()->ID())
+		if (GO1 != nullptr && GO2 != nullptr && GO1->H_Parent() != nullptr && GO2->H_Parent() != nullptr && GO1->H_Parent()->ID() == GO2->H_Parent()->ID())
 		{
 			AntigasFilter* filter = smart_cast<AntigasFilter*>(GO1);
 			IAntigas* antigas = smart_cast<IAntigas*>(GO2);
@@ -201,7 +215,7 @@ bool CUIActorMenuBase::OnItemDrop(CUICellItem* itm)
 
 			PowerCell* oPowerCell = smart_cast<PowerCell*>(GO1);
 			PowerBank* oPowerBank = smart_cast<PowerBank*>(GO2);
-			if (PowerBank* oPowerBank = smart_cast<PowerBank*>(GO2))
+			if (oPowerCell != nullptr && oPowerBank != nullptr)
 			{
 				if (oPowerBank->InsertPowerCell(oPowerCell))
 				{
@@ -310,20 +324,19 @@ bool CUIActorMenuBase::OnItemFocusLost(CUICellItem* itm)
 {
 	_tradeHoverCell = nullptr;
 
-	if ( itm )
+	PIItem iItm = (itm != nullptr && itm->HasValidInventoryBinding()) ? (PIItem)itm->m_pData : nullptr;
+	if (iItm != nullptr && iItm->HasObject())
 	{
-		if (itm->HasValidInventoryBinding())
-		{
-			if (PIItem iItm = (PIItem)itm->m_pData)
-			{
-				m_lastFocusLostItem_id = iItm->object_id();
-			}
-		}
-		itm->m_selected = false;
+		m_lastFocusLostItem_id = iItm->object_id();
 	}
-	else 
+	else
 	{
 		m_lastFocusLostItem_id = ALife::INVALID_OBJECT_ID;
+	}
+
+	if (itm != nullptr)
+	{
+		itm->m_selected = false;
 	}
 
 	InfoCurItem( nullptr );

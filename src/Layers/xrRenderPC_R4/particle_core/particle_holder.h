@@ -55,8 +55,11 @@ namespace PAPI
 			{
 				Particles new_particles;
 				new_particles.Realloc(max_count);
+				if (new_particles.buff_arr == nullptr)
+				{
+					return;
+				}
 				new_particles.CopyData(particles, p_count);
-				particles.Free();
 				particles = std::move(new_particles);
 			}
 
