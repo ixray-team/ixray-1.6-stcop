@@ -17,13 +17,19 @@ void CBlender_rain::Compile(CBlender_Compile& C)
 		RImplementation.addShaderOption("USE_RAIN_MASK", "1");
 	}
 
-	C.r_ComputePass("rain_render");
+	if (RImplementation.o.UseGBufferUAV)
+	{
+		C.r_ComputePass("rain_render");
+	}
+	else
+	{
+		C.r_Pass("stub_fullscreen_triangle", "rain_render", false, false, false);
+		C.r_dx10Texture("s_diffuse", r2_RT_generic1);
+		C.r_dx10Texture("s_normal", r2_RT_N_temp);
+		C.r_dx10Texture("s_surface", r2_RT_S_temp);
+	}
 
-	C.r_dx10Texture("s_diffuse", r2_RT_albedo);
 	C.r_dx10Texture("s_position", r2_RT_P);
-	C.r_dx10Texture("s_surface", r2_RT_S);
-	C.r_dx10Texture("s_normal", r2_RT_N);
-
 	C.r_dx10Texture("s_smap", r2_RT_smap_depth);
 	C.r_dx10Texture("s_lmap", r2_sunmask);
 

@@ -295,7 +295,7 @@ void CRender::create()
 
 	if(!EngineExternal().ShadersOptions.contains(xr_string("USE_LEGACY_LIGHT")))
 	{
-		o.deffered_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WORLD);
+		o.deffered_reflecitons = RFeatureLevel >= D3D_FEATURE_LEVEL_11_0 && ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WORLD);
 		o.offscreen_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_OFFSCREEN_REFLECTIONS);
 		o.dx11_use_legacy_light = false;
 	}
@@ -408,7 +408,7 @@ void CRender::reset_begin() {
 
 	if(!EngineExternal().ShadersOptions.contains(xr_string("USE_LEGACY_LIGHT"))) 
 	{
-		o.deffered_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WORLD);
+		o.deffered_reflecitons = RFeatureLevel >= D3D_FEATURE_LEVEL_11_0 && ps_r2_ls_flags_ext.test(R4FLAG_SSLR_ON_WORLD);
 		o.offscreen_reflecitons = !!ps_r2_ls_flags_ext.test(R4FLAG_OFFSCREEN_REFLECTIONS);
 	}
 	else

@@ -68,22 +68,22 @@ void CRenderTarget::draw_rain(light& RainSetup)
 			m_clouds_shadow.mulA_44(m_xform);
 		}
 
-		ID3D11UnorderedAccessView* uav_dummy[3] = 
+		if (RImplementation.o.UseGBufferUAV)
 		{
-			nullptr, 
-			nullptr, 
-			nullptr 
-		};
-
-		ID3D11ShaderResourceView* srv_dummy[16] = {};
-
-		ShaderElement* S;
-		S = (&*(s_rain->E[0]));
-		SPass& P = *(S->passes[0]);
-		RCache.set_States(P.state);
-		RCache.set_Constants(P.constants);
-		RCache.set_Textures(P.T);
-		RCache.set_CS(P.cs);
+			SPass& P = *s_rain->E[0]->passes[0];
+			RCache.set_States(P.state);
+			RCache.set_Constants(P.constants);
+			RCache.set_Textures(P.T);
+			RCache.set_CS(P.cs);
+		}
+		else
+		{
+			PrepareGBufferMRT();
+			GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
+			RCache.set_Stencil(false);
+			RCache.set_Element(s_rain->E[0]);
+			RCache.set_Geometry(FSTriangleGeom);
+		}
 
 		RCache.set_c("Ldynamic_dir", L_dir.x, L_dir.y, L_dir.z, 0);
 
@@ -111,7 +111,14 @@ void CRenderTarget::draw_rain(light& RainSetup)
 			RImplementation.m_puddles_level_bound.rb.y
 		);
 
-		UINT UAVInitialCounts = 1;
+		if (!RImplementation.o.UseGBufferUAV)
+		{
+			RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 0, 0, 3, 0, 1);
+			return;
+		}
+
+		ID3D11UnorderedAccessView* uav_dummy[3] = {};
+		ID3D11ShaderResourceView* srv_dummy[16] = {};
 
 		ID3D11UnorderedAccessView* our_uav[3] = 
 		{
@@ -120,13 +127,13 @@ void CRenderTarget::draw_rain(light& RainSetup)
 			reinterpret_cast<ID3D11UnorderedAccessView*>(rt_Surface->pUAView->GetRaw())
 		};
 
-		RContext->CSSetUnorderedAccessViews(0, std::size(our_uav), our_uav, &UAVInitialCounts);
+		RContext->CSSetUnorderedAccessViews(0, std::size(our_uav), our_uav, nullptr);
 
 		//Dispatch
 		RCache.Compute(tgroupsX, tgroupsY, 1);
 
 		//Unbind
-		RContext->CSSetUnorderedAccessViews(0, std::size(uav_dummy), uav_dummy, &UAVInitialCounts);
+		RContext->CSSetUnorderedAccessViews(0, std::size(uav_dummy), uav_dummy, nullptr);
 		RContext->CSSetShaderResources(0, std::size(srv_dummy), srv_dummy);
 	}
 }

@@ -29,7 +29,7 @@ enum ECoreParams
 	nonvs      = 1 << 19, // No nvidia depthstencil (dx9 only)
 	tsh        = 1 << 20,
 	noshadows  = 1 << 21, // Отключить тени
-	//ss_tga     = 1<<22,
+	autotest_gbuffer_mrt = 1 << 22, // Force MRT G-buffer updates during Autotest
 	no_occq    = 1 << 23, // Отключить очередь окклюзии
 	nodistort  = 1 << 24, // Отключить искажения
 

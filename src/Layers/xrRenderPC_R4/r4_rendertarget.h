@@ -201,6 +201,11 @@ public:
 	ref_shader					s_sslr;
 private:
 
+	static bool SupportsGBufferUAV(ERHI_FORMAT Color, ERHI_FORMAT Normal, ERHI_FORMAT Surface);
+	ref_rt GBufferNormalCopy;
+	ref_rt GBufferSurfaceCopy;
+	void PrepareGBufferMRT();
+
 	ref_shader					s_spp;
 	ref_shader					s_gasmask;
 	ref_shader FlatGasMaskShader;

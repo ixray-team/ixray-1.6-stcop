@@ -909,17 +909,7 @@ void CRender::Render()
 	{
 		GPU_EVENT(PhaseWinter);
 
-		Target->u_setrt((u32)RCache.get_width(), (u32)RCache.get_height(), nullptr, nullptr, nullptr, nullptr);
-
-		GRHI->SetUnorderedAccessViews(Target->rt_Color->pUAView, 0);
-		GRHI->SetUnorderedAccessViews(Target->rt_Normal->pUAView, 1);
-		GRHI->SetUnorderedAccessViews(Target->rt_Surface->pUAView, 2);
-
 		Target->PhaseWinter();
-
-		GRHI->SetUnorderedAccessViews(NULL, 0);
-		GRHI->SetUnorderedAccessViews(NULL, 1);
-		GRHI->SetUnorderedAccessViews(NULL, 2);
 	}
 
 	// Wall marks

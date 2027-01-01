@@ -32,9 +32,7 @@ float3 GetWaterNMap(Texture2D s_texture, float2 tc)
     return water.xyz;
 }
 
-RWTexture2D<unorm float4> u_color : register(u0);
-RWTexture2D<unorm float4> u_normal : register(u1);
-RWTexture2D<unorm float4> u_surface : register(u2);
+#include "gbuffer_update.hlsli"
 
 #define mirror(x) saturate(1.0 - abs(abs(x) - 1.0))
 
@@ -110,30 +108,21 @@ float RainExposure(float3 Coord, float3 WorldNormal, float Rotation)
 	return Sum / Taps;
 }
 
-// float4 main(float2 tc : TEXCOORD0, float2 tcJ : TEXCOORD1, float4 Color : COLOR, float4 pos2d : SV_POSITION) : SV_Target
-[numthreads(8, 8, 1)]
-void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV_GroupIndex)
+bool ApplyRain(uint2 DTid, out IXRayGbufferPack O)
 {
-    //IXRayGbuffer O = (IXRayGbuffer)NULL;
-    //GbufferUnpack((uint2)pos2d.xy, O);
-	
+	O = (IXRayGbufferPack)0;
 	IXRayMaterial M = (IXRayMaterial)NULL;
 	M.Depth = s_position[DTid].x;
 	
 	if(M.Depth > 0.9999f)
 	{
-		return;
+		return false;
 	}
 	
 	float2 TexCoord = (DTid.xy + 0.5f) * pos_decompression_params2.zw;
 	M.Point = GbufferGetPointRealJitter(TexCoord, M.Depth);
 	
-	IXRayGbufferPack O = (IXRayGbufferPack)NULL;
-	
-	O.Color = u_color[DTid];
-	O.Normal = u_normal[DTid];
-	O.Material = u_surface[DTid];
-	
+	O = LoadGBufferForUpdate(DTid);
 	GbufferUnpackMaterial(O, M);
 
     float4 P = float4(M.Point * 0.996f + M.Normal * 0.2f, 1.0f);
@@ -181,7 +170,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	
 	if(s < EPS)
 	{
-		return;
+		return false;
 	}
 
     //	Apply rain density
@@ -263,9 +252,17 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	M.Normal = normalize(N);
 	
 	GbufferPack(O, M);
-	
-	u_color[DTid] = O.Color;
-	u_normal[DTid] = O.Normal;
-	u_surface[DTid] = O.Material;
+	return true;
 }
 
+#ifndef GBUFFER_MRT
+[numthreads(8, 8, 1)]
+void main(uint2 DTid : SV_DispatchThreadID)
+{
+	IXRayGbufferPack O;
+	if (ApplyRain(DTid, O))
+	{
+		StoreGBufferUpdate(DTid, O);
+	}
+}
+#endif

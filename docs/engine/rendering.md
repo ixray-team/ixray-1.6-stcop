@@ -47,6 +47,14 @@ Main order:
 
 Reflections and sun cascades are called from this render path. `PreRenderThread` runs `seqParallelRender`, rain item updates, and particle updates; it has no `CollectSunCascades` or `CollectReflections` delegates in this branch. GPU submission and swapchain operations stay on the primary thread.
 
+## R4 snow and rain
+
+R4 applies snow before wallmarks and rain wetness after them. When creating render targets, including after a reset, `SupportsGBufferUAV` checks typed UAV reads and writes for the active color, normal and surface formats. The normal format `R10G10B10A2_UNORM` requires a separate capability check.
+
+If the driver lacks support, the log records `using MRT fallback for G-buffer updates`. Each active pass snapshots the G-buffer, then writes three render targets with a fullscreen pixel shader. Keep `rt_Generic_1` available for the albedo snapshot until both passes finish. Forward rendering clears it before drawing distortion. The fallback leaves velocity untouched.
+
+For an R4 Autotest, place `-autotest_gbuffer_mrt` before `-autotest_cmd` to exercise the fallback on a GPU with typed UAV support. Omit the flag to use hardware detection. The log reports `R4 G-buffer mode=UAV` or `R4 G-buffer mode=MRT` on startup and reset. This flag has no effect outside Autotest.
+
 ## 3D scope target detector
 
 With `g_3d_scopes on` on R4, a lensed scope enables target frames through `scope_alive_detector = scope_detector` in its scope section (or a weapon upgrade). The detector also works when there is no 2D `scope_texture`. The section `scope_detector` supplies `vis_frame_speed`, `vis_frame_color`, `found_snd`, and `catch_snd`, as in the 2D detector.

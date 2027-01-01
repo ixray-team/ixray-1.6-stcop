@@ -7,13 +7,14 @@ struct PSInput
 	float2 texcoord : TEXCOORD0;
 };
 
-RWTexture2D<unorm float4> u_color : register(u0);
-RWTexture2D<unorm float4> u_normal : register(u1);
-RWTexture2D<unorm float4> u_surface : register(u2);
+#include "gbuffer_update.hlsli"
 
+#ifdef GBUFFER_MRT
+IXRayGbufferPack main(PSInput _I)
+#else
 void main(PSInput _I)
-{	
-	IXRayGbufferPack O = (IXRayGbufferPack)NULL;
+#endif
+{
 	IXRayMaterial M = (IXRayMaterial)NULL;
 	
 	uint2 DTid = uint2(_I.hpos.xy);
@@ -21,9 +22,7 @@ void main(PSInput _I)
 	M.Depth = s_position[DTid].x;
 	M.Point = GbufferGetPointRealJitter(_I.texcoord, M.Depth);
 	
-	O.Color = u_color[DTid];
-	O.Normal = u_normal[DTid];
-	O.Material = u_surface[DTid];
+	IXRayGbufferPack O = LoadGBufferForUpdate(DTid);
 	
 	GbufferUnpackMaterial(O, M);
 	
@@ -83,8 +82,10 @@ void main(PSInput _I)
 
     GbufferPack(O, M);
 	
-	u_color[DTid] = O.Color;
-	u_normal[DTid] = O.Normal;
-	u_surface[DTid] = O.Material;
+#ifdef GBUFFER_MRT
+	return O;
+#else
+	StoreGBufferUpdate(DTid, O);
+#endif
 }
 

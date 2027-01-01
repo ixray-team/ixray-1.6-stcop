@@ -119,5 +119,21 @@ void CRenderTarget::PhaseWinter()
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_world_old(Fidentity);
 
+	if (!RImplementation.o.UseGBufferUAV)
+	{
+		PrepareGBufferMRT();
+		RenderEffect(ScreenPostProcessType::Winter, false);
+		return;
+	}
+
+	u_setrt((u32)RCache.get_width(), (u32)RCache.get_height(), nullptr, nullptr, nullptr, nullptr);
+	GRHI->SetUnorderedAccessViews(rt_Color->pUAView, 0);
+	GRHI->SetUnorderedAccessViews(rt_Normal->pUAView, 1);
+	GRHI->SetUnorderedAccessViews(rt_Surface->pUAView, 2);
+
 	RenderEffect(ScreenPostProcessType::Winter, false);
+
+	GRHI->SetUnorderedAccessViews(nullptr, 0);
+	GRHI->SetUnorderedAccessViews(nullptr, 1);
+	GRHI->SetUnorderedAccessViews(nullptr, 2);
 }

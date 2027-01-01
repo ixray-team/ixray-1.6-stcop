@@ -32,6 +32,32 @@
 #include "OverlayAPI/FSR3Wrapper.h"
 #include "OverlayAPI/DLSSWrapper.h"
 #include "OverlayAPI/XESSWrapper.h"
+#include "../../xrEngine/Autotest.h"
+
+bool CRenderTarget::SupportsGBufferUAV(ERHI_FORMAT Color, ERHI_FORMAT Normal, ERHI_FORMAT Surface)
+{
+	D3D11_FEATURE_DATA_D3D11_OPTIONS2 Options = {};
+	if (RFeatureLevel < D3D_FEATURE_LEVEL_11_0 ||
+		FAILED(RDevice->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &Options, sizeof(Options))) ||
+		!Options.TypedUAVLoadAdditionalFormats)
+	{
+		return false;
+	}
+
+	// Packed normals are optional even with additional typed UAV loads.
+	constexpr UINT Required = D3D11_FORMAT_SUPPORT2_UAV_TYPED_LOAD | D3D11_FORMAT_SUPPORT2_UAV_TYPED_STORE;
+	for (const auto Format : { Color, Normal, Surface })
+	{
+		D3D11_FEATURE_DATA_FORMAT_SUPPORT2 Support = {};
+		Support.InFormat = static_cast<DXGI_FORMAT>(Format);
+		if (FAILED(RDevice->CheckFeatureSupport(D3D11_FEATURE_FORMAT_SUPPORT2, &Support, sizeof(Support))) ||
+			(Support.OutFormatSupport2 & Required) != Required)
+		{
+			return false;
+		}
+	}
+	return true;
+}
 
 static RHIInputElementDesc ShaderDeclXYZ[] =
 {
@@ -532,9 +558,23 @@ CRenderTarget::CRenderTarget()
 			SurfaceFormat = ERHI_FORMAT::R8_UNORM;
 		}
 
-		rt_Color.create(r2_RT_albedo, s_dwWidth, s_dwHeight, ColorFormat, 1, isUAV);
-		rt_Surface.create(r2_RT_S, s_dwWidth, s_dwHeight, SurfaceFormat, 1, isUAV);
-		rt_Normal.create(r2_RT_N, s_dwWidth, s_dwHeight, NormalFormat, 1, isUAV);
+		const bool ForceMRT = Autotest::Active() && Core.ParamsData.test(ECoreParams::autotest_gbuffer_mrt);
+		RImplementation.o.UseGBufferUAV = !ForceMRT && SupportsGBufferUAV(ColorFormat, NormalFormat, SurfaceFormat);
+		if (Autotest::Active())
+		{
+			Msg("* [autotest] R4 G-buffer mode=%s", RImplementation.o.UseGBufferUAV ? "UAV" : "MRT");
+		}
+		const auto GBufferFlags = RImplementation.o.UseGBufferUAV ? CRT::USE_UAV_FLAG : CRT::CRTCreationFlags{};
+		rt_Color.create(r2_RT_albedo, s_dwWidth, s_dwHeight, ColorFormat, 1, GBufferFlags);
+		rt_Surface.create(r2_RT_S, s_dwWidth, s_dwHeight, SurfaceFormat, 1, GBufferFlags);
+		rt_Normal.create(r2_RT_N, s_dwWidth, s_dwHeight, NormalFormat, 1, GBufferFlags);
+
+		if (!RImplementation.o.UseGBufferUAV)
+		{
+			Msg("* R4: using MRT fallback for G-buffer updates (%s)", ForceMRT ? "forced by Autotest" : "typed UAV access unavailable");
+			GBufferNormalCopy.create(r2_RT_N_temp, s_dwWidth, s_dwHeight, NormalFormat);
+			GBufferSurfaceCopy.create(r2_RT_S_temp, s_dwWidth, s_dwHeight, SurfaceFormat);
+		}
 
 		rt_Accumulator.create(r2_RT_accum, s_dwWidth, s_dwHeight, HDR_Format);
 
@@ -548,7 +588,7 @@ CRenderTarget::CRenderTarget()
 		rt_Generic_2.create(r2_RT_generic2, s_dwWidth, s_dwHeight, HDR_Format);
 
 		rt_Velocity.create(r2_RT_velocity, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16G16_SNORM);
-		rt_Generic_1.create(r2_RT_generic1, s_dwWidth, s_dwHeight, ERHI_FORMAT::R8G8B8A8_UNORM);
+		rt_Generic_1.create(r2_RT_generic1, s_dwWidth, s_dwHeight, ColorFormat);
 
 		rt_Position.create(r2_RT_P, s_dwWidth, s_dwHeight, RDepth->GetSurface()->GetFormat());
 
@@ -1263,6 +1303,17 @@ bool CRenderTarget::need_to_render_sunshafts()
 	}
 
 	return false;
+}
+
+void CRenderTarget::PrepareGBufferMRT()
+{
+	// Distortion clears Generic_1 later in the frame, so it can hold the albedo snapshot here.
+	GRHI->CopySurface(rt_Generic_1->pSurface, rt_Color->pSurface);
+	GRHI->CopySurface(GBufferNormalCopy->pSurface, rt_Normal->pSurface);
+	GRHI->CopySurface(GBufferSurfaceCopy->pSurface, rt_Surface->pSurface);
+
+	u_setrt(rt_Color, rt_Normal, rt_Surface, nullptr);
+	RCache.set_ColorWriteEnable();
 }
 
 void CRenderTarget::copy_position()

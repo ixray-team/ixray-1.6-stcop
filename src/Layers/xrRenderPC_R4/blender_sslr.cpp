@@ -6,7 +6,13 @@ CBlender_sslr::~CBlender_sslr() {}
 
 void CBlender_sslr::Compile(CBlender_Compile& C)
 {
-    IBlender::Compile(C);
+	IBlender::Compile(C);
+
+	// Only elements 0-2 need cs_5_0. The cubemap combine pass also runs on FL 10.1.
+	if (C.iElement < 3 && !RImplementation.o.deffered_reflecitons)
+	{
+		return;
+	}
 
     switch (C.iElement)
     {
