@@ -394,6 +394,7 @@ namespace ImUtils::Viewer
 				fail(Renderer.IsReady() && Renderer.ViewportWidth() == ViewerState.ViewportWidth && Renderer.ViewportHeight() == ViewerState.ViewportHeight, "the large scene target follows the viewport");
 				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "the large viewport preserves primary menu metrics");
 				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "the large viewport preserves primary menu pixels");
+				fail(SceneRenderer() != nullptr && SceneRenderer()->ValidateSceneLightingForTest(), "the large viewport draws terrain with the active lighting material");
 				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_menu_resize_with_viewer.bmp" : "soc_menu_resize_with_viewer.bmp");
 				Console->Execute("viewer_window_size 680 700");
 				ViewerFlowTestsDetail::Advance(FlowTest, 32);
@@ -405,6 +406,7 @@ namespace ImUtils::Viewer
 				fail(Renderer.IsReady() && Renderer.ViewportWidth() == ViewerState.ViewportWidth && Renderer.ViewportHeight() == ViewerState.ViewportHeight, "the reduced scene target follows the viewport");
 				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "the reduced viewport preserves primary menu metrics");
 				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "the reduced viewport preserves primary menu pixels");
+				fail(SceneRenderer() != nullptr && SceneRenderer()->ValidateSceneLightingForTest(), "the reduced viewport draws terrain with the active lighting material");
 				FlowTest.ReleasedTarget = Renderer.SceneTargetView();
 				FlowTest.ReleasedViewport = ViewerState.ViewportBounds;
 				Console->Execute("level_viewer off");

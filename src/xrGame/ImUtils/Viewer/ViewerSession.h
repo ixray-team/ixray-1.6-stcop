@@ -472,6 +472,15 @@ namespace ImUtils::Viewer
 		Fvector PrimaryDirectionBefore = {};
 		Fmatrix ViewerHudBefore = {};
 		Fmatrix ViewerCameraBefore = {};
+		xr_vector<u8> PrimaryPixels;
+		u32 PrimaryWidth = 0;
+		u32 PrimaryHeight = 0;
+		u32 PrimaryPitch = 0;
+		bool PrimaryRenderChecked = false;
+		bool PrimaryRenderPassed = false;
+		bool PrimaryLateRenderChecked = false;
+		bool PrimaryLateRenderPassed = false;
+		bool SceneLightingPassed = false;
 		bool HudRenderRequested = false;
 		bool HudRenderChecked = false;
 		bool HudRenderPassed = false;

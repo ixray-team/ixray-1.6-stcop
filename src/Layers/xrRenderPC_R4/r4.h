@@ -695,6 +695,7 @@ protected:
 	bool ValidateStaticLightDeactivationForTest() override { return ::ValidateStaticLightDeactivationForTest(); }
 	bool ValidateSamplerStatesForTest() override;
 	bool ValidateStaticLightingForTest() override;
+	bool ValidateSceneLightingForTest() override;
 	bool GetDryGlassForTest(Fbox& box) const override;
 	u32 StaticLightingFrameCount = 0;
 #endif

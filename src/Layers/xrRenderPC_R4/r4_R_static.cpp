@@ -2,6 +2,7 @@
 #include "r1_GlowManager.h"
 #include "r1_LightPPA.h"
 #include "WindowLighting.h"
+#include "FVisual.h"
 #include "../../xrEngine/CustomHUD.h"
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../../xrEngine/IGame_Actor.h"
@@ -30,6 +31,25 @@ void CRender::EnsureStaticLightingResources()
 bool CRender::ValidateStaticLightingForTest()
 {
 	return !LightingModeIsStaticRender() || (StaticLightingFrameCount != 0 && L_Dynamic != nullptr && L_Projector != nullptr && L_Shadows != nullptr && L_Glows != nullptr);
+}
+
+bool CRender::ValidateSceneLightingForTest()
+{
+	if (!ValidateStaticLightingForTest())
+		return false;
+	if (!IsSecondaryScene || RuntimeTerrainVisual == nullptr || !psDeviceFlags.test(rsDrawStatic))
+		return true;
+	if (RuntimeTerrainVisual->shader._get() == nullptr || RuntimeTerrainVisual->shader->E[0]._get() == nullptr)
+		return false;
+	const ShaderElement* element = RuntimeTerrainVisual->shader->E[0]._get();
+	const SPass* pass = !element->passes.empty() ? element->passes[0]._get() : nullptr;
+	const char* pixelShader = pass != nullptr && pass->ps._get() != nullptr ? pass->ps->cName.c_str() : "<none>";
+	if (Device.dwFrame % 120 == 0)
+	{
+		const char* vertexShader = pass != nullptr && pass->vs._get() != nullptr ? pass->vs->cName.c_str() : "<none>";
+		Msg("* [render-regression] runtime terrain shader='%s' vs='%s' ps='%s' draws=%u", RuntimeTerrainVisual->shader_name.c_str(), vertexShader, pixelShader, RuntimeTerrainDrawCalls);
+	}
+	return RuntimeTerrainDrawCalls != 0 && (LightingModeIsStaticRender() || (pixelShader != nullptr && 0 == strncmp(pixelShader, "deffer_base", sizeof("deffer_base") - 1)));
 }
 #endif
 

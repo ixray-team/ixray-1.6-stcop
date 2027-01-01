@@ -37,6 +37,11 @@ namespace ViewerLifecycleDetail
 
 namespace ImUtils::Viewer
 {
+	namespace ViewerFlowTestsDetail
+	{
+		float ChangedPixelFraction(const u8* leftPixels, const u8* rightPixels, u32 width, u32 height, u32 pitch, const char* label, const Frect& bounds, const Frect& excluded);
+	}
+
 	namespace ViewerSessionDetail
 	{
 		bool FindLocalClientID(xrServer* server, ClientID& out);
@@ -80,6 +85,46 @@ namespace ImUtils::Viewer
 			test.Stage = u32(stage);
 			test.Wait = 0;
 			test.StageStartMs = Device.TimerAsync_MMT();
+		}
+
+		bool CapturePrimaryFrame(SViewerInputIsolationTestState& test)
+		{
+			if (GRHI == nullptr || GRHI->DevicePtr == nullptr || GRHI->DevicePtr->SwapChainRTV == nullptr)
+				return false;
+			test.PrimaryPixels.resize(size_t(Device.TargetWidth) * size_t(Device.TargetHeight) * 4);
+			return GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, test.PrimaryPixels.data(), u32(test.PrimaryPixels.size()),
+				test.PrimaryWidth, test.PrimaryHeight, test.PrimaryPitch) && test.PrimaryWidth != 0 && test.PrimaryHeight != 0;
+		}
+
+		bool PrimaryBackgroundUnchanged(CViewerSession& session, const SViewerInputIsolationTestState& test)
+		{
+			if (test.PrimaryPixels.empty())
+				return false;
+			float viewerRight = 0.f;
+			if (session.Mode() != nullptr)
+			{
+				string64 title;
+				xr_sprintf(title, "%s##LevelViewer%u", session.Mode()->Name(), session.Index());
+				const ImGuiWindow* viewerWindow = ImGui::FindWindowByName(title);
+				if (viewerWindow != nullptr && viewerWindow->Active)
+				{
+					float framebufferScale = 1.f;
+					if (const ImDrawData* drawData = ImGui::GetDrawData(); drawData != nullptr)
+						framebufferScale = drawData->FramebufferScale.x;
+					viewerRight = (viewerWindow->Pos.x + viewerWindow->Size.x) * framebufferScale;
+				}
+			}
+			const float left = std::max(float(test.PrimaryWidth) * 0.9f, std::ceil(viewerRight + 8.f));
+			if (float(test.PrimaryWidth) - left < 64.f)
+				return false;
+			xr_vector<u8> pixels(test.PrimaryPixels.size());
+			u32 width = 0, height = 0, pitch = 0;
+			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, pixels.data(), u32(pixels.size()), width, height, pitch) ||
+				width != test.PrimaryWidth || height != test.PrimaryHeight || pitch != test.PrimaryPitch)
+				return false;
+			const Frect background = { left, 32.f, float(test.PrimaryWidth), float(test.PrimaryHeight - 64) };
+			const float fraction = ViewerFlowTestsDetail::ChangedPixelFraction(test.PrimaryPixels.data(), pixels.data(), width, height, pitch, "primary scene/baseline with Viewer", background, {});
+			return fraction >= 0.f && fraction <= 0.02f;
 		}
 
 		ALife::_OBJECT_ID SpawnPrimaryWeapon()
@@ -238,10 +283,22 @@ namespace ImUtils::Viewer
 		case EStage::OpenSandbox:
 			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary.bmp" : "soc_input_primary.bmp");
 			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_scene_rtv.bmp" : "soc_input_scene_rtv.bmp");
+			if (!CapturePrimaryFrame(test))
+			{
+				test.PrimaryRenderChecked = true;
+				test.PrimaryRenderPassed = false;
+			}
 			Console->Execute("viewer_editor sandbox on");
 			Next(InputIsolationTest, EStage::WaitSandbox);
 			break;
 		case EStage::WaitSandbox:
+			if (!test.PrimaryRenderChecked && !test.PrimaryPixels.empty())
+			{
+				test.PrimaryRenderChecked = true;
+				test.PrimaryRenderPassed = PrimaryBackgroundUnchanged(*this, test);
+				Msg("* [input-isolation] primary scene preservation -> %s", test.PrimaryRenderPassed ? "PASS" : "FAIL");
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_with_viewer.bmp" : "soc_input_primary_with_viewer.bmp");
+			}
 			if (WindowState.ShowScenePicker)
 			{
 				if (!Lifecycle.Ui.Active)
@@ -252,9 +309,20 @@ namespace ImUtils::Viewer
 			}
 			else if (IsActive() && ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox)
 			{
-				Lifecycle.Ui.Active = false;
-				Lifecycle.Ui.Activated = false;
-				Next(InputIsolationTest, EStage::OpenShortcutSettings);
+				if (!test.SceneLightingPassed && SceneRenderer() != nullptr && SceneRenderer()->ValidateSceneLightingForTest())
+				{
+					test.SceneLightingPassed = true;
+					Msg("* [input-isolation] viewer terrain material and draw -> PASS");
+					const float coverage = Renderer.VerifyReadback(EngineExternal().CallOfPripyatMode() ? "cop_input_viewer.bmp" : "soc_input_viewer.bmp");
+					if (!test.PrimaryRenderPassed || coverage <= 0.f)
+					{
+						finish(false, "scene lighting or primary render preservation failed");
+						break;
+					}
+					Lifecycle.Ui.Active = false;
+					Lifecycle.Ui.Activated = false;
+					Next(InputIsolationTest, EStage::OpenShortcutSettings);
+				}
 			}
 			break;
 		case EStage::OpenShortcutSettings:
@@ -336,6 +404,12 @@ namespace ImUtils::Viewer
 				finish(false, "primary and Viewer actors must be distinct live objects");
 				break;
 			}
+			if (!CapturePrimaryFrame(test))
+			{
+				finish(false, "could not capture the primary scene before simulation");
+				break;
+			}
+			test.PrimaryLateRenderChecked = true;
 			test.PrimaryOrigin = ViewerSessionDetail::Manager->PrimaryActor->Position();
 			test.ViewerOrigin = SessionActor->Position();
 			Msg("* [input-isolation] baseline primary [%.3f %.3f %.3f], viewer [%.3f %.3f %.3f]", test.PrimaryOrigin.x, test.PrimaryOrigin.y, test.PrimaryOrigin.z, test.ViewerOrigin.x, test.ViewerOrigin.y, test.ViewerOrigin.z);
@@ -404,6 +478,17 @@ namespace ImUtils::Viewer
 		case EStage::ViewerAimHold:
 			if (test.Wait < 45)
 				break;
+			if (test.PrimaryLateRenderChecked && !test.PrimaryLateRenderPassed)
+			{
+				test.PrimaryLateRenderPassed = PrimaryBackgroundUnchanged(*this, test);
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_after_simulation.bmp" : "soc_input_primary_after_simulation.bmp");
+				Msg("* [input-isolation] primary scene preservation after Viewer simulation -> %s", test.PrimaryLateRenderPassed ? "PASS" : "FAIL");
+				if (!test.PrimaryLateRenderPassed)
+				{
+					finish(false, "Viewer simulation altered the primary scene lighting");
+					break;
+				}
+			}
 			if (!SessionActor->IsZoomAimingMode() || ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode())
 			{
 				finish(false, "Viewer RMB hold leaked into the primary weapon");
@@ -594,8 +679,14 @@ namespace ImUtils::Viewer
 			Next(InputIsolationTest, EStage::PrimaryAimUp);
 			break;
 		case EStage::PrimaryAimUp:
-			if (ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode() || SessionActor->IsZoomAimingMode())
+			if (ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode() || SessionActor->IsZoomAimingMode() || test.Wait < 30)
 				break;
+			if (test.PrimaryLateRenderPassed && !PrimaryBackgroundUnchanged(*this, test))
+			{
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_after_viewer.bmp" : "soc_input_primary_after_viewer.bmp");
+				finish(false, "the primary scene darkened after Viewer rendering");
+				break;
+			}
 			{
 				const Fvector primaryOrigin = Device.vCameraPosition;
 				const Fvector viewerOrigin = SessionActor->Cameras().Position();

@@ -73,6 +73,15 @@ namespace RuntimeTerrainSceneDetail
 	{
 		return s16(clampr(iFloor(uv * 1024.f), -32768, 32767));
 	}
+
+	ref_shader CreateMaterial(CRender& renderer, const char* texture)
+	{
+		xr_unique_ptr<IBlender> blender(renderer.blender_create(B_VERT));
+		ref_shader shader;
+		if (blender != nullptr)
+			shader.create(blender.get(), "def_shaders\\def_vertex", texture);
+		return shader;
+	}
 }
 
 IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 vertCount, const u32* indices, u32 indexCount, float uvWorldScale, const char* textureName, IRenderRuntimeBufferAllocator* bufferAllocator)
@@ -229,12 +238,12 @@ IRenderVisual* CRender::CreateRuntimeTerrainScene(const Fvector* positions, u32 
 	// One base texture and no lightmap pair: USE_LM_HEMI stays undefined and the
 	// deffer_base shader reads exactly this vertex layout.
 	const char* texture = (textureName != nullptr && textureName[0] != 0) ? textureName : "$memory$viewer_ground";
-	visual->shader.create("def_shaders\\def_vertex", texture);
+	visual->shader = RuntimeTerrainSceneDetail::CreateMaterial(*this, texture);
 	visual->shader_name = "def_shaders\\def_vertex";
 	visual->orig_shader_name = visual->shader_name;
 	visual->texture_name = texture;
 	visual->orig_texture_name = visual->texture_name;
-	if (visual->shader._get() == nullptr)
+	if (visual->shader._get() == nullptr || visual->shader->E[0]._get() == nullptr)
 	{
 		Msg("! CRender::CreateRuntimeTerrainScene: shader creation failed (texture '%s')", texture);
 		return fail();
@@ -357,12 +366,12 @@ IRenderVisual* CRender::CreateUvPreviewQuad(IRenderRuntimeBufferAllocator* buffe
 	visual->vis.box.max.set(1.f, 1.f, 0.f);
 	visual->vis.box.getsphere(visual->vis.sphere.P, visual->vis.sphere.R);
 	const char* texture = "ed\\ed_not_existing_texture";
-	visual->shader.create("def_shaders\\def_vertex", texture);
+	visual->shader = RuntimeTerrainSceneDetail::CreateMaterial(*this, texture);
 	visual->shader_name = "def_shaders\\def_vertex";
 	visual->orig_shader_name = visual->shader_name;
 	visual->texture_name = texture;
 	visual->orig_texture_name = visual->texture_name;
-	return visual->shader._get() != nullptr ? visual.release() : nullptr;
+	return visual->shader._get() != nullptr && visual->shader->E[0]._get() != nullptr ? visual.release() : nullptr;
 }
 
 #if defined(IXRAY_UNIT_TEST)

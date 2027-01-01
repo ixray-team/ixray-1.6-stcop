@@ -335,7 +335,12 @@ float CViewerRenderer::VerifyReadback(const char* bmpPath)
 	// BMP dump (RGBA8 to bottom-up BGR rows) for visual inspection.
 	if (bmpPath != nullptr && bmpPath[0] != 0)
 	{
-		IWriter* writer = FS.w_open(bmpPath);
+		string_path fullPath;
+		if (std::filesystem::path(bmpPath).is_absolute())
+			xr_strcpy(fullPath, bmpPath);
+		else
+			FS.update_path(fullPath, "$logs$", bmpPath);
+		IWriter* writer = FS.w_open(fullPath);
 		if (writer != nullptr)
 		{
 			// BITMAPFILEHEADER + BITMAPINFOHEADER, 24-bit
@@ -367,7 +372,7 @@ float CViewerRenderer::VerifyReadback(const char* bmpPath)
 				}
 			}
 			FS.w_close(writer);
-			Msg("* ViewerRenderer: readback dumped to '%s'", bmpPath);
+			Msg("* ViewerRenderer: readback dumped to '%s'", fullPath);
 		}
 	}
 

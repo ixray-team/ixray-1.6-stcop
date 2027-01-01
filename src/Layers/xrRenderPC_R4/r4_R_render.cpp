@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "r1_GlowManager.h"
 #include "StaticTraversalStats.h"
+#include "dx10FixedConstants.h"
 
 #include "../../xrEngine/IGame_Persistent.h"
 #include "FBasicVisual.h"
@@ -554,6 +555,9 @@ void CRender::Render()
 			RCache.set_xform_project_old(Device.mProject_old);
 			rmNormal();
 		}
+
+		FixedConstants::UpdateFrame();
+		FixedConstants::UpdateView();
 
 		bool _menu_pp = g_pGamePersistent ? g_pGamePersistent->OnRenderPPUI_query() : false;
 

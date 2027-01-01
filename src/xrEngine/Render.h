@@ -488,6 +488,7 @@ public:
 	virtual bool ValidateStaticLightDeactivationForTest() { return false; }
 	virtual bool ValidateSamplerStatesForTest() { return false; }
 	virtual bool ValidateStaticLightingForTest() { return true; }
+	virtual bool ValidateSceneLightingForTest() { return true; }
 	virtual bool GetDryGlassForTest(Fbox& box) const { return false; }
 #endif
 
