@@ -35,7 +35,7 @@ Clang with libc++ 20 or newer (`cmake/clang.cmake` adds `-stdlib=libc++`; libc++
 
 Extract the archive into the folder of the original game, then:
 
-- Linux: put the 64-bit `d3dcompiler_47.dll` from Windows into `bin/` ([why it is not included](../../src/xrD3DCompiler/README.md)) and run `./ixray.sh`. The build machine is Ubuntu 24.04, older distributions may lack the required glibc.
+- Linux: run `./ixray.sh`. Without `bin/d3dcompiler_47.dll` ([why it is not included](../../src/xrD3DCompiler/README.md)) it downloads the file from Microsoft, in a terminal after a question, otherwise (started from a file manager) silently; the 64-bit one from `C:\Windows\System32` can be put there by hand instead. The build machine is Ubuntu 24.04, older distributions may lack the required glibc.
 - macOS (arm64): run `./ixray.command`. The binaries are only ad-hoc signed, so Gatekeeper blocks a downloaded copy until the user allows it.
 
 ## Options

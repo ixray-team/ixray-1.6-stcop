@@ -1,4 +1,5 @@
-// msvcrt.dll functions used by d3dcompiler_47.dll. Windows is LLP64: long is 32 bits.
+// CRT functions used by d3dcompiler_47.dll: msvcrt.dll (older DLLs), the universal CRT (api-ms-win-crt-*)
+// and the C++ library (msvcp_win.dll). Windows is LLP64: long is 32 bits.
 // Based on trumank/libd3dcompiler, Copyright (c) 2026 Truman Kilen, MIT License (see LICENSE).
 #include "Win32Abi.h"
 
@@ -12,6 +13,8 @@
 #include <mutex>
 #include <string>
 #include <strings.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 
 // glibc defines __isascii as a macro; the DLL needs it as a function
 #undef __isascii
@@ -37,7 +40,7 @@ thread_local int Errno = 0;
 	abort();
 }
 
-// "e+05" -> "e+005": msvcrt prints at least three exponent digits
+// "e+05" -> "e+005": msvcrt prints at least three exponent digits, the universal CRT two
 void WidenExponent(std::string& Text)
 {
 	const size_t E = Text.find_first_of("eE");
@@ -86,7 +89,7 @@ std::string NarrowWide(const char16_t* Text)
 }
 
 // The whole formatted string; Args are 8-byte Win64 variadic slots
-std::string FormatToString(const char* Format, const uint64_t* Args)
+std::string FormatToString(const char* Format, const uint64_t* Args, bool ThreeDigitExponent = true)
 {
 	std::string Out;
 	const uint64_t* Arg = Args;
@@ -253,7 +256,7 @@ std::string FormatToString(const char* Format, const uint64_t* Args)
 				memcpy(&Value, Arg++, sizeof(Value));
 				std::string Text;
 				Append(Text, Spec + Conversion, Value);
-				if (Conversion == 'e' || Conversion == 'E' || Conversion == 'g' || Conversion == 'G')
+				if (ThreeDigitExponent && (Conversion == 'e' || Conversion == 'E' || Conversion == 'g' || Conversion == 'G'))
 				{
 					WidenExponent(Text);
 				}
@@ -297,6 +300,7 @@ namespace Msvcrt
 // ---- CRT start-up, locks, errors ---------------------------------------------------------
 
 using InitFunction = WIN64API void (*)();
+using InitFunctionE = WIN64API int (*)();
 
 WIN64API void _initterm(InitFunction* Begin, InitFunction* End)
 {
@@ -318,6 +322,58 @@ WIN64API void* __dllonexit(void* Function, void**, void**)
 WIN64API void* _onexit(void* Function)
 {
 	return Function;
+}
+
+// The same for the universal CRT
+WIN64API int _initterm_e(InitFunctionE* Begin, InitFunctionE* End)
+{
+	for (InitFunctionE* It = Begin; It < End; ++It)
+	{
+		const int Result = *It != nullptr ? (*It)() : 0;
+		if (Result != 0)
+		{
+			return Result;
+		}
+	}
+	return 0;
+}
+
+WIN64API int _initialize_onexit_table(void*)
+{
+	return 0;
+}
+
+WIN64API int _register_onexit_function(void*, void*)
+{
+	return 0;
+}
+
+WIN64API int _execute_onexit_table(void*)
+{
+	return 0;
+}
+
+WIN64API int _crt_atexit(void*)
+{
+	return 0;
+}
+
+WIN64API void _cexit()
+{
+}
+
+WIN64API int _configure_narrow_argv(int)
+{
+	return 0;
+}
+
+WIN64API int _initialize_narrow_environment()
+{
+	return 0;
+}
+
+WIN64API void __std_type_info_destroy_list(void*)
+{
 }
 
 WIN64API void _lock(int Lock)
@@ -468,6 +524,10 @@ WIN64API double ceil(double X)
 {
 	return std::ceil(X);
 }
+WIN64API float ceilf(float X)
+{
+	return std::ceil(X);
+}
 WIN64API double fmod(double X, double Y)
 {
 	return std::fmod(X, Y);
@@ -482,6 +542,10 @@ WIN64API double modf(double X, double* Integer)
 WIN64API void* malloc(size_t Size)
 {
 	return ::malloc(Size);
+}
+WIN64API void* calloc(size_t Count, size_t Size)
+{
+	return ::calloc(Count, Size);
 }
 WIN64API void free(void* Block)
 {
@@ -539,9 +603,78 @@ WIN64API int memcpy_s(void* Target, size_t TargetSize, const void* Source, size_
 	return 0;
 }
 
+WIN64API void* _aligned_malloc(size_t Size, size_t Alignment)
+{
+	void* Block = nullptr;
+	return posix_memalign(&Block, Alignment < sizeof(void*) ? sizeof(void*) : Alignment, Size) == 0 ? Block : nullptr;
+}
+WIN64API void _aligned_free(void* Block)
+{
+	::free(Block);
+}
+
+// ---- C++ library -------------------------------------------------------------------------
+
+// std::mutex of the Microsoft STL. Its constexpr constructor fills the fields without calling
+// _Mtx_init_in_situ, so the layout has to match
+struct StlMutex
+{
+	int Type;
+	void* Unused;
+	uint64_t Lock; // SRWLOCK
+	uint64_t Padding[6];
+	int ThreadId; // -1: not locked
+	int Count;
+};
+static_assert(sizeof(StlMutex) == 80 && offsetof(StlMutex, ThreadId) == 72);
+
+WIN64API void _Mtx_init_in_situ(StlMutex* Mutex, int Type)
+{
+	*Mutex = {};
+	Mutex->Type = Type;
+	Mutex->ThreadId = -1;
+}
+
+WIN64API void _Mtx_destroy_in_situ(StlMutex*)
+{
+}
+
+WIN64API int _Mtx_lock(StlMutex* Mutex)
+{
+	const int ThreadId = int(syscall(SYS_gettid));
+	// Only the owner can see its own id here
+	if (__atomic_load_n(&Mutex->ThreadId, __ATOMIC_RELAXED) != ThreadId)
+	{
+		Win32::AcquireExclusive(&Mutex->Lock);
+		__atomic_store_n(&Mutex->ThreadId, ThreadId, __ATOMIC_RELAXED);
+	}
+	++Mutex->Count;
+	return 0;
+}
+
+WIN64API int _Mtx_unlock(StlMutex* Mutex)
+{
+	if (--Mutex->Count == 0)
+	{
+		__atomic_store_n(&Mutex->ThreadId, -1, __ATOMIC_RELAXED);
+		Win32::ReleaseExclusive(&Mutex->Lock);
+	}
+	return 0;
+}
+
+// With one thread the parallel algorithms run serially and never touch the Windows thread pool
+WIN64API unsigned __std_parallel_algorithms_hw_threads()
+{
+	return 1;
+}
+
 // ---- Strings -----------------------------------------------------------------------------
 
 WIN64API size_t _mbstrlen(const char* Text)
+{
+	return ::strlen(Text);
+}
+WIN64API size_t strlen(const char* Text)
 {
 	return ::strlen(Text);
 }
@@ -584,6 +717,49 @@ WIN64API const char* strstr(const char* Text, const char* Part)
 WIN64API char* _strdup(const char* Text)
 {
 	return Text ? ::strdup(Text) : nullptr;
+}
+
+// wchar_t is 16 bits on Windows, so the glibc functions do not fit
+WIN64API int wcsncmp(const char16_t* Left, const char16_t* Right, size_t Count)
+{
+	for (; Count != 0; --Count, ++Left, ++Right)
+	{
+		if (*Left != *Right)
+		{
+			return *Left < *Right ? -1 : 1;
+		}
+		if (*Left == 0)
+		{
+			break;
+		}
+	}
+	return 0;
+}
+WIN64API const char16_t* wcschr(const char16_t* Text, char16_t Char)
+{
+	for (; *Text != Char; ++Text)
+	{
+		if (*Text == 0)
+		{
+			return nullptr;
+		}
+	}
+	return Text;
+}
+WIN64API const char16_t* wcsrchr(const char16_t* Text, char16_t Char)
+{
+	const char16_t* Found = nullptr;
+	for (;; ++Text)
+	{
+		if (*Text == Char)
+		{
+			Found = Text;
+		}
+		if (*Text == 0)
+		{
+			return Found;
+		}
+	}
 }
 
 WIN64API int strcpy_s(char* Target, size_t Size, const char* Source)
@@ -642,6 +818,26 @@ WIN64API int strncpy_s(char* Target, size_t Size, const char* Source, size_t Cou
 	::memcpy(Target, Source, Length);
 	Target[Length] = 0;
 	return 0;
+}
+
+WIN64API int strncat_s(char* Target, size_t Size, const char* Source, size_t Count)
+{
+	if (Target == nullptr || Size == 0)
+	{
+		return EINVAL;
+	}
+	const size_t Used = ::strnlen(Target, Size);
+	if (Used == Size)
+	{
+		Target[0] = 0;
+		return EINVAL;
+	}
+	const int Result = strncpy_s(Target + Used, Size - Used, Source, Count);
+	if (Result == ERANGE)
+	{
+		Target[0] = 0;
+	}
+	return Result;
 }
 
 // ---- Characters (C locale) ---------------------------------------------------------------
@@ -754,6 +950,60 @@ WIN64API int sprintf_s(char* Buffer, size_t Size, const char* Format, ...)
 	return Result;
 }
 
+// Universal CRT: one entry point per printf family, the variant is in Options
+constexpr uint64_t PrintfLegacyTermination = 0x01; // _vsnprintf: no terminator when the text does not fit
+constexpr uint64_t PrintfStandardSnprintf = 0x02;  // vsnprintf: returns the full length
+constexpr uint64_t PrintfThreeDigitExponent = 0x10;
+
+WIN64API int __stdio_common_vsprintf(uint64_t Options, char* Buffer, size_t Count, const char* Format, void*, const uint64_t* Args)
+{
+	const std::string Text = FormatToString(Format, Args, (Options & PrintfThreeDigitExponent) != 0);
+	const int Length = int(Text.size());
+	if (Buffer == nullptr || Count == 0)
+	{
+		return Buffer == nullptr || (Options & PrintfStandardSnprintf) ? Length : -1;
+	}
+	if (Text.size() < Count)
+	{
+		::memcpy(Buffer, Text.c_str(), Text.size() + 1);
+		return Length;
+	}
+	::memcpy(Buffer, Text.data(), Count);
+	if (Options & PrintfLegacyTermination)
+	{
+		return Text.size() == Count ? Length : -1;
+	}
+	Buffer[Count - 1] = 0;
+	return (Options & PrintfStandardSnprintf) ? Length : -1;
+}
+
+WIN64API int __stdio_common_vsnprintf_s(uint64_t Options, char* Buffer, size_t Size, size_t MaxCount, const char* Format, void*, const uint64_t* Args)
+{
+	if (Buffer == nullptr || Size == 0)
+	{
+		return -1;
+	}
+	const std::string Text = FormatToString(Format, Args, (Options & PrintfThreeDigitExponent) != 0);
+	const size_t Limit = MaxCount < Size ? MaxCount : Size - 1;
+	if (Text.size() <= Limit)
+	{
+		::memcpy(Buffer, Text.c_str(), Text.size() + 1);
+		return int(Text.size());
+	}
+	// Truncated on request; without _TRUNCATE a buffer that is too small is an error
+	const bool Truncate = MaxCount == size_t(-1) || MaxCount < Size;
+	const size_t Copied = Truncate ? Limit : 0;
+	::memcpy(Buffer, Text.data(), Copied);
+	Buffer[Copied] = 0;
+	return -1;
+}
+
+WIN64API int __stdio_common_vsprintf_s(uint64_t Options, char* Buffer, size_t Size, const char* Format, void* Locale, const uint64_t* Args)
+{
+	// MaxCount above Size - 1 but not _TRUNCATE: overflow empties the buffer
+	return __stdio_common_vsnprintf_s(Options, Buffer, Size, size_t(-2), Format, Locale, Args);
+}
+
 // ---- Environment, locale, time -----------------------------------------------------------
 
 WIN64API char* getenv(const char* Name)
@@ -793,6 +1043,7 @@ const ImportEntry MsvcrtImports[] =
 		MSVCRT_IMPORT(_purecall),
 		MSVCRT_IMPORT(_amsg_exit),
 		{"?terminate@@YAXXZ", reinterpret_cast<void*>(&Msvcrt::terminate)},
+		{"terminate", reinterpret_cast<void*>(&Msvcrt::terminate)},
 		{"??1type_info@@UEAA@XZ", reinterpret_cast<void*>(&Msvcrt::TypeInfoDestructor)},
 		MSVCRT_IMPORT(_controlfp),
 		MSVCRT_IMPORT(_clearfp),
@@ -818,6 +1069,10 @@ const ImportEntry MsvcrtImports[] =
 		MSVCRT_IMPORT(ceil),
 		MSVCRT_IMPORT(fmod),
 		MSVCRT_IMPORT(modf),
+		{"??2@YAPEAX_K@Z", reinterpret_cast<void*>(&Msvcrt::malloc)},  // operator new
+		{"??_U@YAPEAX_K@Z", reinterpret_cast<void*>(&Msvcrt::malloc)}, // operator new[]
+		{"??3@YAXPEAX@Z", reinterpret_cast<void*>(&Msvcrt::free)},	   // operator delete
+		{"??_V@YAXPEAX@Z", reinterpret_cast<void*>(&Msvcrt::free)},	   // operator delete[]
 		MSVCRT_IMPORT(malloc),
 		MSVCRT_IMPORT(free),
 		MSVCRT_IMPORT(memset),
@@ -861,6 +1116,34 @@ const ImportEntry MsvcrtImports[] =
 		MSVCRT_IMPORT(getenv),
 		MSVCRT_IMPORT(setlocale),
 		MSVCRT_IMPORT(_time64),
+		{"_malloc_base", reinterpret_cast<void*>(&Msvcrt::malloc)},
+		{"_free_base", reinterpret_cast<void*>(&Msvcrt::free)},
+		MSVCRT_IMPORT(_Mtx_init_in_situ),
+		MSVCRT_IMPORT(_Mtx_destroy_in_situ),
+		MSVCRT_IMPORT(_Mtx_lock),
+		MSVCRT_IMPORT(_Mtx_unlock),
+		MSVCRT_IMPORT(__std_parallel_algorithms_hw_threads),
+		MSVCRT_IMPORT(_aligned_malloc),
+		MSVCRT_IMPORT(_aligned_free),
+		MSVCRT_IMPORT(strlen),
+		MSVCRT_IMPORT(strncat_s),
+		MSVCRT_IMPORT(ceilf),
+		MSVCRT_IMPORT(_initterm_e),
+		MSVCRT_IMPORT(_initialize_onexit_table),
+		MSVCRT_IMPORT(_register_onexit_function),
+		MSVCRT_IMPORT(_execute_onexit_table),
+		MSVCRT_IMPORT(_crt_atexit),
+		MSVCRT_IMPORT(_cexit),
+		MSVCRT_IMPORT(_configure_narrow_argv),
+		MSVCRT_IMPORT(_initialize_narrow_environment),
+		MSVCRT_IMPORT(__std_type_info_destroy_list),
+		MSVCRT_IMPORT(calloc),
+		MSVCRT_IMPORT(wcsncmp),
+		MSVCRT_IMPORT(wcschr),
+		MSVCRT_IMPORT(wcsrchr),
+		MSVCRT_IMPORT(__stdio_common_vsprintf),
+		MSVCRT_IMPORT(__stdio_common_vsprintf_s),
+		MSVCRT_IMPORT(__stdio_common_vsnprintf_s),
 		{nullptr, nullptr},
 };
 #undef MSVCRT_IMPORT

@@ -35,10 +35,46 @@ LINUX_LAUNCHER = """\
 # Starts IX-Ray. Extract the archive into the folder of the original game.
 cd "$(dirname "$0")" || exit 1
 
-if [ -z "$IXR_D3DCOMPILER_DLL" ] && [ ! -f bin/d3dcompiler_47.dll ]; then
-	echo "bin/d3dcompiler_47.dll is missing, shaders cannot be compiled without it." >&2
-	echo "Copy the 64-bit file from C:\\\\Windows\\\\System32 of your Windows installation." >&2
-	exit 1
+# Microsoft does not allow shipping this file with the engine, so the player gets it from Microsoft.
+# Version 10.0.26100.10248; a new URL needs a new hash and a check described in src/xrD3DCompiler/README.md
+DLL=bin/d3dcompiler_47.dll
+DLL_URL=https://msdl.microsoft.com/download/symbols/d3dcompiler_47.dll/D89C315747f000/d3dcompiler_47.dll
+DLL_SHA256=0cf25282b3e88be18e08dde1033ad8ecbd6e238251a0e480cffce0c8e7b5b093
+
+download_dll() {
+	if command -v curl >/dev/null 2>&1; then
+		curl -fL --connect-timeout 20 -o "$DLL.part" "$DLL_URL" || return 1
+	elif command -v wget >/dev/null 2>&1; then
+		wget -T 20 -t 2 -O "$DLL.part" "$DLL_URL" || return 1
+	else
+		echo "Neither curl nor wget is installed." >&2
+		return 1
+	fi
+
+	if ! echo "$DLL_SHA256  $DLL.part" | sha256sum -c - >/dev/null 2>&1; then
+		echo "The downloaded file is damaged or has been replaced (wrong SHA-256)." >&2
+		return 1
+	fi
+	mv -f "$DLL.part" "$DLL"
+}
+
+if [ -z "$IXR_D3DCOMPILER_DLL" ] && [ ! -f "$DLL" ]; then
+	echo "$DLL is missing, shaders cannot be compiled without it." >&2
+
+	# Started from a file manager there is nobody to ask: download without a question
+	ANSWER=y
+	if [ -t 0 ]; then
+		printf "Download it from Microsoft (msdl.microsoft.com, 4.7 MB)? [y/N] " >&2
+		read -r ANSWER
+	fi
+	case "$ANSWER" in
+		[yY]*) download_dll || rm -f "$DLL.part" ;;
+	esac
+
+	if [ ! -f "$DLL" ]; then
+		echo "Copy the 64-bit d3dcompiler_47.dll from Windows/System32 of a Windows 10 or 11 installation to $PWD/bin." >&2
+		exit 1
+	fi
 fi
 
 # A bundled library with its own RUNPATH ignores RPATH of xrEngine
