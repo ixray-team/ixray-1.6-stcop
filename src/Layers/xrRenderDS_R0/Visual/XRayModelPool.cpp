@@ -54,6 +54,9 @@ CDS0_RenderVisual* CDS0_ModelPool::Instance_Create(u32 type)
 	case MT_TREE_PM:
 		V = new CDS0_TreeVisual_PM;
 		break;
+	case MT_SOFT_BODY:
+		V = new CDS0_FVisual;
+		break;
 	default:
 		FATAL("Unknown visual type");
 		break;

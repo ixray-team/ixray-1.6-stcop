@@ -198,6 +198,7 @@
 
 #define CLSID_IITEM_ATTACH			MK_CLSID('I','I','_','A','T','T','C','H')
 #define CLSID_INTERACTIVE_OBJ		MK_CLSID('I','N','T','E','R','A','C','T')
+#define CLSID_SOFT_BODY_OBJECT		MK_CLSID('S','O','F','T','B','O','D','Y')
 
 #define CLSID_IITEM_POWER_CELL		MK_CLSID('P','W','R','_','C','E','L','L')
 #define CLSID_IITEM_POWER_BANK		MK_CLSID('P','W','R','_','B','A','N','K')

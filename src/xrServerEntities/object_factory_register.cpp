@@ -181,6 +181,7 @@
 #	include "../xrGame/ActorBackpack.h"
 #	include "../xrGame/InventoryItems/Dosimeter/Dosimeter.h"
 #	include "InteractiveObject.h"
+#	include "SoftBodyObject.h"
 
 #   include "antigas_filter.h"
 #	include "../xrGame/PowerBank.h"
@@ -441,6 +442,8 @@ void CObjectFactory::register_classes	()
 	ADD(CPhysicsSkeletonObject	,CSE_ALifePHSkeletonObject		,CLSID_PH_SKELETON_OBJECT		,"obj_phskeleton");
 	ADD(CDestroyablePhysicsObject,CSE_ALifeObjectPhysic			,CLSID_PHYSICS_DESTROYABLE		,"obj_phys_destroyable");
 	ADD(CHolderEntityObject		,CSE_ALifeDynamicObjectVisual	,CLSID_OBJECT_HOLDER_ENT		,"obj_holder_ent");
+
+	ADD(CSoftBodyObject			,CSE_ALifeDynamicObjectVisual	,CLSID_SOFT_BODY_OBJECT			,"obj_soft_body");
 
 	ADD(CInventoryBox			,CSE_ALifeInventoryBox			,CLSID_INVENTORY_BOX			,"inventory_box");
 	ADD(CTradeStorageBox		,CSE_ALifeInventoryBox			,CLSID_TRADE_STORAGE_BOX		,"trade_storage_box");

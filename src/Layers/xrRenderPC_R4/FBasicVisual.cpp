@@ -125,13 +125,23 @@ ICF int RenderMode_to_SkinningMode(const CSkeletonX& Mesh)
 	return (int(Mesh.RenderMode) - 1) | (Mesh.TireSkinning ? CKinematics::TireSkinningFlag : 0);
 }
 
-ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
+static void ApplySkinningMode(dxRender_Visual* Visual)
 {
-	const int OldMode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(this))
+	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(Visual))
 	{
 		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*Skeleton));
 	}
+	else if (Visual->dcast_SoftBody())
+	{
+		// Vertex layout of models without bones.
+		Engine.External.SetSkinningMode(0);
+	}
+}
+
+ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
+{
+	const int OldMode = Engine.External.GetSkinningMode();
+	ApplySkinningMode(this);
 	ref_shader Compiled;
 	Compiled.create(*Name, *texture_name);
 	Engine.External.SetSkinningMode(OldMode);
@@ -156,10 +166,7 @@ void dxRender_Visual::reload_shader()
 void dxRender_Visual::restore_shader()
 {
 	int old_mode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
-	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
-	}
+	ApplySkinningMode(this);
 	shader.create(*orig_shader_name, *texture_name);
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)
@@ -170,10 +177,7 @@ void dxRender_Visual::restore_shader()
 void dxRender_Visual::restore_texture()
 {
 	int old_mode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
-	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
-	}
+	ApplySkinningMode(this);
 	shader.create(*shader_name, *orig_texture_name);
 	Engine.External.SetSkinningMode(old_mode);
 	if (IsSpotShadowCacheReferenced.load(std::memory_order_relaxed) && RImplementation.Target)

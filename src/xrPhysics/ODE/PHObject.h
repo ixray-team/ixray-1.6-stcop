@@ -23,6 +23,7 @@ class IPhysicsShellHolder;
 class CPHObject:
 	public ISpatialOwner
 {
+	friend class CSoftBody;
 #if defined(DEBUG) || defined(DEBUG_DRAW)
 	friend XRPHYSICS_API void PHObjectGetBounds(const CPHObject* Object, Fvector& AABB, Fvector& Center);
 #endif
