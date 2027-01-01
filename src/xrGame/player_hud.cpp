@@ -2487,8 +2487,9 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	constexpr float AimHoldOut = 0.2f;
 	AimHold = HudBlend::Ramp(AimHold, AimWeapon != nullptr && AimWeapon->AimLayered(), 0.f, AimHoldOut, Device.fTimeDelta);
 
-	for (script_layer* anm : m_script_layers)
+	for (size_t LayerIndex = 0; LayerIndex < m_script_layers.size(); ++LayerIndex)
 	{
+		script_layer* anm = m_script_layers[LayerIndex];
 		if (!anm || !anm->anim || (!anm->active && anm->blend_scale == 0.0f))
 		{
 			continue;
@@ -2509,11 +2510,11 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	
 		if (anm->blend_scale > 0.0f)
 		{
-			if (anm->anim->IsLooped() || anm->anim->anim_param().t_current <= anm->anim->anim_param().max_t)
+			if (anm->anim->IsLooped() || anm->anim->anim_param().t_current < anm->anim->anim_param().max_t)
 			{
 				anm->anim->Update(Device.fTimeDelta);
 			}
-			else
+			else if (anm->IsOutTransition())
 			{
 				anm->CallEndCallback();
 				need_stop = true;
