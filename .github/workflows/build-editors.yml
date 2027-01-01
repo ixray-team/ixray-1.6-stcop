@@ -6,6 +6,7 @@ on:
       - '**'
     paths:
       - '.github/workflows/**'
+      - '.github/actions/upload-artifact/**'
       - 'cmake/**'
       - 'gamedata*/**'
       - 'sdk/**'
@@ -18,6 +19,7 @@ on:
       - '**'
     paths:
       - '.github/workflows/**'
+      - '.github/actions/upload-artifact/**'
       - 'cmake/**'
       - 'gamedata*/**'
       - 'sdk/**'
@@ -43,12 +45,14 @@ jobs:
         platform:
           - x64
         config:
-          - Debug
           - RelWithDebInfo
 
     runs-on: ${{ matrix.system }}
 
-    steps:
+    outputs:
+      binaries: ${{ matrix.config == 'RelWithDebInfo' && steps.binaries.outputs.artifact-id || '' }}
+
+    steps: &build-steps
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -77,7 +81,8 @@ jobs:
             --preset ${{ matrix.preset }}-${{ matrix.platform }}-${{ runner.os }}-${{ matrix.config }}
 
       - name: Upload binaries
-        uses: actions/upload-artifact@v7
+        id: binaries
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
           path: |
@@ -86,7 +91,7 @@ jobs:
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }}/alsoft.ini
 
       - name: Upload symbols
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         if: ${{ matrix.config != 'Release' }}
         with:
           name: editors-symbols-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
@@ -94,23 +99,39 @@ jobs:
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }}/*.pdb
 
       - name: Upload libraries
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-libraries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
           path: |
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/lib/${{ matrix.config }}/
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         if: ${{ (matrix.config == 'Debug' && matrix.platform == 'x64') }}
         with:
           name: editors-packages-${{ matrix.system }}-${{ github.sha }}
           path: |
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/packages/
 
+  # Debug failures still fail the workflow but do not block publishing.
+  build-editors-debug:
+    name: 'Build editors'
+    strategy:
+      matrix:
+        system: [windows-2022]
+        preset: [Editors]
+        platform: [x64]
+        config: [Debug]
+    runs-on: ${{ matrix.system }}
+    steps: *build-steps
+
   pack-assets:
     name: 'Pack assets'
     needs: [build-editors]
+    outputs:
+      cop: ${{ steps.cop.outputs.artifact-id }}
+      cs: ${{ steps.cs.outputs.artifact-id }}
+      soc: ${{ steps.soc.outputs.artifact-id }}
     strategy:
       matrix:
         system: [windows-2022]
@@ -130,7 +151,8 @@ jobs:
         run: |
           if exist gamedata rd /s /q gamedata
           xcopy /e /i patch gamedata
-      - uses: actions/upload-artifact@v7
+      - id: cop
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-assets-cop-${{ github.sha }}
           path: |
@@ -146,7 +168,8 @@ jobs:
         run: |
           if exist gamedata rd /s /q gamedata
           xcopy /e /i patch_cs gamedata
-      - uses: actions/upload-artifact@v7
+      - id: cs
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-assets-cs-${{ github.sha }}
           path: |
@@ -162,7 +185,8 @@ jobs:
         run: |
           if exist gamedata rd /s /q gamedata
           xcopy /e /i patch_soc gamedata
-      - uses: actions/upload-artifact@v7
+      - id: soc
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-assets-soc-${{ github.sha }}
           path: |
@@ -175,7 +199,7 @@ jobs:
 
   publish-editors:
     name: 'Publish editors ${{ matrix.variant }}'
-    needs: [pack-assets]
+    needs: [build-editors, pack-assets]
     strategy:
       matrix:
         system: [windows-2022]
@@ -186,16 +210,23 @@ jobs:
     runs-on: ${{ matrix.system }}
   
     steps:
+      - name: Checkout upload action
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/actions/upload-artifact
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       - name: Get editors binaries
         uses: actions/download-artifact@v8
         with:
-          name: editors-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
+          artifact-ids: ${{ needs.build-editors.outputs.binaries || 'missing-binaries-id' }}
           path: build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }}/
   
       - name: Get assets (${{ matrix.variant }})
         uses: actions/download-artifact@v8
         with:
-          name: editors-assets-${{ matrix.variant }}-${{ github.sha }}
+          artifact-ids: ${{ needs.pack-assets.outputs[matrix.variant] || 'missing-assets-id' }}
           path: ./
   
       - name: Move binaries to ./bin
@@ -204,7 +235,7 @@ jobs:
           move ${{ github.workspace }}/build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }}/*.* ${{ github.workspace }}/bin
   
       - name: Upload publish artifact (${{ matrix.variant }})
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         with:
           name: editors-publish-${{ matrix.variant }}-${{ matrix.system }}-${{ matrix.platform }}-${{ github.sha }}
           path: |

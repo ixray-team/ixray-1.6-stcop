@@ -6,6 +6,7 @@ on:
       - '**'
     paths:
       - '.github/workflows/**'
+      - '.github/actions/upload-artifact/**'
       - 'cmake/**'
       - 'gamedata*/**'
       - 'sdk/**'
@@ -18,6 +19,7 @@ on:
       - '**'
     paths:
       - '.github/workflows/**'
+      - '.github/actions/upload-artifact/**'
       - 'cmake/**'
       - 'gamedata*/**'
       - 'sdk/**'
@@ -79,7 +81,7 @@ jobs:
             --config ${{ matrix.config }}
 
       - name: Upload binaries
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         with:
           name: plugins-binaries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
           path: |
@@ -88,7 +90,7 @@ jobs:
             src/plugins/Maya/xray_re_object_options.mel
 
       - name: Upload symbols
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         if: ${{ matrix.config != 'Release' }}
         with:
           name: plugins-symbols-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
@@ -96,14 +98,14 @@ jobs:
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/bin/${{ matrix.config }}/*.pdb
 
       - name: Upload libraries
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         with:
           name: plugins-libraries-${{ matrix.system }}-${{ matrix.platform }}-${{ matrix.config }}-${{ github.sha }}
           path: |
             build/${{ matrix.platform }}/${{ matrix.preset }}-${{ runner.os }}/lib/${{ matrix.config }}/
 
       - name: Upload packages
-        uses: actions/upload-artifact@v7
+        uses: ./.github/actions/upload-artifact
         if: ${{ (matrix.config == 'Debug' && matrix.platform == 'x64') }}
         with:
           name: plugins-packages-${{ matrix.system }}-${{ github.sha }}

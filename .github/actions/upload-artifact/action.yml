@@ -1,0 +1,67 @@
+name: Upload artifact with retries
+description: Retry failed uploads after 60 and 180 seconds on the same runner
+
+inputs:
+  name:
+    description: Artifact name
+    required: true
+  path:
+    description: Files and directories to upload
+    required: true
+  include-hidden-files:
+    description: Include hidden files in the archive
+    default: 'false'
+  if-no-files-found:
+    description: How to handle an empty file list
+    default: 'error'
+
+outputs:
+  artifact-id:
+    description: ID returned by the successful upload
+    value: ${{ steps.third.outputs.artifact-id || steps.second.outputs.artifact-id || steps.first.outputs.artifact-id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Upload artifact
+      id: first
+      uses: actions/upload-artifact@v7
+      continue-on-error: true
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+
+    - name: Wait 60 seconds before retrying
+      if: steps.first.outcome == 'failure'
+      shell: pwsh
+      run: Start-Sleep -Seconds 60
+
+    # A failed FinalizeArtifact can reserve the name without exposing an
+    # artifact for overwrite. Give each retry its own name, even on reruns.
+    - name: Retry upload
+      id: second
+      if: steps.first.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      continue-on-error: true
+      with:
+        name: ${{ inputs.name }}-retry-${{ github.run_attempt }}-1
+        path: ${{ inputs.path }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+
+    - name: Wait 180 seconds before final attempt
+      if: steps.second.outcome == 'failure'
+      shell: pwsh
+      run: Start-Sleep -Seconds 180
+
+    - name: Final upload attempt
+      id: third
+      if: steps.second.outcome == 'failure'
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.name }}-retry-${{ github.run_attempt }}-2
+        path: ${{ inputs.path }}
+        include-hidden-files: ${{ inputs.include-hidden-files }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
