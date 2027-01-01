@@ -172,9 +172,10 @@ def macho_id(path):
 
 def macho_dependencies(path):
     own_id = macho_id(path)
-    lines = run("otool", "-L", path).splitlines()[1:]
+    # Universal binaries have a header line per architecture, only dependencies are indented
+    lines = [line for line in run("otool", "-L", path).splitlines() if line[:1].isspace()]
     names = [line.strip().split(" (compatibility", 1)[0] for line in lines]
-    return [name for name in names if name != own_id]
+    return [name for name in dict.fromkeys(names) if name != own_id]
 
 
 def macho_rpaths(path):

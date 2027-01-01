@@ -41,7 +41,7 @@ void RainPuddleWaterMap::Build(CObjectSpace* Space)
 	Fbox WaterBounds;
 	WaterBounds.invalidate();
 	
-	auto QueryData = xr_pair{&WaterTriangles, &WaterBounds};
+	auto QueryData = xr_pair<xr_vector<xr_array<Fvector, 3>>*, Fbox*>{&WaterTriangles, &WaterBounds};
 
 	if (Space)
 	{
