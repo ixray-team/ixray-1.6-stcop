@@ -110,9 +110,19 @@ namespace ImUtils::Viewer
 		FlowTest = {};
 		FlowTest.Active = true;
 		FlowTest.RestoreCapture = !GImGUIManager->IsCapturingInputs();
+		FlowTest.RestoreHiddenWindow = (SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_HIDDEN) != 0;
+		SDL_GetGlobalMouseState(&FlowTest.OriginalPointer.x, &FlowTest.OriginalPointer.y);
+		SDL_GetWindowPosition(g_AppInfo.Window, &FlowTest.WindowX, &FlowTest.WindowY);
+		SDL_GetWindowSizeInPixels(g_AppInfo.Window, &FlowTest.WindowWidth, &FlowTest.WindowHeight);
+		if (Autotest::Active())
+		{
+			SDL_SetWindowSize(g_AppInfo.Window, 1024, 768);
+			SDL_SetWindowPosition(g_AppInfo.Window, -3000, -3000);
+			SDL_ShowWindow(g_AppInfo.Window);
+			SDL_RaiseWindow(g_AppInfo.Window);
+		}
 		GImGUIManager->SetCaptureInputs(true);
 		Console->Execute("level_viewer on");
-		Console->Execute("viewer_spawn_actor");
 		Console->Execute("viewer_window_size 680 700");
 	}
 
@@ -121,6 +131,11 @@ namespace ImUtils::Viewer
 		if (!FlowTest.Active)
 			return;
 		++FlowTest.Wait;
+		if (FlowTest.Stage == 0 && FlowTest.Wait % 120 == 0)
+		{
+			Msg("* [viewer-flow] startup: picker=%d active=%d actor=%p probe=%d/%d control='%s' rect=%d hover=%d window='%s'", WindowState.ShowScenePicker, IsActive(), SessionActor,
+				Lifecycle.Ui.Active, Lifecycle.Ui.Activated, Lifecycle.Ui.Control, Lifecycle.Ui.RectangleSeen, Lifecycle.Ui.Hovered, Lifecycle.Ui.Window);
+		}
 		const auto fail = [this](bool condition, const char* label)
 		{
 			FlowTest.Passed &= condition;
@@ -130,10 +145,18 @@ namespace ImUtils::Viewer
 		{
 			fail(success, "complete focused flow");
 			FlowTest.Active = false;
+			Lifecycle.Ui.Active = false;
 			if (FlowTest.RestoreCapture)
 				GImGUIManager->SetCaptureInputs(false);
 			if (Autotest::Active())
+			{
+				SDL_WarpMouseGlobal(FlowTest.OriginalPointer.x, FlowTest.OriginalPointer.y);
+				SDL_SetWindowPosition(g_AppInfo.Window, FlowTest.WindowX, FlowTest.WindowY);
+				SDL_SetWindowSize(g_AppInfo.Window, FlowTest.WindowWidth, FlowTest.WindowHeight);
+				if (FlowTest.RestoreHiddenWindow)
+					SDL_HideWindow(g_AppInfo.Window);
 				Autotest::Complete(FlowTest.Passed);
+			}
 			else
 				Console->Execute("quit");
 		};
@@ -146,8 +169,27 @@ namespace ImUtils::Viewer
 		switch (FlowTest.Stage)
 		{
 		case 0:
-			if (!IsActive() || SessionActor == nullptr)
+			if (WindowState.ShowScenePicker)
+			{
+				if (!Lifecycle.Ui.Active)
+				{
+					Lifecycle.ExpectedEditor = EViewerEditorKind::LevelSandbox;
+					UiProbeStart("New scene");
+				}
 				return;
+			}
+			if (!IsActive())
+				return;
+			if (SessionActor == nullptr)
+			{
+				if (!FlowTest.ActorRequested)
+				{
+					FlowTest.ActorRequested = true;
+					Console->Execute("viewer_spawn_actor");
+				}
+				return;
+			}
+			Lifecycle.Ui.Active = false;
 			{
 				CLevelSlotGuard guard(this, SessionLevel, false);
 				if (SessionLevel->Flow.ActiveInput != nullptr)
@@ -267,6 +309,16 @@ namespace ImUtils::Viewer
 		case 5:
 		{
 			CUIActorMenuBase* menu = static_cast<CUIGameCustom*>(SessionGameUI)->GetInventoryMenu();
+			Fvector2 pointer = {};
+			pInput->iGetMousePosition(pointer);
+			{
+				CLevelSlotGuard guard(this, SessionLevel, false);
+				const SUICursorState cursor = GetUICursor().CaptureState();
+				Msg("* [viewer-flow] click state: input=[%.1f %.1f] imgui=[%.1f %.1f] down=%d/%d ui=[%.1f %.1f] mapped=%d bounds=[%.1f %.1f %.1f %.1f] captured=%d top=%p",
+					pointer.x, pointer.y, ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, pInput->iGetAsyncBtnState(0), CapturedMouse[0], cursor.Position.x, cursor.Position.y,
+					cursor.ViewportMapped, cursor.ViewportBounds.x1, cursor.ViewportBounds.y1, cursor.ViewportBounds.x2, cursor.ViewportBounds.y2, ViewerState.InputCapture,
+					CurrentGameUI() != nullptr ? CurrentGameUI()->TopInputReceiver() : nullptr);
+			}
 			fail(menu != nullptr && menu->CurrentItem() == FlowTest.Item && menu->CurrentIItem() != nullptr, "real SDL click selects the inventory item");
 			ViewerFlowTestsDetail::QueueButton(FlowTest.ClickPosition.x, FlowTest.ClickPosition.y, true, SDL_BUTTON_RIGHT);
 			ViewerFlowTestsDetail::Advance(FlowTest, 6);

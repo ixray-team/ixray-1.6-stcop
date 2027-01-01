@@ -331,8 +331,8 @@ public:
 	accel_map*			cycle			()							{	if (p_ == nullptr) return nullptr; return &p_->m_cycle;				}
 	accel_map*			fx				()							{	if (p_ == nullptr) return nullptr; return &p_->m_fx;					}
 	CPartition*			partition		()							{	if (p_ == nullptr) return nullptr; return &p_->m_partition;			}
-    MotionDefVec*		motion_defs		()							{	if (p_ == nullptr) return nullptr; return &p_->m_mdefs;				}
-    CMotionDef*			motion_def		(u16 idx)					{	if (p_ == nullptr || idx >= p_->m_mdefs.size()) return nullptr; return &p_->m_mdefs[idx];			}
+    MotionDefVec*		motion_defs		() const							{	if (p_ == nullptr) return nullptr; return &p_->m_mdefs;				}
+    CMotionDef*			motion_def		(u16 idx) const					{	if (p_ == nullptr || idx >= p_->m_mdefs.size()) return nullptr; return &p_->m_mdefs[idx];			}
 	const anim_notify_prefetched* motion_notify(u16 idx, u16 bone) const
 	{
 		VERIFY(p_);

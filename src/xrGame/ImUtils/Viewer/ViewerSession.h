@@ -22,6 +22,7 @@
 
 #include "../../../xrEngine/LevelResources.h"
 #include "../../../xrEngine/XR_IOConsole.h"
+#include "../../../xrEngine/IInputReceiver.h"
 #include "../../../xrEngine/pure.h"
 #include "../../HUDManager.h"
 #include "../../../xrEngine/Engine.h"
@@ -36,6 +37,7 @@
 #include "../../Sandbox/EmbeddedLevelResources.h"
 #include "ViewerEditor.h"
 #include "ViewerSceneStorage.h"
+#include "ViewerTopBar.h"
 #include "ViewerUpstreamRegression.h"
 #include "../../../xrUI/UICursor.h"
 
@@ -98,6 +100,16 @@ namespace ImUtils::Viewer
 		char HeightmapPath[256] = {};
 		char PrebuiltLevel[64] = {};
 		bool ShowScenePicker = false;
+		SViewerShortcutSet Shortcuts[5] = {};
+		u32 ShortcutSetsLoaded = 0;
+		int ShortcutCapture = -1;
+		bool ShortcutCaptureSeen = false;
+		bool ShortcutDown[size_t(EViewerShortcutAction::Count)] = {};
+		u32 ShortcutFrame = u32(-1);
+		bool SettingsRequested = false;
+		bool SettingsOpen = false;
+		bool ModalCaptureActive = false;
+		bool SimulationCursorOwned = false;
 
 		void SyncToPreset()
 		{
@@ -119,6 +131,7 @@ namespace ImUtils::Viewer
 		StopSession,
 		SpawnSection,     // Section
 		SpawnActor,
+		SetSimulation,
 		SetPatrolPaths,   // BoolValue
 		SetResource,      // IntValue - ELevelResource bit index; BoolValue - load or unload
 		SetRenderPass,    // Section - pass name; BoolValue - enabled
@@ -295,7 +308,9 @@ namespace ImUtils::Viewer
 		bool Hovered = false;
 		EViewerEditorKind Editor = EViewerEditorKind::LevelSandbox;
 		string_path Control = {};
+		string_path FollowUpControl = {};
 		string_path Window = {};
+		bool TopBarAction = false;
 		Fvector2 Center = {};
 		Fvector2 QueuedPointer = {};
 		bool QueuedPointerValid = false;
@@ -352,8 +367,15 @@ namespace ImUtils::Viewer
 		bool Active = false;
 		bool Passed = true;
 		bool RestoreCapture = false;
+		bool RestoreHiddenWindow = false;
+		bool ActorRequested = false;
 		bool FixtureItemSpawned = false;
 		bool FixtureItemReady = false;
+		s32 WindowX = 0;
+		s32 WindowY = 0;
+		s32 WindowWidth = 0;
+		s32 WindowHeight = 0;
+		Fvector2 OriginalPointer = {};
 		u16 FixtureItemId = u16(-1);
 		u32 Stage = 0;
 		u32 Wait = 0;
@@ -363,6 +385,57 @@ namespace ImUtils::Viewer
 		Frect ClickBounds = {};
 		Fvector2 ClickPosition = {};
 		shared_str PreviousTab;
+	};
+
+	struct SViewerTopBarTestState
+	{
+		bool Active = false;
+		bool RestoreCapture = false;
+		Fvector2 OriginalPointer = {};
+		s32 WindowX = 0;
+		s32 WindowY = 0;
+		s32 WindowWidth = 0;
+		s32 WindowHeight = 0;
+		bool RestoreHiddenWindow = false;
+		bool ShortcutBound = false;
+		bool ShortcutRestored = false;
+		bool Animated = false;
+		bool ModeStarted = false;
+		bool ModeStopConfirmed = false;
+		bool AiSpawnConfirmed = false;
+		float AnimationTime = -1.f;
+		u32 Stage = 0;
+		u32 StageStartMs = 0;
+		u32 Wait = 0;
+		u32 EditorIndex = 0;
+		u32 ModelIndex = 0;
+		string_path ScenePath = {};
+	};
+
+	namespace ViewerUiTestsDetail
+	{
+		void QueueKey(SDL_Scancode key, bool down);
+	}
+
+	struct SViewerInputIsolationTestState
+	{
+		bool Active = false;
+		bool RestoreCapture = false;
+		bool RestoreHiddenWindow = false;
+		u32 Stage = 0;
+		u32 Wait = 0;
+		u32 StageStartMs = 0;
+		s32 WindowX = 0;
+		s32 WindowY = 0;
+		s32 WindowWidth = 0;
+		s32 WindowHeight = 0;
+		Fvector2 OriginalPointer = {};
+		Fvector PrimaryOrigin = {};
+		Fvector ViewerOrigin = {};
+		float PrimaryDelta = 0.f;
+		float ViewerDelta = 0.f;
+		s32 QuickSaveBefore = 0;
+		s32 QuickSaveAfter = 0;
 	};
 
 	struct SViewerLifecycleTestState
@@ -657,12 +730,15 @@ namespace ImUtils::Viewer
 		bool IsActive() const; // fully started (Active state && HasLevel)
 		void StartLifecycleTest(const char* args);
 		void StartViewerFlowTest();
+		void StartViewerTopBarTest();
+		void StartViewerInputIsolationTest(const char* args = nullptr);
 		void StartPatrolSoakTest(const char* args);
 		void StartSimulationStressTest(const char* args);
 		void OpenSavedScenes(const char* folder);
 		void DrawSavedScenes();
+		CViewerSceneStorage& Scenes() { return SceneBrowser; }
 		float FrameDeltaSeconds() const { return TickDeltaSeconds; }
-		void UiProbeStart(const char* control, const char* windowName = nullptr);
+		void UiProbeStart(const char* control, const char* windowName = nullptr, const char* parentControl = nullptr);
 		void UiProbeObserve(const char* control, bool activated);
 		bool UiProbeActive() const { return Lifecycle.Ui.Active; }
 #if defined(IXRAY_UNIT_TEST)
@@ -759,6 +835,8 @@ namespace ImUtils::Viewer
 		void VerifyPairNow(int attempt);
 		void TickLifecycleTest();
 		void TickViewerFlowTest();
+		void TickViewerTopBarTest();
+		void TickViewerInputIsolationTest();
 		void TickAssetTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
@@ -792,6 +870,8 @@ namespace ImUtils::Viewer
 		CViewerUpstreamRegression UpstreamRegression;
 		SViewerLifecycleTestState Lifecycle;
 		SViewerFlowTestState FlowTest;
+		SViewerTopBarTestState TopBarTest;
+		SViewerInputIsolationTestState InputIsolationTest;
 		SViewerPatrolSoakState PatrolSoak;
 		SViewerSimulationStressState SimulationStress;
 		ALife::_OBJECT_ID PrimaryNpcId = ALife::INVALID_OBJECT_ID;
@@ -820,6 +900,30 @@ namespace ImUtils::Viewer
 			u32 PreviousTickMs = 0;
 			float TickDeltaSeconds = 0.f;
 
+		class CExclusiveInput final : public IInputReceiver
+		{
+		public:
+			CViewerSession* Owner = nullptr;
+			IInputReceiver* Receiver() const;
+			bool IR_WantKeyChords() override;
+			void IR_OnMousePress(int button) override;
+			void IR_OnMouseRelease(int button) override;
+			void IR_OnMouseHold(int button) override;
+			void IR_OnMouseWheel(int direction) override;
+			void IR_OnMouseMove(int x, int y) override;
+			void IR_OnMouseStop(int x, int y) override;
+			void IR_OnKeyboardPress(int key) override;
+			void IR_OnKeyboardRelease(int key) override;
+			void IR_OnKeyboardHold(int key) override;
+			void IR_GamepadUpdateStick(int id, Fvector2 value) override;
+			void IR_GamepadKeyPress(int id) override;
+			void IR_GamepadKeyRelease(int id) override;
+			void IR_GamepadKeyHold(int id) override;
+			void IR_OnGyroscopeMove(Fvector3 value) override;
+			void IR_OnTouchpadMove(Fvector2 value) override;
+		};
+		CExclusiveInput ExclusiveInput;
+		void ReleaseExclusiveInput();
 		bool CapturedKeys[SDL_SCANCODE_COUNT] = {};
 		bool CapturedMouse[3] = {};
 		SUICursorState CursorState;

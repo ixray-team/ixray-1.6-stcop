@@ -99,8 +99,120 @@ namespace ImUtils::Viewer
 		CViewerEditor::OnExit(session);
 	}
 
+	bool CViewerOgfEditor::CanSimulate() const
+	{
+		IRenderVisual* visual = Preview != nullptr ? Preview->Visual() : nullptr;
+		IKinematicsAnimated* animated = visual != nullptr ? visual->dcast_PKinematicsAnimated() : nullptr;
+		if (animated == nullptr)
+			return false;
+		for (u16 slot = 0; slot < animated->LL_MotionsSlotCount(); ++slot)
+		{
+			const MotionDefVec* definitions = animated->LL_MotionsSlot(slot).motion_defs();
+			if (definitions != nullptr && !definitions->empty())
+				return true;
+		}
+		return false;
+	}
+
+	float CViewerOgfEditor::AnimationTimeForTest() const
+	{
+		IRenderVisual* visual = Preview != nullptr ? Preview->Visual() : nullptr;
+		IKinematicsAnimated* animated = visual != nullptr ? visual->dcast_PKinematicsAnimated() : nullptr;
+		if (!AnimationPlaying || animated == nullptr || AnimationPartition == BI_NONE || animated->LL_PartBlendsCount(AnimationPartition) == 0)
+			return -1.f;
+		const CBlend* blend = animated->LL_PartBlend(AnimationPartition, 0);
+		return blend != nullptr ? blend->timeCurrent : -1.f;
+	}
+
+	void CViewerOgfEditor::SetSimulating(CViewerSession& session, bool enabled)
+	{
+		IRenderVisual* visual = Preview != nullptr ? Preview->Visual() : nullptr;
+		IKinematicsAnimated* animated = visual != nullptr ? visual->dcast_PKinematicsAnimated() : nullptr;
+		if (animated == nullptr)
+		{
+			AnimationPlaying = false;
+			return;
+		}
+		if (!enabled)
+		{
+			if (AnimationAllParts)
+			{
+				for (u32 part = 0; part < MAX_PARTS; ++part)
+					animated->LL_CloseCycle(u16(part));
+			}
+			else if (AnimationPartition != BI_NONE)
+				animated->LL_CloseCycle(AnimationPartition);
+			AnimationPartition = BI_NONE;
+			AnimationAllParts = false;
+			AnimationPlaying = false;
+			return;
+		}
+		MotionID motion = AnimationMotionName[0] != 0 ? animated->ID_Cycle_Safe(AnimationMotionName) : MotionID();
+		CMotionDef* definition = motion.valid() && motion.slot < animated->LL_MotionsSlotCount() ? animated->LL_MotionsSlot(motion.slot).motion_def(motion.idx) : nullptr;
+		if (definition == nullptr)
+		{
+			for (u16 slot = 0; slot < animated->LL_MotionsSlotCount(); ++slot)
+			{
+				definition = animated->LL_MotionsSlot(slot).motion_def(0);
+				if (definition != nullptr)
+				{
+					motion = MotionID(slot, 0);
+					break;
+				}
+			}
+		}
+		if (definition == nullptr)
+		{
+			Msg("! %s: no playable animation in '%s'", Name(), PreviewPath);
+			AnimationPlaying = false;
+			return;
+		}
+		AnimationAllParts = definition->bone_or_part == BI_NONE;
+		AnimationPartition = definition->bone_or_part;
+		AnimationMotion = motion;
+		animated->LL_PlayCycle(AnimationPartition, motion, false, 0.1f, 0.1f, 1.f, false, nullptr, nullptr, 0);
+		if (AnimationAllParts)
+		{
+			for (u32 part = 0; part < MAX_PARTS; ++part)
+			{
+				if (animated->LL_PartBlendsCount(u16(part)) != 0)
+				{
+					AnimationPartition = u16(part);
+					break;
+				}
+			}
+		}
+		AnimationPlaying = AnimationPartition != BI_NONE && animated->LL_PartBlendsCount(AnimationPartition) != 0;
+		if (!AnimationPlaying)
+		{
+			Msg("! %s: motion %u/%u created no blends in '%s'", Name(), motion.slot, motion.idx, PreviewPath);
+			AnimationPartition = BI_NONE;
+			AnimationAllParts = false;
+		}
+	}
+
+	void CViewerOgfEditor::DrawTopBarActions(CViewerSession& session)
+	{
+		const bool resetRotation = ImGui::MenuItem("Reset rotation");
+		session.UiProbeObserve("Reset rotation", resetRotation);
+		if (resetRotation)
+			session.RequestEditorCommand(EViewerEditorCommand::Reset, "rotation");
+		if (session.ActivePreset().EditorKind == EViewerEditorKind::MaterialEditor)
+		{
+			const bool apply = ImGui::MenuItem("Apply material");
+			session.UiProbeObserve("Apply", apply);
+			if (apply)
+				session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply");
+			const bool restore = ImGui::MenuItem("Restore original material");
+			session.UiProbeObserve("Restore original material", restore);
+			if (restore)
+				session.RequestEditorCommand(EViewerEditorCommand::Reset, "material");
+		}
+	}
+
 	void CViewerOgfEditor::ReleasePreview(CViewerSession& session)
 	{
+		SetSimulating(session, false);
 #if defined(IXRAY_UNIT_TEST)
 		PrivateVisualValidated = false;
 #endif
@@ -352,6 +464,17 @@ namespace ImUtils::Viewer
 			object->renderable_ROS();
 			object->spatial_move();
 		}
+		if (AnimationPlaying && Preview != nullptr && Preview->Visual() != nullptr)
+		{
+			IKinematicsAnimated* animated = Preview->Visual()->dcast_PKinematicsAnimated();
+			IKinematics* skeleton = Preview->Visual()->dcast_PKinematics();
+			if (animated != nullptr && skeleton != nullptr)
+			{
+				animated->LL_UpdateTracks(session.FrameDeltaSeconds(), false, false);
+				skeleton->CalculateBones_Invalidate();
+				skeleton->CalculateBones(true);
+			}
+		}
 		UpdateOrbitCamera(session);
 	}
 
@@ -455,19 +578,37 @@ namespace ImUtils::Viewer
 		return false;
 	}
 
-	bool CViewerOgfEditor::WriteState(IWriter& state)
+	bool CViewerOgfEditor::WriteModeState(IWriter& state)
 	{
 		state.w_stringZ(PreviewPath);
 		state.w_float(RotationYaw);
 		state.w_float(RotationPitch);
+		state.w_u32(AnimationStateMagic);
+		state.w_u8(AnimationPlaying);
+		state.w_stringZ(AnimationMotionName);
 		return true;
 	}
 
-	bool CViewerOgfEditor::ReadState(IReader& state)
+	bool CViewerOgfEditor::ReadModeState(IReader& state)
 	{
 		state.r_stringZ(PreviewPath, sizeof(PreviewPath));
 		RotationYaw = state.r_float();
 		RotationPitch = state.r_float();
+		AnimationPlaying = false;
+		if (state.elapsed() >= sizeof(u32))
+		{
+			if (state.r_u32() == AnimationStateMagic)
+			{
+				if (state.elapsed() < 2)
+					return false;
+				AnimationPlaying = state.r_u8() != 0;
+				state.r_stringZ(AnimationMotionName, sizeof(AnimationMotionName));
+			}
+			else
+			{
+				state.seek(state.tell() - sizeof(u32));
+			}
+		}
 		return _valid(RotationYaw) && _valid(RotationPitch);
 	}
 
@@ -476,7 +617,9 @@ namespace ImUtils::Viewer
 #if defined(IXRAY_UNIT_TEST)
 		Msg("* [editor-checks] restored OGF yaw=%.8f path='%s'", RotationYaw, History.Path());
 #endif
+		const bool playing = AnimationPlaying;
 		ReplacePreview(session, PreviewPath);
+		SetSimulating(session, playing);
 	}
 
 	void CViewerOgfEditor::DrawEditor(CViewerSession& session)
@@ -485,12 +628,9 @@ namespace ImUtils::Viewer
 			return;
 		ImGui::InputText("OGF path", PreviewPath, sizeof(PreviewPath));
 		if (ImGui::Button("Load model"))
-			session.RequestEditorCommand( EViewerEditorCommand::Load, PreviewPath, 0.f);
-		ImGui::SameLine();
-		const bool resetRotation = ImGui::Button("Reset rotation");
-		session.UiProbeObserve("Reset rotation", resetRotation);
-		if (resetRotation)
-			session.RequestEditorCommand(EViewerEditorCommand::Reset, "rotation", 0.f);
+			session.RequestEditorCommand(EViewerEditorCommand::Load, PreviewPath, 0.f);
+		ImGui::InputText("Animation motion", AnimationMotionName, sizeof(AnimationMotionName));
+		ImGui::TextDisabled("Simulate/F5 uses this named stock animation, or the first motion slot as a fallback.");
 		float yawDegrees = rad2deg(RotationYaw);
 		if (ImGui::DragFloat("Yaw (degrees)", &yawDegrees, 0.25f))
 			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "yaw", yawDegrees);
@@ -516,6 +656,7 @@ namespace ImUtils::Viewer
 		CenterCamera(session, Fvector().set(0.f, 0.f, 0.f), 24.f, -0.8f);
 		session.ViewerState.InspectorSceneFlags.set(LevelInspector::ESF_DRAW_L_GRID | LevelInspector::ESF_DRAW_W_GRID | LevelInspector::ESF_DRAW_AI_PATHS, true);
 		session.ViewerState.InspectorWaypointMode = int(LevelInspector::EWAYPOINT_INFO::EWI_ALL);
+		CViewerEditor::OnSessionReady(session);
 	}
 
 	void CViewerAiEditor::TickEditor(CViewerSession& session)
@@ -643,12 +784,9 @@ namespace ImUtils::Viewer
 		return false;
 	}
 
-	void CViewerAiEditor::DrawEditor(CViewerSession& session)
+	void CViewerAiEditor::DrawTopBarActions(CViewerSession& session)
 	{
-		if (!ImGui::CollapsingHeader("AI test", ImGuiTreeNodeFlags_DefaultOpen))
-			return;
-		ImGui::Text("AI-map: %s", session.GetState().AiMapPresent ? "available" : "not loaded");
-		const bool spawnStalker = ImGui::Button("Spawn stalker");
+		const bool spawnStalker = ImGui::MenuItem("Spawn stalker");
 		session.UiProbeObserve("Spawn stalker", spawnStalker);
 		if (spawnStalker)
 		{
@@ -657,26 +795,29 @@ namespace ImUtils::Viewer
 			xr_strcpy(request.Section, "stalker");
 			session.PushRequest(request);
 		}
-		ImGui::SameLine();
-		if (ImGui::Button("Spawn dog"))
+		if (ImGui::MenuItem("Spawn dog"))
 		{
 			SViewerRequest request;
 			request.Type = EViewerRequest::SpawnSection;
 			xr_strcpy(request.Section, "m_dog_e");
 			session.PushRequest(request);
 		}
-		bool wander = Wander;
-		if (ImGui::Checkbox("Wander using native movement requests", &wander))
-			session.RequestEditorCommand(wander ? EViewerEditorCommand::Play : EViewerEditorCommand::Stop);
+		if (ImGui::MenuItem("Move last spawned stalker"))
+			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "destination", float(Destination));
+	}
+
+	void CViewerAiEditor::DrawEditor(CViewerSession& session)
+	{
+		if (!ImGui::CollapsingHeader("AI test", ImGuiTreeNodeFlags_DefaultOpen))
+			return;
+		ImGui::Text("AI-map: %s", session.GetState().AiMapPresent ? "available" : "not loaded");
 		ImGui::InputInt("Destination node", reinterpret_cast<int*>(&Destination));
-		if (ImGui::Button("Move last spawned stalker"))
-			session.RequestEditorCommand( EViewerEditorCommand::SetParameter, "destination", float(Destination));
 		TestActorId = ALife::_OBJECT_ID(session.GetState().LastSpawnedId);
 		if (Probe.DeadlineMs != 0)
 			ImGui::Text("Navigation probe: %.1f s remaining", Probe.DeadlineMs > Device.dwTimeGlobal ? float(Probe.DeadlineMs - Device.dwTimeGlobal) * 0.001f : 0.f);
 		else if (Probe.Completed)
 			ImGui::Text("Navigation: %s; %.2f m; vertex %u", Probe.Passed ? "PASS" : "FAIL", Probe.Distance, Probe.ClosestVertex);
-		ImGui::TextDisabled("The stock Level Inspector renders the session-local AI-map and patrol paths.");
+		ImGui::TextDisabled("Spawn and navigation commands are in Actions. Simulate toggles the existing native Wander driver.\nThe stock Level Inspector renders the session-local AI-map and patrol paths.");
 	}
 
 	xr_unique_ptr<IViewerMode> CreateViewerEditor(EViewerEditorKind kind)

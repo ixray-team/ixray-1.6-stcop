@@ -105,6 +105,8 @@ private:
 	Fvector2 Touchpad = {0, 0};
 
 	xr_vector<IInputReceiver*>	cbStack;
+	IInputReceiver*				ExclusiveReceiver = nullptr;
+	IInputReceiver&				RouteReceiver();
 
 	struct SKeyRoute
 	{
@@ -155,6 +157,9 @@ public:
 
 	void						iCapture					( IInputReceiver *pc );
 	void						iRelease					( IInputReceiver *pc );
+	void						SetExclusiveInputReceiver	( IInputReceiver* receiver );
+	IInputReceiver*				ExclusiveInputReceiver		() const { return ExclusiveReceiver; }
+	void						ReleaseInputForCapture		();
 	bool						iGetAsyncGamepadKeyState	( int dik );
 	bool						iGetAsyncKeyState			( int dik );
 	bool						iGetAsyncBtnState			( int btn );

@@ -2,6 +2,7 @@
 #include "ViewerSceneStorage.h"
 #include "ViewerSession.h"
 #include "../../xrEngine/Render.h"
+#include "../../../xrEngine/ImGuiManager.h"
 #include "../../../xrCore/FS_internal.h"
 
 #include <filesystem>
@@ -100,7 +101,7 @@ bool ReadPresetFields(IReader& reader, SViewerPreset& preset)
 	preset.Role = EViewerRole::Standalone;
 	preset.RemoteServer = nullptr;
 	return u32(terrain.Kind) <= u32(Sandbox::ETerrainKind::PrebuiltLevel) && u32(terrain.Analytic) <= u32(Sandbox::EAnalyticPreset::Steps) &&
-		   u32(preset.EditorKind) <= u32(EViewerEditorKind::MaterialEditor) && preset.EditorKind != EViewerEditorKind::AiEditor && _valid(terrain.Size) && terrain.Size >= 16.f && terrain.Size <= 4096.f &&
+		   u32(preset.EditorKind) <= u32(EViewerEditorKind::MaterialEditor) && _valid(terrain.Size) && terrain.Size >= 16.f && terrain.Size <= 4096.f &&
 		   _valid(terrain.Cell) && terrain.Cell >= 0.25f && terrain.Cell <= 16.f && _valid(terrain.Amplitude) && _valid(terrain.Frequency) && _valid(terrain.HeightScale) &&
 		   preset.Memory.GpuBytes >= 64u * 1024u && preset.Memory.GpuBytes <= 512u * 1024u * 1024u && preset.Memory.CpuBytes >= 1024u && preset.Memory.CpuBytes <= 16u * 1024u * 1024u;
 }
@@ -140,6 +141,70 @@ void MakePath(const char* folder, const xr_string& name, const char* extension, 
 	const xr_string relative = xr_string(folder) + "\\scenes\\" + name + extension;
 	FS.update_path(result, _app_data_root_, relative.c_str());
 }
+IRHISurface* LoadPreviewTexture(const char* path)
+{
+	auto failure = [path](const char* reason)
+	{
+		Msg("! Saved scene preview: %s '%s'", reason, path);
+		return static_cast<IRHISurface*>(nullptr);
+	};
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(path, error) || error)
+		return failure("cannot access");
+	CFileReader file(path);
+	if (file.length() < 54 || file.r_u8() != 'B' || file.r_u8() != 'M')
+		return failure("unsupported BMP signature");
+	file.seek(10);
+	const u32 dataOffset = file.r_u32();
+	const u32 dibBytes = file.r_u32();
+	file.seek(18);
+	const s32 width = file.r_s32();
+	const s32 signedHeight = file.r_s32();
+	file.seek(26);
+	const u16 planes = file.r_u16();
+	const u16 bits = file.r_u16();
+	const u32 compression = file.r_u32();
+	const u64 height = signedHeight < 0 ? u64(-s64(signedHeight)) : u64(signedHeight);
+	if (dibBytes < 40 || width <= 0 || height == 0 || u64(width) * height > 16u * 1024u * 1024u || planes != 1 || bits != 24 || compression != 0 || u64(dataOffset) < 14ull + dibBytes)
+	{
+		Msg("! Saved scene preview: bytes=%lld offset=%u dib=%u size=%d x %d planes=%u bits=%u compression=%u", (long long)file.length(), dataOffset, dibBytes, width, signedHeight, planes, bits, compression);
+		return failure("unsupported BMP layout");
+	}
+	const u64 rowPitch = (u64(width) * 3 + 3) & ~3ull;
+	const u64 imageBytes = rowPitch * height;
+	if (u64(dataOffset) > u64(file.length()) || imageBytes > u64(file.length()) - dataOffset)
+		return failure("truncated BMP pixels");
+	if (GRHI == nullptr)
+		return failure("RHI is not initialized");
+	xr_vector<u8> pixels;
+	pixels.resize(size_t(width) * height * 4);
+	for (u32 y = 0; y < u32(height); ++y)
+	{
+		file.seek(dataOffset + (signedHeight < 0 ? y : u32(height) - y - 1) * rowPitch);
+		for (s32 x = 0; x < width; ++x)
+		{
+			const u8 blue = file.r_u8();
+			const u8 green = file.r_u8();
+			const u8 red = file.r_u8();
+			const size_t offset = (size_t(y) * width + x) * 4;
+			pixels[offset] = red;
+			pixels[offset + 1] = green;
+			pixels[offset + 2] = blue;
+			pixels[offset + 3] = 255;
+		}
+	}
+	RHISubResource resource;
+	resource.Data = pixels.data();
+	resource.DataSize = width * 4;
+	resource.Width = u32(width);
+	resource.Height = u32(height);
+	resource.RowPitch = width * 4;
+	resource.DepthPitch = width * u32(height) * 4;
+	resource.TextureFormat = ERHI_FORMAT::R8G8B8A8_UNORM;
+	RHITextureDesc description(u32(width), u32(height), ERHI_FORMAT::R8G8B8A8_UNORM);
+	description.BindFlags = ERHI_BIND_FLAG::SHADER_RESOURCE;
+	return GRHI->CreateTexture2D(description, resource);
+}
 } // namespace ViewerSceneDetail
 
 CViewerSceneStorage::~CViewerSceneStorage()
@@ -165,9 +230,11 @@ const char* CViewerSceneStorage::Folder(EViewerEditorKind kind)
 {
 	switch (kind)
 	{
+		case EViewerEditorKind::LevelSandbox: return "level_sandbox";
 		case EViewerEditorKind::OgfPreview: return "ogf_viewer";
 		case EViewerEditorKind::MaterialEditor: return "material_editor";
 		case EViewerEditorKind::ParticleEditor: return "particle_editor";
+		case EViewerEditorKind::AiEditor: return "ai_editor";
 		default: return nullptr;
 	}
 }
@@ -197,6 +264,8 @@ void CViewerSceneStorage::Refresh(const char* folder)
 		}
 		SViewerSavedScene scene;
 		scene.Name = entry.path().stem().string().c_str();
+		const auto modified = entry.last_write_time(error).time_since_epoch();
+		scene.ModifiedTime = error ? 0 : u64(std::max<s64>(0, std::chrono::duration_cast<std::chrono::seconds>(modified).count()));
 		xr_strcpy(scene.Scene, entry.path().string().c_str());
 		std::filesystem::path historyPath = entry.path();
 		historyPath.replace_extension(".history");
@@ -207,7 +276,11 @@ void CViewerSceneStorage::Refresh(const char* folder)
 		Scenes.push_back(scene);
 	}
 	std::sort(Scenes.begin(), Scenes.end(), [](const SViewerSavedScene& left, const SViewerSavedScene& right)
-			  { return _stricmp(left.Name.c_str(), right.Name.c_str()) < 0; });
+	{
+		if (left.ModifiedTime != right.ModifiedTime)
+			return left.ModifiedTime > right.ModifiedTime;
+		return _stricmp(left.Name.c_str(), right.Name.c_str()) < 0;
+	});
 	if (!Scenes.empty())
 	{
 		Select(Scenes.front());
@@ -349,18 +422,95 @@ bool CViewerSceneStorage::Save(CViewerSession& session, const char* folder, cons
 
 void CViewerSceneStorage::Select(const SViewerSavedScene& scene)
 {
+	if (Selected == scene.Scene)
+		return;
 	ReleasePreview();
 	Selected = scene.Scene;
-	if (!std::filesystem::is_regular_file(scene.Preview) || Render == nullptr)
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(scene.Preview, error) || Render == nullptr)
+		return;
+	PreviewSurface = ViewerSceneDetail::LoadPreviewTexture(scene.Preview);
+	if (PreviewSurface == nullptr)
+		Msg("! Saved scenes: cannot decode viewport preview '%s'", scene.Preview);
+	if (PreviewSurface != nullptr)
+		PreviewView = GRHI->CreateShaderResourceView(PreviewSurface, nullptr);
+}
+
+void CViewerSceneStorage::DrawPreviewTooltip() const
+{
+	if (PreviewView == nullptr || PreviewView->GetRawSRV() == nullptr || !ImGui::BeginTooltip())
+		return;
+	ImGui::Image(PreviewView->GetRawSRV(), ImVec2(320.f, 220.f));
+	ImGui::TextDisabled("Captured from this scene's viewport.");
+	ImGui::EndTooltip();
+}
+
+bool CViewerSceneStorage::OpenSelected(CViewerSession& session)
+{
+	SViewerRequest request;
+	request.Type = EViewerRequest::StartSession;
+	if (Selected.empty() || !ReadPreset(Selected.c_str(), request.Preset, u32(-1)))
 	{
+		Msg("! Saved scenes: '%s' is not a valid scene", Selected.c_str());
+		return false;
+	}
+	const EViewerEditorKind requestedKind = session.GetWindowState().Preset.EditorKind;
+	if (request.Preset.EditorKind != requestedKind)
+	{
+		Msg("! Saved scenes: '%s' belongs to editor %u, requested %u; starting a new scene of the requested type", Selected.c_str(), u32(request.Preset.EditorKind), u32(requestedKind));
+		request.Preset.EditorKind = requestedKind;
+		request.Preset.SceneFile.clear();
+	}
+	else
+	{
+		request.Preset.SceneFile = Selected;
+		Msg("* Saved scenes: restoring '%s' for editor %u", Selected.c_str(), u32(requestedKind));
+	}
+	session.GetWindowState().Preset = request.Preset;
+	session.GetWindowState().ShowScenePicker = false;
+	session.ViewerState.RequestedEditorKind = request.Preset.EditorKind;
+	session.ViewerState.StartRequested = session.PushRequest(request);
+	ImGui::CloseCurrentPopup();
+	return session.ViewerState.StartRequested;
+}
+
+void CViewerSceneStorage::DrawOpenRecent(CViewerSession& session)
+{
+	if (Scenes.empty())
+	{
+		Refresh(Folder(session.ActivePreset().EditorKind));
+		OpenRequested = false;
+	}
+	if (Scenes.empty())
+	{
+		ImGui::TextDisabled("No saved scenes");
 		return;
 	}
-	u32 bytes = 0;
-	PreviewSurface = Render->load_texture(scene.Preview, bytes);
-	if (PreviewSurface != nullptr)
+	for (const SViewerSavedScene& scene : Scenes)
 	{
-		PreviewView = GRHI->CreateShaderResourceView(PreviewSurface, nullptr);
+		ImGui::PushID(scene.Scene);
+		const bool activated = ImGui::MenuItem(scene.Name.c_str());
+		session.UiProbeObserve("Open recent entry", activated);
+		if (ImGui::IsItemHovered())
+		{
+			Select(scene);
+			DrawPreviewTooltip();
+			session.UiProbeObserve("Recent scene preview", false);
+		}
+		if (activated)
+		{
+			Select(scene);
+			OpenSelected(session);
+		}
+		ImGui::PopID();
 	}
+}
+
+void CViewerSceneStorage::InvalidateRecent()
+{
+	Scenes.clear();
+	Selected.clear();
+	ReleasePreview();
 }
 
 void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
@@ -372,9 +522,7 @@ void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
 	}
 	ImGui::SetNextWindowSize(ImVec2(720.f, 440.f), ImGuiCond_Appearing);
 	if (!ImGui::BeginPopupModal("Saved scenes", nullptr, ImGuiWindowFlags_NoSavedSettings))
-	{
 		return;
-	}
 	const bool newScene = ImGui::Button("New scene");
 	session.UiProbeObserve("New scene", newScene);
 	if (newScene)
@@ -388,9 +536,12 @@ void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::SameLine();
-	if (ImGui::Button("Cancel"))
+	const bool cancel = ImGui::Button("Cancel");
+	session.UiProbeObserve("Cancel", cancel);
+	if (cancel)
 	{
 		session.GetWindowState().ShowScenePicker = false;
+		GImGUIManager->SetCaptureInputs(!session.GetWindowState().SimulationCursorOwned);
 		ImGui::CloseCurrentPopup();
 	}
 	ImGui::Separator();
@@ -398,55 +549,22 @@ void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
 	for (const SViewerSavedScene& scene : Scenes)
 	{
 		if (ImGui::Selectable(scene.Name.c_str(), Selected == scene.Scene))
-		{
 			Select(scene);
-		}
 	}
 	ImGui::EndChild();
 	ImGui::SameLine();
 	ImGui::BeginChild("SavedScenePreview", ImVec2(0.f, 300.f), true);
 	if (PreviewView != nullptr && PreviewView->GetRawSRV() != nullptr)
-	{
 		ImGui::Image(PreviewView->GetRawSRV(), ImVec2(320.f, 220.f));
-	}
 	else
-	{
 		ImGui::TextDisabled("This scene has no readable preview.");
-	}
 	ImGui::TextDisabled("The scene includes its configuration and complete history.");
 	ImGui::EndChild();
 	ImGui::BeginDisabled(Selected.empty());
 	const bool openSelected = ImGui::Button("Open selected scene");
 	session.UiProbeObserve("Open selected scene", openSelected);
 	if (openSelected)
-	{
-		SViewerRequest request;
-		request.Type = EViewerRequest::StartSession;
-		if (ReadPreset(Selected.c_str(), request.Preset, u32(-1)))
-		{
-			const EViewerEditorKind RequestedKind = session.GetWindowState().Preset.EditorKind;
-			if (request.Preset.EditorKind != RequestedKind)
-			{
-				Msg("! Saved scenes: '%s' belongs to editor %u, requested %u; starting a new scene of the requested type", Selected.c_str(), u32(request.Preset.EditorKind), u32(RequestedKind));
-				request.Preset.EditorKind = RequestedKind;
-				request.Preset.SceneFile.clear();
-			}
-			else
-			{
-				request.Preset.SceneFile = Selected;
-				Msg("* Saved scenes: restoring '%s' for editor %u", Selected.c_str(), u32(RequestedKind));
-			}
-			session.GetWindowState().Preset = request.Preset;
-			session.GetWindowState().ShowScenePicker = false;
-			session.ViewerState.RequestedEditorKind = request.Preset.EditorKind;
-			session.ViewerState.StartRequested = session.PushRequest(request);
-			ImGui::CloseCurrentPopup();
-		}
-		else
-		{
-			Msg("! Saved scenes: '%s' is not a valid scene", Selected.c_str());
-		}
-	}
+		OpenSelected(session);
 	ImGui::EndDisabled();
 	ImGui::EndPopup();
 }

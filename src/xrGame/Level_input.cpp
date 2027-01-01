@@ -232,6 +232,11 @@ extern float g_separate_radius;
 #include "../xrEngine/string_table.h"
 #include "HUDManager.h"
 
+namespace ImUtils::Viewer
+{
+	bool ViewerConsumesPrimaryShortcut(int key);
+}
+
 bool CLevel::IR_WantKeyChords()
 {
 	return !CurrentGameUI() || !CurrentGameUI()->TopInputReceiver();
@@ -239,6 +244,8 @@ bool CLevel::IR_WantKeyChords()
 
 void CLevel::IR_OnKeyboardPress	(int key)
 {
+	if (!IsParallel() && ImUtils::Viewer::ViewerConsumesPrimaryShortcut(key))
+		return;
 	auto _curr = get_binded_action(key, agAny);
 	if (PlacementSession && bReady && !IsPrecacheInputBlocked() && ScriptPlacement::Input(*this, ScriptPlacement::Press, key, int(_curr)))
 	{

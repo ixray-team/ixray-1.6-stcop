@@ -1003,6 +1003,7 @@ void CViewerSession::OpenSavedScenes(const char* folder)
 	SceneBrowser.Refresh(folder);
 	SceneBrowser.Open();
 	WindowState.ShowScenePicker = true;
+	GImGUIManager->SetCaptureInputs(true);
 }
 
 void CViewerSession::DrawSavedScenes()
@@ -1148,6 +1149,15 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 			return;
 		}
 		SpawnActorNow();
+		break;
+	case EViewerRequest::SetSimulation:
+		if (RetryRequestWhileUnavailable(request))
+			return;
+		{
+			CLevelSlotGuard guard(this, GetLevel(), ViewerState.Primary);
+			if (Mode() != nullptr)
+				Mode()->SetSimulating(*this, request.BoolValue);
+		}
 		break;
 	case EViewerRequest::SetRenderPass:
 		SetRenderPassNow(request.Section, request.BoolValue);
@@ -1360,6 +1370,8 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 		}
 		break;
 	case EViewerRequest::SetSimulationPaused:
+		if (request.BoolValue && Mode() != nullptr)
+			Mode()->SetSimulating(*this, false);
 		ViewerState.SimulationPaused = request.BoolValue;
 		ViewerState.InputCapture = false;
 		UpdateGameInput();
@@ -1739,6 +1751,7 @@ void CViewerSession::HandleStop(bool cancelRequests)
 	UpstreamRegression.Abort(*this);
 	RestoreHudProbeState();
 #endif
+	ReleaseExclusiveInput();
 	ViewerState.StartRequested = false;
 	PendingFontQueue.Reset();
 	if (cancelRequests)
@@ -1746,8 +1759,16 @@ void CViewerSession::HandleStop(bool cancelRequests)
 	if (ModeInstance != nullptr)
 	{
 		CLevelSlotGuard guard(this, GetLevel(), ViewerState.Primary);
+		ModeInstance->SetSimulating(*this, false);
 		ModeInstance->OnExit(*this);
 	}
+	WindowState.SettingsRequested = false;
+	WindowState.SettingsOpen = false;
+	WindowState.ShortcutCapture = -1;
+	WindowState.SimulationCursorOwned = false;
+	if (GImGUIManager != nullptr)
+		GImGUIManager->SetExclusiveMouseCapture(false);
+	SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, false);
 	if (ViewerState.Session == EViewerSessionState::Idle)
 	{
 		ModeInstance.reset();
@@ -2222,6 +2243,8 @@ void CViewerSession::TickInternal()
 		Console->Execute("main_menu on");
 	}
 	UiProbeTick();
+	TickViewerTopBarTest();
+	TickViewerInputIsolationTest();
 	TickLifecycleTest();
 	TickPatrolSoakTest();
 	TickSimulationStressTest();
@@ -2507,10 +2530,194 @@ void CViewerSession::BeginActorMovementTest(bool) {}
 void CViewerSession::UpdateActorMovementTest() {}
 #endif
 
+IInputReceiver* CViewerSession::CExclusiveInput::Receiver() const
+{
+	return Owner != nullptr && Owner->SessionLevel != nullptr ? &ViewerSessionDetail::SessionInputReceiver(*Owner->SessionLevel) : nullptr;
+}
+
+bool CViewerSession::CExclusiveInput::IR_WantKeyChords()
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	return receiver != nullptr && receiver->IR_WantKeyChords();
+}
+
+void CViewerSession::CExclusiveInput::IR_OnKeyboardPress(int key)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr)
+		return;
+	if (key >= 0 && key < SDL_SCANCODE_COUNT && ViewerShortcutConsumesKey(*Owner, u32(key)))
+		return;
+	if (key >= 0 && key < SDL_SCANCODE_COUNT)
+	{
+		if (Owner->CapturedKeys[key])
+			return;
+		Owner->CapturedKeys[key] = true;
+	}
+	receiver->IR_OnKeyboardPress(key);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnKeyboardHold(int key)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr)
+		return;
+	if (key >= 0 && key < SDL_SCANCODE_COUNT && ViewerShortcutConsumesKey(*Owner, u32(key)))
+		return;
+	if (key >= 0 && key < SDL_SCANCODE_COUNT)
+	{
+		if (!Owner->CapturedKeys[key])
+			receiver->IR_OnKeyboardPress(key);
+		Owner->CapturedKeys[key] = true;
+	}
+	receiver->IR_OnKeyboardHold(key);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnKeyboardRelease(int key)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr)
+		return;
+	if (key >= 0 && key < SDL_SCANCODE_COUNT)
+	{
+		if (!Owner->CapturedKeys[key])
+			return;
+		Owner->CapturedKeys[key] = false;
+	}
+	receiver->IR_OnKeyboardRelease(key);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMousePress(int button)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr || button < 0 || button >= std::size(Owner->CapturedMouse) || Owner->CapturedMouse[button])
+		return;
+	Owner->CapturedMouse[button] = true;
+	receiver->IR_OnMousePress(button);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMouseHold(int button)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr || button < 0 || button >= std::size(Owner->CapturedMouse))
+		return;
+	if (!Owner->CapturedMouse[button])
+		IR_OnMousePress(button);
+	receiver->IR_OnMouseHold(button);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMouseRelease(int button)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	IInputReceiver* receiver = Receiver();
+	if (receiver == nullptr || Owner == nullptr || button < 0 || button >= std::size(Owner->CapturedMouse) || !Owner->CapturedMouse[button])
+		return;
+	Owner->CapturedMouse[button] = false;
+	receiver->IR_OnMouseRelease(button);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMouseWheel(int direction)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_OnMouseWheel(direction);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMouseMove(int x, int y)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_OnMouseMove(x, y);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnMouseStop(int x, int y)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_OnMouseStop(x, y);
+}
+
+void CViewerSession::CExclusiveInput::IR_GamepadUpdateStick(int id, Fvector2 value)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_GamepadUpdateStick(id, value);
+}
+
+void CViewerSession::CExclusiveInput::IR_GamepadKeyPress(int id)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_GamepadKeyPress(id);
+}
+
+void CViewerSession::CExclusiveInput::IR_GamepadKeyRelease(int id)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_GamepadKeyRelease(id);
+}
+
+void CViewerSession::CExclusiveInput::IR_GamepadKeyHold(int id)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_GamepadKeyHold(id);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnGyroscopeMove(Fvector3 value)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_OnGyroscopeMove(value);
+}
+
+void CViewerSession::CExclusiveInput::IR_OnTouchpadMove(Fvector2 value)
+{
+	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
+	if (IInputReceiver* receiver = Receiver(); receiver != nullptr)
+		receiver->IR_OnTouchpadMove(value);
+}
+
+void CViewerSession::ReleaseExclusiveInput()
+{
+	CLevelSlotGuard guard(this, SessionLevel, ViewerState.Primary);
+	if (pInput != nullptr && pInput->ExclusiveInputReceiver() == &ExclusiveInput)
+		pInput->SetExclusiveInputReceiver(nullptr);
+	IInputReceiver* receiver = SessionLevel != nullptr ? &ViewerSessionDetail::SessionInputReceiver(*SessionLevel) : nullptr;
+	for (u32 key = 0; key < std::size(CapturedKeys); ++key)
+	{
+		if (receiver != nullptr && CapturedKeys[key])
+			receiver->IR_OnKeyboardRelease(key);
+		CapturedKeys[key] = false;
+	}
+	for (u32 button = 0; button < std::size(CapturedMouse); ++button)
+	{
+		if (receiver != nullptr && CapturedMouse[button])
+			receiver->IR_OnMouseRelease(button);
+		CapturedMouse[button] = false;
+	}
+}
+
 void CViewerSession::UpdateGameInput()
 {
+	ExclusiveInput.Owner = this;
 	if (ViewerState.Primary || !IsActive() || SessionLevel == nullptr)
+	{
+		ReleaseExclusiveInput();
 		return;
+	}
+	if (Console != nullptr && Console->bVisible)
+	{
+		ReleaseExclusiveInput();
+		return;
+	}
 
 	IInputReceiver& input = ViewerSessionDetail::SessionInputReceiver(*SessionLevel);
 	GetUICursor().SetViewportMapping(ViewerState.ViewportBounds);
@@ -2521,7 +2728,28 @@ void CViewerSession::UpdateGameInput()
 	pInput->iGetMousePosition(pointer);
 	const bool pointerInside = ViewerViewport::Contains(ViewerState.ViewportBounds, pointer);
 	const bool draggingUI = CapturedMouse[0] || CapturedMouse[1] || CapturedMouse[2];
-	const bool capture = GImGUIManager->IsCapturingInputs() && (ViewerState.InputCapture || (modalUI && (pointerInside || draggingUI)));
+	const bool simulationInput = WindowState.SimulationCursorOwned && Mode() != nullptr && Mode()->IsSimulating() && !GImGUIManager->IsCapturingInputs();
+	const bool capture = !WindowState.SettingsOpen && !WindowState.ShowScenePicker && (simulationInput || GImGUIManager->IsCapturingInputs()) && (ViewerState.InputCapture || (modalUI && (pointerInside || draggingUI)));
+	if (capture && simulationInput)
+	{
+		IInputReceiver* receiver = pInput->ExclusiveInputReceiver();
+		if (receiver != nullptr && receiver != &ExclusiveInput)
+			return;
+		if (receiver == nullptr)
+		{
+			{
+				CPrimaryEditorContextGuard primary;
+				pInput->ReleaseInputForCapture();
+			}
+			pInput->SetExclusiveInputReceiver(&ExclusiveInput);
+		}
+	}
+	else
+	{
+		ReleaseExclusiveInput();
+	}
+	if (pInput->ExclusiveInputReceiver() != nullptr)
+		return;
 	if (!capture)
 	{
 		for (u32 key = 0; key < std::size(CapturedKeys); ++key)
@@ -2548,17 +2776,29 @@ void CViewerSession::UpdateGameInput()
 	for (u32 key = 0; key < std::size(CapturedKeys); ++key)
 	{
 		const bool down = pInput->iGetAsyncKeyState(key);
-		if (down && !CapturedKeys[key])
+		const bool viewerShortcut = down && ViewerShortcutConsumesKey(*this, key);
+		if (down && !CapturedKeys[key] && !viewerShortcut)
 			input.IR_OnKeyboardPress(key);
-		if (down)
+		if (down && !viewerShortcut)
 			input.IR_OnKeyboardHold(key);
 		else if (CapturedKeys[key])
 			input.IR_OnKeyboardRelease(key);
-		CapturedKeys[key] = down;
+		CapturedKeys[key] = down && !viewerShortcut;
 	}
 
-	if (modalUI || io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f)
-		input.IR_OnMouseMove(modalUI ? 0 : iFloor(io.MouseDelta.x), modalUI ? 0 : iFloor(io.MouseDelta.y));
+	if (modalUI)
+	{
+		Fvector2 cursor = ViewerViewport::ViewportToClient(pointer, ViewerState.ViewportBounds);
+		clamp(cursor.x, 0.f, UI_BASE_WIDTH);
+		clamp(cursor.y, 0.f, UI_BASE_HEIGHT);
+		GetUICursor().SetViewportMapping(ViewerState.ViewportBounds);
+		GetUICursor().SetUICursorPosition(cursor);
+		gameUI->IR_UIOnMouseMove(0, 0);
+	}
+	else if (io.MouseDelta.x != 0.f || io.MouseDelta.y != 0.f)
+	{
+		input.IR_OnMouseMove(iFloor(io.MouseDelta.x), iFloor(io.MouseDelta.y));
+	}
 
 	for (int button = 0; button < 3; ++button)
 	{

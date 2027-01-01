@@ -42,28 +42,69 @@ void QueueButton(float x, float y, bool pressed)
 	event.button.y = y;
 	SDL_PushEvent(&event);
 }
+void QueueKey(SDL_Scancode key, bool down)
+{
+	SDL_Event event = {};
+	event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+	event.key.windowID = SDL_GetWindowID(g_AppInfo.Window);
+	event.key.scancode = key;
+	event.key.key = SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, false);
+	event.key.down = down;
+	if (down)
+	{
+		switch (key)
+		{
+		case SDL_SCANCODE_LALT: event.key.mod = SDL_KMOD_LALT; break;
+		case SDL_SCANCODE_RALT: event.key.mod = SDL_KMOD_RALT; break;
+		case SDL_SCANCODE_LCTRL: event.key.mod = SDL_KMOD_LCTRL; break;
+		case SDL_SCANCODE_RCTRL: event.key.mod = SDL_KMOD_RCTRL; break;
+		case SDL_SCANCODE_LSHIFT: event.key.mod = SDL_KMOD_LSHIFT; break;
+		case SDL_SCANCODE_RSHIFT: event.key.mod = SDL_KMOD_RSHIFT; break;
+		default: break;
+		}
+	}
+	SDL_PushEvent(&event);
+}
 } // namespace ViewerUiTestsDetail
 
-void CViewerSession::UiProbeStart(const char* control, const char* windowName)
+void CViewerSession::UiProbeStart(const char* control, const char* windowName, const char* parentControl)
 {
+	if (Lifecycle.Active && !TopBarTest.Active && parentControl == nullptr)
+	{
+		if (xr_strcmp(control, "Spawn actor") == 0 || xr_strcmp(control, "Spawn stalker") == 0 || xr_strcmp(control, "Reset rotation") == 0 ||
+			xr_strcmp(control, "Restore original material") == 0 || xr_strcmp(control, "Apply") == 0 || xr_strcmp(control, "Undo") == 0 || xr_strcmp(control, "Redo") == 0 || xr_strcmp(control, "Clear texture") == 0)
+			parentControl = "Actions";
+		else if (xr_strcmp(control, "Save scene") == 0)
+			parentControl = "File";
+		else if (xr_strcmp(control, "Stop") == 0 || xr_strcmp(control, "Play") == 0)
+			control = "Simulate";
+	}
 	const bool ExplicitWindow = windowName != nullptr;
+	const bool topBarAction = parentControl != nullptr || Lifecycle.Ui.FollowUpControl[0] != 0 || (Lifecycle.Active && !TopBarTest.Active && xr_strcmp(control, "Simulate") == 0);
+	if (topBarAction)
+	{
+		WindowState.SettingsRequested = false;
+		WindowState.SettingsOpen = false;
+	}
 	if (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().MouseDown[0])
-	{
 		ViewerUiTestsDetail::QueueButton(ImGui::GetIO().MousePos.x, ImGui::GetIO().MousePos.y, false);
-	}
-	string_path PreviousWindow = {};
-	xr_strcpy(PreviousWindow, Lifecycle.Ui.Window);
+	string_path previousWindow = {};
+	xr_strcpy(previousWindow, Lifecycle.Ui.Window);
 	if (windowName == nullptr && ImGui::GetCurrentContext() != nullptr && ImGui::GetCurrentContext()->NavWindow != nullptr)
-	{
 		windowName = ImGui::GetCurrentContext()->NavWindow->Name;
-	}
 	Lifecycle.Ui = {};
+	Lifecycle.Ui.TopBarAction = topBarAction;
+	if (parentControl != nullptr)
+	{
+		xr_strcpy(Lifecycle.Ui.FollowUpControl, control);
+		control = parentControl;
+	}
 	Lifecycle.Ui.ExplicitWindow = ExplicitWindow;
 	Lifecycle.Ui.Active = true;
 	Lifecycle.Ui.Editor = Lifecycle.ExpectedEditor;
 	Lifecycle.RestoreCapture |= !GImGUIManager->IsCapturingInputs();
 	xr_strcpy(Lifecycle.Ui.Control, control);
-	xr_strcpy(Lifecycle.Ui.Window, windowName != nullptr ? windowName : PreviousWindow);
+	xr_strcpy(Lifecycle.Ui.Window, windowName != nullptr ? windowName : previousWindow);
 	Lifecycle.Ui.WindowSeen = Lifecycle.Ui.Window[0] != 0 && ImGui::FindWindowByName(Lifecycle.Ui.Window) != nullptr;
 }
 
@@ -82,8 +123,8 @@ void CViewerSession::UiProbeHover(const char* control)
 void CViewerSession::UiProbeObserve(const char* control, bool activated)
 {
 	SViewerUiProbeState& probe = Lifecycle.Ui;
-	const bool ScenePicker = WindowState.ShowScenePicker && xr_strcmp(probe.Control, "Open selected scene") == 0;
-	if (!Lifecycle.Active || !probe.Active || probe.Activated || (!ScenePicker && probe.Editor != ActivePreset().EditorKind) || xr_strcmp(probe.Control, control) != 0)
+	const bool ScenePicker = WindowState.ShowScenePicker && (xr_strcmp(probe.Control, "Open selected scene") == 0 || xr_strcmp(probe.Control, "New scene") == 0 || xr_strcmp(probe.Control, "Cancel") == 0);
+	if ((!Lifecycle.Active && !TopBarTest.Active && !InputIsolationTest.Active && !FlowTest.Active) || !probe.Active || probe.Activated || (!ScenePicker && probe.Editor != ActivePreset().EditorKind) || xr_strcmp(probe.Control, control) != 0)
 	{
 		return;
 	}
@@ -144,10 +185,7 @@ void CViewerSession::UiProbeObserve(const char* control, bool activated)
 		probe.Center.x = clampr(probe.Center.x, window->ClipRect.Min.x + 4.f, window->ClipRect.Max.x - 4.f);
 		probe.Center.y = clampr(probe.Center.y, window->ClipRect.Min.y + 4.f, window->ClipRect.Max.y - 4.f);
 	}
-	if (probe.HoverOnly && ImGui::IsItemHovered())
-	{
-		probe.Hovered = true;
-	}
+	probe.Hovered = ImGui::IsItemHovered();
 	probe.RectangleSeen = true;
 	probe.WindowSeen = ImGui::GetCurrentContext()->CurrentWindow != nullptr;
 	if (!probe.ExplicitWindow)
@@ -197,10 +235,18 @@ void CViewerSession::UiProbeTick()
 		GImGUIManager->SetCaptureInputs(false);
 		Lifecycle.RestoreCapture = false;
 	}
-	if (!probe.Active || probe.Activated || ImGui::GetCurrentContext() == nullptr)
+	if (probe.Active && probe.Activated && probe.FollowUpControl[0] != 0)
 	{
+		const xr_string followUp = probe.FollowUpControl;
+		UiProbeStart(followUp.c_str());
 		return;
 	}
+	if (!probe.Active || probe.Activated || ImGui::GetCurrentContext() == nullptr)
+		return;
+	const bool viewerWindowProbe = probe.Window[0] == 0 || strstr(probe.Window, "##LevelViewer") != nullptr || xr_strcmp(probe.Window, "Viewer settings") == 0;
+	if (Lifecycle.Active && !TopBarTest.Active && !probe.TopBarAction && viewerWindowProbe && !WindowState.SettingsOpen && !WindowState.ShowScenePicker &&
+		xr_strcmp(probe.Control, "Viewport orbit") != 0 && xr_strcmp(probe.Control, "Open selected scene") != 0)
+		WindowState.SettingsRequested = true;
 	if (!probe.FocusIssued)
 	{
 		if (probe.Window[0] != 0)
@@ -215,7 +261,8 @@ void CViewerSession::UiProbeTick()
 	}
 	if (!probe.RectangleSeen)
 	{
-		if (Lifecycle.CheckWait == 10 || Lifecycle.CheckWait == 120)
+		const u32 wait = TopBarTest.Active ? TopBarTest.Wait : Lifecycle.CheckWait;
+		if (wait == 10 || wait % 120 == 0)
 		{
 			Msg("! [editor-checks] control '%s' has no rectangle: editor=%u active-editor=%u capture=%d gui=%d windows=%d", probe.Control, u32(probe.Editor), u32(ActivePreset().EditorKind), GImGUIManager->IsCapturingInputs(), GImGUIManager->IsGUIRendering(), ImGui::GetCurrentContext()->Windows.Size);
 		}
@@ -272,6 +319,8 @@ void CViewerSession::UiProbeTick()
 		}
 	}
 	ViewerUiTestsDetail::QueuePointer(probe, probe.Center.x, probe.Center.y, probe.Pressed);
+	if (!probe.Pressed && !probe.Hovered)
+		return;
 	if (!probe.Pressed && ImGui::GetIO().MouseDown[0])
 	{
 		ViewerUiTestsDetail::QueuePointer(probe, probe.Center.x, probe.Center.y, false);

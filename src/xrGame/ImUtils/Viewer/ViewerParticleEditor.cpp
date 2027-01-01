@@ -127,6 +127,7 @@ namespace ImUtils::Viewer
 
 	void CViewerParticleEditor::OnSessionReady(CViewerSession& session)
 	{
+		LoopPreview = true;
 		ParticleBrowser.Reset(AssetBrowser::EKind::Particles);
 		ParticleBrowser.Refresh(session.SceneRenderer());
 		CenterCamera(session, Fvector().set(0.f, 3.f, 0.f), 6.f, -0.2f);
@@ -256,8 +257,8 @@ namespace ImUtils::Viewer
 			session.SceneRenderer()->set_particle_source_rate(Effect->renderable.visual, SourceRate);
 		SourceRate = session.SceneRenderer()->particle_source_rate(Effect->renderable.visual);
 		GamePersistent().ps_active_deffer.push_back(Effect);
-		LoopPreview = true;
-		Effect->Play(false);
+		if (LoopPreview)
+			Effect->Play(false);
 	}
 
 	void CViewerParticleEditor::ApplyDefinition(CViewerSession& session, IParticleDefinition* definition, bool rebuildVisual)
@@ -397,7 +398,7 @@ namespace ImUtils::Viewer
 		}
 	}
 
-	bool CViewerParticleEditor::WriteState(IWriter& state)
+	bool CViewerParticleEditor::WriteModeState(IWriter& state)
 	{
 		if (Definition == nullptr)
 			return false;
@@ -409,7 +410,7 @@ namespace ImUtils::Viewer
 		return true;
 	}
 
-	bool CViewerParticleEditor::ReadState(IReader& state)
+	bool CViewerParticleEditor::ReadModeState(IReader& state)
 	{
 		const u32 signature = state.r_u32();
 		if (signature == 0x31535056)
@@ -448,14 +449,10 @@ namespace ImUtils::Viewer
 		ViewerParticleDetail::InputText("Effect name", EffectName);
 		if (ImGui::Button("Load installed effect"))
 			session.RequestEditorCommand(EViewerEditorCommand::Load, EffectName.c_str());
-		ImGui::SameLine();
-		if (ImGui::Button("Open .pe file"))
-			session.RequestEditorCommand(EViewerEditorCommand::Load, "file");
 		ViewerParticleDetail::InputText("Shader", ShaderName);
-		const float clearWidth = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2.f;
 		const float labelWidth = ImGui::CalcTextSize("Texture").x;
 		const float spacing = ImGui::GetStyle().ItemSpacing.x;
-		ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - clearWidth - labelWidth - 2.f * spacing));
+		ImGui::SetNextItemWidth(std::max(80.f, ImGui::GetContentRegionAvail().x - labelWidth - spacing));
 		ViewerParticleDetail::InputText("Texture", TextureName);
 		session.UiProbeObserve("Texture", false);
 		if (!TextureName.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::BeginTooltip())
@@ -463,35 +460,30 @@ namespace ImUtils::Viewer
 			TextureAssetPreview::DrawPreview(TexturePreview, session.SceneRenderer(), TextureName.c_str(), float(AssetPreviewSize));
 			ImGui::EndTooltip();
 		}
-		ImGui::SameLine();
-		ImGui::BeginDisabled(TextureName.empty());
-		const bool clearTexture = ImGui::SmallButton("Clear##ParticleTexture");
-		session.UiProbeObserve("Clear texture", clearTexture);
-		if (clearTexture)
-			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "texture ");
-		ImGui::EndDisabled();
 		ImGui::TextDisabled("Hover the texture field for its image, resolution, format, compression and file metadata.");
 		ImGui::InputInt("Maximum particles", &MaximumParticles);
 		ImGui::DragFloat("Time limit (seconds)", &TimeLimit, 0.05f, 0.05f, 3600.f);
 		ImGui::DragFloat("Scale", &Scale, 0.01f, 0.01f, 100.f);
 		ImGui::DragFloat("Source rate", &SourceRate, 0.1f, 0.f, 100000.f);
-		if (ImGui::Button("Apply and restart"))
-			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply");
-		ImGui::SameLine();
-		const bool play = ImGui::Button("Play");
-		session.UiProbeObserve("Play", play);
-		if (play)
-			session.RequestEditorCommand(EViewerEditorCommand::Play);
-		ImGui::SameLine();
-		const bool stop = ImGui::Button("Stop##ParticleEffect");
-		session.UiProbeObserve("Stop", stop);
-		if (stop)
-			session.RequestEditorCommand(EViewerEditorCommand::Stop);
-		if (ImGui::Button("Save .pe under $appdata$"))
-			session.RequestEditorCommand(EViewerEditorCommand::Save, EffectName.c_str());
-		ImGui::SameLine();
-		if (ImGui::Button("Exercise history"))
-			session.RequestEditorCommand(EViewerEditorCommand::TestHistory);
 		ImGui::Text("Playing: %s; sprites: %u", Effect != nullptr && Effect->IsPlaying() ? "yes" : "no", Effect != nullptr ? Effect->GetSpriteCount() : 0);
+		ImGui::TextDisabled("Simulate/F5 toggles playback. File and texture commands are in Actions.");
+	}
+
+	void CViewerParticleEditor::DrawTopBarActions(CViewerSession& session)
+	{
+		if (ImGui::MenuItem("Open .pe file"))
+			session.RequestEditorCommand(EViewerEditorCommand::Load, "file");
+		if (ImGui::MenuItem("Save .pe under $appdata$"))
+			session.RequestEditorCommand(EViewerEditorCommand::Save, EffectName.c_str());
+		if (ImGui::MenuItem("Apply and restart"))
+			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply");
+		if (ImGui::MenuItem("Exercise history"))
+			session.RequestEditorCommand(EViewerEditorCommand::TestHistory);
+		ImGui::BeginDisabled(TextureName.empty());
+		const bool clearTexture = ImGui::MenuItem("Clear texture");
+		session.UiProbeObserve("Clear texture", clearTexture);
+		if (clearTexture)
+			session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "texture ");
+		ImGui::EndDisabled();
 	}
 }

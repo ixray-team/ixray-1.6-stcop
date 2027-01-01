@@ -3,12 +3,163 @@
 #include "ViewerSession.h"
 #include "ViewerSceneStorage.h"
 #include "../../../xrCore/FS_internal.h"
+#include "../../../xrEngine/ImGuiManager.h"
+#include "../../../xrCore/Kernel/appinfo.h"
 
 #include <filesystem>
 #include <thread>
 
 namespace ImUtils::Viewer
 {
+	namespace ViewerEditorDetail
+	{
+		constexpr u32 StateMagic = 0x31555658;
+		constexpr u32 StateVersion = 1;
+	}
+
+	const char* CViewerEditor::HistoryFolder() const
+	{
+		return EditorSession != nullptr ? CViewerSceneStorage::Folder(EditorSession->ActivePreset().EditorKind) : nullptr;
+	}
+
+	bool CViewerEditor::WriteState(IWriter& state)
+	{
+		if (EditorSession == nullptr)
+			return false;
+		const SViewerState& view = EditorSession->GetState();
+		state.w_u32(ViewerEditorDetail::StateMagic);
+		state.w_u32(ViewerEditorDetail::StateVersion);
+		state.w_fvector3(view.CamPos);
+		state.w_float(view.CamYaw);
+		state.w_float(view.CamPitch);
+		state.w_float(view.CamSpeed);
+		state.w_u8(view.FreeCamActive);
+		state.w_u8(view.HasActor);
+		state.w_u8(view.SimulationPaused);
+		state.w_u8(view.LightingOverride);
+		state.w_float(view.SunAzimuthDeg);
+		state.w_float(view.SunElevationDeg);
+		state.w_float(view.SunIntensity);
+		state.w_float(view.AmbientIntensity);
+		state.w_float(view.FogDensity);
+		state.w_u32(view.RenderPassFlags.flags);
+		state.w_u8(view.RenderPassOverride);
+		state.w_s32(view.WireframeMode);
+		state.w_s32(view.WireframeObjectId);
+		state.w_u32(view.InspectorSceneFlags.flags);
+		state.w_u32(view.InspectorZoneFlags.flags);
+		state.w_u32(view.InspectorSkeletonFlags.flags);
+		state.w_u32(view.InspectorSelectionFlags.flags);
+		state.w_u32(view.InspectorTextFlags.flags);
+		state.w_u64(view.InspectorSpatialMask);
+		state.w_s32(view.InspectorWaypointMode);
+		state.w_stringZ(view.InspectorWaypointPrefix);
+		state.w_u8(view.InspectorZBuffer);
+		state.w_u8(view.InspectorVisibleCurrents);
+		return WriteModeState(state);
+	}
+
+	bool CViewerEditor::ReadState(IReader& state)
+	{
+		if (EditorSession == nullptr)
+			return false;
+		RestoreActor = false;
+		if (state.elapsed() < 4 || state.r_u32() != ViewerEditorDetail::StateMagic)
+		{
+			state.seek(0);
+			return ReadModeState(state);
+		}
+		if (state.elapsed() < 4 || state.r_u32() != ViewerEditorDetail::StateVersion)
+			return false;
+		SViewerState& view = EditorSession->ViewerState;
+		if (state.elapsed() < 93)
+			return false;
+		state.r_fvector3(view.CamPos);
+		view.CamYaw = state.r_float();
+		view.CamPitch = state.r_float();
+		view.CamSpeed = state.r_float();
+		view.FreeCamActive = state.r_u8() != 0;
+		RestoreActor = state.r_u8() != 0;
+		view.SimulationPaused = state.r_u8() != 0;
+		view.LightingOverride = state.r_u8() != 0;
+		view.SunAzimuthDeg = state.r_float();
+		view.SunElevationDeg = state.r_float();
+		view.SunIntensity = state.r_float();
+		view.AmbientIntensity = state.r_float();
+		view.FogDensity = state.r_float();
+		view.RenderPassFlags.flags = state.r_u32();
+		view.RenderPassOverride = state.r_u8() != 0;
+		view.WireframeMode = state.r_s32();
+		view.WireframeObjectId = state.r_s32();
+		view.InspectorSceneFlags.flags = state.r_u32();
+		view.InspectorZoneFlags.flags = state.r_u32();
+		view.InspectorSkeletonFlags.flags = state.r_u32();
+		view.InspectorSelectionFlags.flags = state.r_u32();
+		view.InspectorTextFlags.flags = state.r_u32();
+		view.InspectorSpatialMask = state.r_u64();
+		view.InspectorWaypointMode = state.r_s32();
+		if (state.elapsed() < 3)
+			return false;
+		const char* text = static_cast<const char*>(state.pointer());
+		if (std::find(text, text + state.elapsed(), '\0') == text + state.elapsed())
+			return false;
+		state.r_stringZ(view.InspectorWaypointPrefix, sizeof(view.InspectorWaypointPrefix));
+		if (state.elapsed() < 2)
+			return false;
+		view.InspectorZBuffer = state.r_u8() != 0;
+		view.InspectorVisibleCurrents = state.r_u8() != 0;
+		if (!_valid(view.CamPos) || !_valid(view.CamYaw) || !_valid(view.CamPitch) || !_valid(view.CamSpeed) || view.CamSpeed <= 0.f ||
+			!_valid(view.SunAzimuthDeg) || !_valid(view.SunElevationDeg) || !_valid(view.SunIntensity) || !_valid(view.AmbientIntensity) || !_valid(view.FogDensity))
+			return false;
+		IReader modeState(state.pointer(), state.elapsed());
+		if (!ReadModeState(modeState) || !modeState.eof())
+			return false;
+		state.advance(modeState.tell());
+		return true;
+	}
+
+	bool CViewerEditor::CanSimulate() const
+	{
+		return EditorSession != nullptr && EditorSession->ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox;
+	}
+
+	bool CViewerEditor::EnsureActor(CViewerSession& session)
+	{
+		if (session.GetState().HasActor || session.ActorSpawnAttempted)
+			return true;
+		session.ActorSpawnAttempted = session.SpawnActorNow();
+		return session.ActorSpawnAttempted;
+	}
+
+	void CViewerEditor::SetSimulating(CViewerSession& session, bool enabled)
+	{
+		if (enabled == SimulationActive)
+			return;
+		if (enabled && session.ActivePreset().EditorKind != EViewerEditorKind::LevelSandbox)
+			return;
+		if (enabled && !EnsureActor(session))
+			return;
+		if (enabled)
+		{
+			SimulationRestoreFreeCam = session.ViewerState.FreeCamActive;
+			session.GetWindowState().SettingsOpen = false;
+			session.GetWindowState().ShowScenePicker = false;
+			session.ViewerState.FreeCamActive = false;
+		}
+		SimulationActive = enabled;
+		session.ViewerState.InputCapture = enabled;
+		session.GetWindowState().SimulationCursorOwned = enabled;
+		if (!enabled)
+			session.ViewerState.FreeCamActive = SimulationRestoreFreeCam;
+		if (GImGUIManager != nullptr)
+		{
+			GImGUIManager->SetCaptureInputs(!enabled);
+			GImGUIManager->SetExclusiveMouseCapture(enabled);
+		}
+		SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, false);
+		session.UpdateGameInput();
+	}
+
 	void CViewerCpuPool::Init(u32 bytes)
 	{
 		Shutdown();
@@ -53,16 +204,21 @@ namespace ImUtils::Viewer
 
 	void CViewerEditor::Configure(SViewerPreset& preset)
 	{
-		preset.SpawnActor = false;
-		preset.ArmActor = false;
-		preset.Resources.set(u32(ELevelResource::Hud), false);
-		preset.Resources.set(u32(ELevelResource::LevelScripts), false);
+		if (preset.EditorKind != EViewerEditorKind::LevelSandbox)
+		{
+			preset.SpawnActor = false;
+			preset.ArmActor = false;
+			preset.Resources.set(u32(ELevelResource::Hud), false);
+			preset.Resources.set(u32(ELevelResource::LevelScripts), false);
+		}
 		MemoryConfig = preset.Memory;
 	}
 
 	void CViewerEditor::OnEnter(CViewerSession& session)
 	{
 		EditorSession = &session;
+		RestoreActor = false;
+		SimulationActive = false;
 		CpuPool.Init(MemoryConfig.CpuBytes);
 		if (!HasPersistentState())
 			return;
@@ -85,8 +241,18 @@ namespace ImUtils::Viewer
 		History.Open(path);
 	}
 
+	void CViewerEditor::OnSessionReady(CViewerSession& session)
+	{
+		if (!RestoreLatest(session))
+			CommitHistory("initial state");
+		if (RestoreActor && !session.GetState().HasActor)
+			EnsureActor(session);
+		RestoreActor = false;
+	}
+
 	void CViewerEditor::OnExit(CViewerSession& session)
 	{
+		SetSimulating(session, false);
 		CpuPool.Shutdown();
 		PendingSceneState.clear();
 		EditorSession = nullptr;
@@ -141,6 +307,7 @@ namespace ImUtils::Viewer
 
 	bool CViewerEditor::RestoreLatest(CViewerSession& session)
 	{
+		bool restored = false;
 		if (PendingSceneState.size() != 0)
 		{
 			IReader reader(PendingSceneState.pointer(), PendingSceneState.size());
@@ -148,9 +315,15 @@ namespace ImUtils::Viewer
 				return false;
 			Restored(session);
 			PendingSceneState.clear();
-			return true;
+			restored = true;
 		}
-		return History.CurrentId() != 0 && RestoreEntry(session, History.CurrentId() - 1);
+		else
+		{
+			restored = History.CurrentId() != 0 && RestoreEntry(session, History.CurrentId() - 1);
+		}
+		if (restored)
+			session.CameraInitialized = true;
+		return restored;
 	}
 
 	bool CViewerEditor::Undo(CViewerSession& session)
@@ -247,8 +420,11 @@ namespace ImUtils::Viewer
 		}
 		case EViewerEditorCommand::SaveScene:
 		{
+			session.RefreshStateSnapshot();
 			if (!CommitHistory("save scene"))
 				return false;
+			session.Preset.SpawnActor = session.GetState().HasActor;
+			session.GetWindowState().Preset.SpawnActor = session.Preset.SpawnActor;
 			CMemoryWriter state;
 			return WriteState(state) && CViewerSceneStorage::Save(session, HistoryFolder(), argument != nullptr && argument[0] != 0 ? argument : SceneName, state, History);
 		}
@@ -297,27 +473,7 @@ namespace ImUtils::Viewer
 		if (HasPersistentState() && ImGui::CollapsingHeader("Scene and history", ImGuiTreeNodeFlags_DefaultOpen))
 		{
 			ImGui::InputText("Scene name", SceneName, sizeof(SceneName));
-			const bool saveScene = ImGui::Button("Save scene");
-			session.UiProbeObserve("Save scene", saveScene);
-			if (saveScene)
-				session.RequestEditorCommand(EViewerEditorCommand::SaveScene, SceneName);
-			ImGui::SameLine();
-			if (ImGui::Button("Saved scenes"))
-				session.OpenSavedScenes(HistoryFolder());
-			ImGui::Separator();
-			ImGui::BeginDisabled(!History.CanUndo());
-			const bool undo = ImGui::Button("Undo");
-			session.UiProbeObserve("Undo", undo);
-			if (undo)
-				session.RequestEditorCommand(EViewerEditorCommand::Undo);
-			ImGui::EndDisabled();
-			ImGui::SameLine();
-			ImGui::BeginDisabled(!History.CanRedo());
-			const bool redo = ImGui::Button("Redo");
-			session.UiProbeObserve("Redo", redo);
-			if (redo)
-				session.RequestEditorCommand(EViewerEditorCommand::Redo);
-			ImGui::EndDisabled();
+			ImGui::TextDisabled("Use File/Save scene and Actions/Undo or Redo. The complete state remains on disk.");
 			ImGui::Text("Cursor: %llu / %u states. Select any entry to restore it.", (unsigned long long)History.CurrentId(), History.EntryCount());
 			ImGui::SetNextItemWidth(180.f);
 			ImGui::SliderInt("Visible history entries", &HistoryVisibleEntries, 5, 100);

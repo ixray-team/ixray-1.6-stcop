@@ -514,6 +514,7 @@ IRHISurface* DX11TextureFactory::CreateTexture2D(const RHITextureDesc& Desc, con
 	HRESULT hr = Device->CreateTexture2D(&d3dDesc, UseSubres ? &DxSubResource : nullptr, &texture);
 	if (FAILED(hr))
 	{
+		Msg("! RHI CreateTexture2D failed: hr=0x%08x width=%u height=%u format=%u bind=0x%x", u32(hr), Desc.Width, Desc.Height, u32(Desc.Format), u32(Desc.BindFlags));
 		return nullptr;
 	}
 

@@ -402,7 +402,7 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 		return false;
 	}
 
-	const u32 rowSize = outW * 3;
+	const u32 rowSize = (outW * 3 + 3) & ~3u;
 	const u32 imageSize = rowSize * outH;
 	writer->w_u8('B'); writer->w_u8('M');
 	writer->w_u32(54 + imageSize); writer->w_u32(0); writer->w_u32(54);
@@ -418,6 +418,8 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 			const u8* px = row + x * 4;
 			writer->w_u8(px[2]); writer->w_u8(px[1]); writer->w_u8(px[0]);
 		}
+		for (u32 padding = outW * 3; padding < rowSize; ++padding)
+			writer->w_u8(0);
 	}
 	FS.w_close(writer);
 	Msg("* ViewerRenderer: swapchain dumped to '%s'", fullPath);

@@ -15,6 +15,7 @@ struct SViewerSavedScene
 	string_path Scene = {};
 	string_path History = {};
 	string_path Preview = {};
+	u64 ModifiedTime = 0;
 };
 
 class CViewerSceneStorage
@@ -24,8 +25,10 @@ public:
 	void Refresh(const char* folder);
 	bool Empty() const { return Scenes.empty(); }
 	void DrawOpenModal(CViewerSession& session);
+	void DrawOpenRecent(CViewerSession& session);
+	void InvalidateRecent();
 	void Open() { OpenRequested = true; }
-	bool PreviewReadyForTest() const { return PreviewView != nullptr; }
+	bool PreviewReadyForTest() const { return PreviewSurface != nullptr && PreviewView != nullptr && PreviewView->GetRawSRV() != nullptr && PreviewSurface->GetWidth() != 0 && PreviewSurface->GetHeight() != 0; }
 
 	static const char* Folder(EViewerEditorKind kind);
 	static bool HasScenes(EViewerEditorKind kind);
@@ -36,6 +39,8 @@ public:
 private:
 	void ReleasePreview();
 	void Select(const SViewerSavedScene& scene);
+	bool OpenSelected(CViewerSession& session);
+	void DrawPreviewTooltip() const;
 
 	xr_vector<SViewerSavedScene> Scenes;
 	xr_string Selected;

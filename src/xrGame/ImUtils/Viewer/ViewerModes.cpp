@@ -71,45 +71,47 @@ namespace ImUtils::Viewer
 	{
 		if (ImGui::CollapsingHeader("Gameplay", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::BeginDisabled(!session.IsActive());
 			ImGui::InputText("Section", SpawnSection, sizeof(SpawnSection));
-			if (ImGui::Button("Spawn at aim point"))
-			{
-				SViewerRequest request;
-				request.Type = EViewerRequest::SpawnSection;
-				xr_strcpy(request.Section, SpawnSection);
-				session.PushRequest(request);
-			}
-			ImGui::SameLine();
-			const bool spawnActor = ImGui::Button("Spawn actor");
-			session.UiProbeObserve("Spawn actor", spawnActor);
-			if (spawnActor)
-			{
-				SViewerRequest request;
-				request.Type = EViewerRequest::SpawnActor;
-				session.PushRequest(request);
-			}
-			ImGui::SameLine();
-			bool hudEnabled = session.ActivePreset().SpawnActorWithHud;
-			if (ImGui::Checkbox("HUD and inventory", &hudEnabled))
-			{
-				SViewerRequest request;
-				request.Type = EViewerRequest::SetHudEnabled;
-				request.BoolValue = hudEnabled;
-				session.PushRequest(request);
-			}
 			ImGui::Text("Local actor: %s", session.GetState().HasActor ? "present (game bound)" : "none (free camera)");
-			if (ImGui::Checkbox("Wander NPCs (C++ AI-map navigation)", &WanderNpcs))
-			{
-				SViewerRequest request;
-				request.Type = EViewerRequest::SetWander;
-				request.BoolValue = WanderNpcs;
-				session.PushRequest(request);
-			}
-			ImGui::TextDisabled("NPCs and monsters without an AI-map remain in a safe degraded navigation state.");
-			ImGui::EndDisabled();
+			ImGui::TextDisabled("Spawn commands and HUD are in Actions. F5 controls the actor; Alt releases the pointer.\nNPCs and monsters without an AI-map remain in a safe degraded navigation state.");
 		}
 		CViewerEditor::RenderUI(session);
+	}
+
+	void CViewerModeGameplay::DrawTopBarActions(CViewerSession& session)
+	{
+		ImGui::BeginDisabled(!session.IsActive());
+		if (ImGui::MenuItem("Spawn at aim point"))
+		{
+			SViewerRequest request;
+			request.Type = EViewerRequest::SpawnSection;
+			xr_strcpy(request.Section, SpawnSection);
+			session.PushRequest(request);
+		}
+		const bool spawnActor = ImGui::MenuItem("Spawn actor", nullptr, false, !session.GetState().HasActor);
+		session.UiProbeObserve("Spawn actor", spawnActor);
+		if (spawnActor)
+		{
+			SViewerRequest request;
+			request.Type = EViewerRequest::SpawnActor;
+			session.PushRequest(request);
+		}
+		bool hudEnabled = session.ActivePreset().SpawnActorWithHud;
+		if (ImGui::MenuItem("HUD and inventory", nullptr, &hudEnabled))
+		{
+			SViewerRequest request;
+			request.Type = EViewerRequest::SetHudEnabled;
+			request.BoolValue = hudEnabled;
+			session.PushRequest(request);
+		}
+		if (ImGui::MenuItem("Wander NPCs", nullptr, &WanderNpcs))
+		{
+			SViewerRequest request;
+			request.Type = EViewerRequest::SetWander;
+			request.BoolValue = WanderNpcs;
+			session.PushRequest(request);
+		}
+		ImGui::EndDisabled();
 	}
 
 	void CViewerModeRenderTest::ApplyToggles(CViewerSession& session) const
@@ -134,20 +136,25 @@ namespace ImUtils::Viewer
 
 	void CViewerModeRenderTest::RenderUI(CViewerSession& session)
 	{
-		if (ImGui::CollapsingHeader("Render passes", ImGuiTreeNodeFlags_DefaultOpen))
-		{
-			Flags32& flags = session.ViewerState.RenderPassFlags;
-			bool changed = false;
-			changed |= ImGui::CheckboxFlags("Static geometry", &flags.flags, rsDrawStatic);
-			changed |= ImGui::CheckboxFlags("Dynamic geometry", &flags.flags, rsDrawDynamic);
-			changed |= ImGui::CheckboxFlags("Grass/details", &flags.flags, rsDetails);
-			changed |= ImGui::CheckboxFlags("Occlusion culling", &flags.flags, rsOcclusion);
-			changed |= ImGui::CheckboxFlags("Wireframe", &flags.flags, rsWireframe);
-			if (changed)
-				ApplyToggles(session);
-			ImGui::TextUnformatted("These toggles apply only to this session's viewport.");
-		}
 		CViewerEditor::RenderUI(session);
+	}
+
+	void CViewerModeRenderTest::DrawTopBarActions(CViewerSession& session)
+	{
+		Flags32& flags = session.ViewerState.RenderPassFlags;
+		const auto toggle = [&session, &flags](const char* label, u32 flag)
+		{
+			bool enabled = flags.test(flag);
+			if (!ImGui::MenuItem(label, nullptr, &enabled))
+				return;
+			flags.set(flag, enabled);
+			session.ViewerState.RenderPassOverride = true;
+		};
+		toggle("Static geometry", rsDrawStatic);
+		toggle("Dynamic geometry", rsDrawDynamic);
+		toggle("Grass/details", rsDetails);
+		toggle("Occlusion culling", rsOcclusion);
+		toggle("Wireframe", rsWireframe);
 	}
 
 	xr_unique_ptr<IViewerMode> CreateViewerLegacyMode(int index)

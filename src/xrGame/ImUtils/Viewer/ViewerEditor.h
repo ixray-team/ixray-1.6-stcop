@@ -68,12 +68,18 @@ namespace ImUtils::Viewer
 		virtual ~IViewerMode() = default;
 		virtual const char* Name() const = 0;
 		virtual bool FreeCameraEnabled() const { return true; }
+		virtual bool CanSimulate() const { return false; }
+		virtual bool IsSimulating() const { return false; }
+		virtual void SetSimulating(CViewerSession& session, bool enabled) {}
+		virtual bool CanUndo() const { return false; }
+		virtual bool CanRedo() const { return false; }
 		virtual void Configure(SViewerPreset& preset) {}
 		virtual void OnEnter(CViewerSession& session) {}
 		virtual void OnExit(CViewerSession& session) {}
 		virtual void OnSessionReady(CViewerSession& session) {}
 		virtual void Tick(CViewerSession& session) {}
 		virtual void RenderUI(CViewerSession& session) {}
+		virtual void DrawTopBarActions(CViewerSession& session) {}
 		virtual bool HandleRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) { return false; }
 	};
 
@@ -84,8 +90,14 @@ namespace ImUtils::Viewer
 		void Configure(SViewerPreset& preset) override;
 		void OnEnter(CViewerSession& session) override;
 		void OnExit(CViewerSession& session) override;
+		void OnSessionReady(CViewerSession& session) override;
 		void Tick(CViewerSession& session) override;
 		void RenderUI(CViewerSession& session) override;
+		bool CanSimulate() const override;
+		bool IsSimulating() const override { return SimulationActive; }
+		void SetSimulating(CViewerSession& session, bool enabled) override;
+		bool CanUndo() const override { return History.CanUndo(); }
+		bool CanRedo() const override { return History.CanRedo(); }
 		bool HandleRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) override;
 		virtual bool BeginAssetPreview(CViewerSession& session) { return false; }
 		virtual void EndAssetPreview(CViewerSession& session, bool rendered) {}
@@ -107,10 +119,12 @@ namespace ImUtils::Viewer
 		char SceneName[64] = "scene";
 		CMemoryWriter PendingSceneState;
 		int HistoryVisibleEntries = 10;
-		virtual const char* HistoryFolder() const { return "viewer"; }
-		virtual bool HasPersistentState() const { return false; }
-		virtual bool WriteState(IWriter& state) { return true; }
-		virtual bool ReadState(IReader& state) { return true; }
+		virtual const char* HistoryFolder() const;
+		virtual bool HasPersistentState() const { return true; }
+		bool WriteState(IWriter& state);
+		bool ReadState(IReader& state);
+		virtual bool WriteModeState(IWriter& state) { return true; }
+		virtual bool ReadModeState(IReader& state) { return true; }
 		virtual void Restored(CViewerSession& session) {}
 		virtual void PrepareHistoryTest(CViewerSession& session, u32 index) {}
 		virtual bool VerifyHistoryTestState(CViewerSession& session, u32 index) { return true; }
@@ -136,6 +150,10 @@ namespace ImUtils::Viewer
 	private:
 		bool AssetTooltipSeen = false;
 		bool AssetTooltipWasSeen = false;
+		bool EnsureActor(CViewerSession& session);
+		bool SimulationActive = false;
+		bool SimulationRestoreFreeCam = false;
+		bool RestoreActor = false;
 #if defined(IXRAY_UNIT_TEST)
 		u32 AssetTooltipFrames = 0;
 #endif

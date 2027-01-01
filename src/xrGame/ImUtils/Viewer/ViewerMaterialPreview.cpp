@@ -321,9 +321,9 @@ namespace ImUtils::Viewer
 		return CViewerOgfEditor::EditorRequest(session, command, argument, value);
 	}
 
-	bool CViewerMaterialEditor::WriteState(IWriter& state)
+	bool CViewerMaterialEditor::WriteModeState(IWriter& state)
 	{
-		if (!CViewerOgfEditor::WriteState(state))
+		if (!CViewerOgfEditor::WriteModeState(state))
 			return false;
 		state.w_stringZ(ShaderPath);
 		state.w_stringZ(TexturePath);
@@ -334,9 +334,9 @@ namespace ImUtils::Viewer
 		return true;
 	}
 
-	bool CViewerMaterialEditor::ReadState(IReader& state)
+	bool CViewerMaterialEditor::ReadModeState(IReader& state)
 	{
-		if (!CViewerOgfEditor::ReadState(state))
+		if (!CViewerOgfEditor::ReadModeState(state))
 			return false;
 		state.r_stringZ(ShaderPath, sizeof(ShaderPath));
 		state.r_stringZ(TexturePath, sizeof(TexturePath));
@@ -527,17 +527,7 @@ namespace ImUtils::Viewer
 				}
 				ImGui::PopID();
 			}
-			ImGui::BeginDisabled(object == nullptr);
-			const bool apply = ImGui::Button("Apply");
-			session.UiProbeObserve("Apply", apply);
-			if (apply)
-				session.RequestEditorCommand(EViewerEditorCommand::SetParameter, "apply", 0.f);
-			ImGui::SameLine();
-			const bool restore = ImGui::Button("Restore");
-			session.UiProbeObserve("Restore original material", restore);
-			if (restore)
-				session.RequestEditorCommand(EViewerEditorCommand::Reset, nullptr, 0.f);
-			ImGui::EndDisabled();
+			ImGui::TextDisabled("Apply and Restore are in Actions. Texture changes remain pending until Apply.");
 			if (!MaterialStatus.empty())
 				ImGui::TextWrapped("%s", MaterialStatus.c_str());
 

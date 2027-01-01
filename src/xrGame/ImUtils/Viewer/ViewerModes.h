@@ -16,6 +16,7 @@ namespace ImUtils::Viewer
 		const char* Name() const override { return "Gameplay"; }
 		void Tick(CViewerSession& session) override;
 		void RenderUI(CViewerSession& session) override;
+		void DrawTopBarActions(CViewerSession& session) override;
 
 		char SpawnSection[64] = "m_dog_e";
 		bool WanderNpcs = false;
@@ -31,6 +32,7 @@ namespace ImUtils::Viewer
 		void OnEnter(CViewerSession& session) override;
 		void OnExit(CViewerSession& session) override;
 		void RenderUI(CViewerSession& session) override;
+		void DrawTopBarActions(CViewerSession& session) override;
 
 	private:
 		void ApplyToggles(CViewerSession& session) const;

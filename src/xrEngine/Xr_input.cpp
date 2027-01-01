@@ -266,6 +266,11 @@ void CInput::TouchpadUpdate(Fvector2 value)
 	touchpadMoved = true;
 }
 
+IInputReceiver& CInput::RouteReceiver()
+{
+	return ExclusiveReceiver != nullptr ? *ExclusiveReceiver : *cbStack.back();
+}
+
 void CInput::KeyboardUpdate()
 {
 	for (size_t i = 0; i < COUNT_KB_BUTTONS; i++)
@@ -289,7 +294,7 @@ void CInput::KeyboardUpdate()
 	{
 		if (KBState[i] && !IsKeyRouted(i))
 		{
-			cbStack.back()->IR_OnKeyboardHold((int)i);
+			RouteReceiver().IR_OnKeyboardHold((int)i);
 		}
 	}
 
@@ -299,17 +304,17 @@ void CInput::KeyboardUpdate()
 void CInput::SendPress(int dik)
 {
 	if (dik >= MOUSE_1 && dik <= MOUSE_8)
-		cbStack.back()->IR_OnMousePress(dik - MOUSE_1);
+		RouteReceiver().IR_OnMousePress(dik - MOUSE_1);
 	else
-		cbStack.back()->IR_OnKeyboardPress(dik);
+		RouteReceiver().IR_OnKeyboardPress(dik);
 }
 
 void CInput::SendRelease(int dik)
 {
 	if (dik >= MOUSE_1 && dik <= MOUSE_8)
-		cbStack.back()->IR_OnMouseRelease(dik - MOUSE_1);
+		RouteReceiver().IR_OnMouseRelease(dik - MOUSE_1);
 	else
-		cbStack.back()->IR_OnKeyboardRelease(dik);
+		RouteReceiver().IR_OnKeyboardRelease(dik);
 }
 
 bool CInput::IsKeyRouted(int dik)
@@ -320,7 +325,7 @@ bool CInput::IsKeyRouted(int dik)
 
 void CInput::KeyPress(int dik)
 {
-	if (!cbStack.back()->IR_WantKeyChords())
+	if (!RouteReceiver().IR_WantKeyChords())
 	{
 		SendPress(dik);
 		return;
@@ -448,7 +453,7 @@ void CInput::RoutesUpdate()
 		}
 
 		if (Route.Stage == 0 && Route.Target >= VKEY_BASE)
-			cbStack.back()->IR_OnKeyboardHold(Route.Target);
+			RouteReceiver().IR_OnKeyboardHold(Route.Target);
 
 		++It;
 	}
@@ -459,7 +464,7 @@ void CInput::RoutesReset()
 	for (const auto& [Dik, Route] : KeyRoutes)
 	{
 		if (Route.Stage == 0 && Route.Target >= VKEY_BASE)
-			cbStack.back()->IR_OnKeyboardRelease(Route.Target);
+			RouteReceiver().IR_OnKeyboardRelease(Route.Target);
 	}
 	KeyRoutes.clear();
 }
@@ -477,7 +482,7 @@ void CInput::GamepadUpdate()
 		return;
 	}
 
-	auto KeyHolder = cbStack.back();
+	IInputReceiver* KeyHolder = &RouteReceiver();
 
 	KeyHolder->IR_GamepadUpdateStick(0, LeftAxis);
 	KeyHolder->IR_GamepadUpdateStick(1, RightAxis);
@@ -681,7 +686,7 @@ void CInput::MouseUpdate( )
 
 	for (int i = 0; i < COUNT_MOUSE_BUTTONS; i++) {
 		if (mouseState[i] && old_mouseState[i] && !IsKeyRouted(MOUSE_1 + i)) {
-			cbStack.back()->IR_OnMouseHold(i);
+			RouteReceiver().IR_OnMouseHold(i);
 		}
 	}
 
@@ -695,7 +700,7 @@ void CInput::MouseUpdate( )
 		mouseMoved = false;
 
 		if (dx != 0 || dy != 0) {
-			cbStack.back()->IR_OnMouseMove(dx, dy);
+			RouteReceiver().IR_OnMouseMove(dx, dy);
 		}
 	}
 
@@ -705,7 +710,7 @@ void CInput::MouseUpdate( )
 		mouseScrolled = false;
 
 		if (wheel != 0) {
-			cbStack.back()->IR_OnMouseWheel(wheel);
+			RouteReceiver().IR_OnMouseWheel(wheel);
 		}
 	}
 
@@ -721,7 +726,7 @@ void CInput::GyroscopeUpdate()
 
 	if (gyroscopeMoved) 
 	{
-		cbStack.back()->IR_OnGyroscopeMove(Gyroscope);
+		RouteReceiver().IR_OnGyroscopeMove(Gyroscope);
 		gyroscopeMoved = false;
 	}
 
@@ -737,7 +742,7 @@ void CInput::TouchpadUpdate()
 
 	if (touchpadMoved) 
 	{
-		cbStack.back()->IR_OnTouchpadMove(Touchpad);
+		RouteReceiver().IR_OnTouchpadMove(Touchpad);
 		touchpadMoved = false;
 	}
 
@@ -768,6 +773,7 @@ void CInput::iCapture(IInputReceiver *p)
 	if (!cbStack.empty())
 	{
 		RoutesReset();
+		ExclusiveReceiver = nullptr;
 		cbStack.back()->IR_OnDeactivate();
 	}
 
@@ -799,6 +805,40 @@ void CInput::iRelease(IInputReceiver *p)
 				break;
 			}
 	}
+}
+
+void CInput::SetExclusiveInputReceiver(IInputReceiver* receiver)
+{
+	if (ExclusiveReceiver == receiver)
+		return;
+	RoutesReset();
+	ExclusiveReceiver = receiver;
+}
+
+void CInput::ReleaseInputForCapture()
+{
+	RoutesReset();
+	for (size_t i = 0; i < COUNT_KB_BUTTONS; ++i)
+	{
+		if (KBState[i])
+			cbStack.back()->IR_OnKeyboardRelease(int(i));
+		old_KBState[i] = 0;
+	}
+	for (size_t i = 0; i < COUNT_MOUSE_BUTTONS; ++i)
+	{
+		if (mouseState[i])
+			cbStack.back()->IR_OnMouseRelease(int(i));
+		old_mouseState[i] = mouseState[i];
+	}
+	for (size_t i = 0; i < COUNT_GP_BUTTONS; ++i)
+	{
+		if (GPState[i])
+			cbStack.back()->IR_GamepadKeyRelease(int(i));
+		old_GPState[i] = 0;
+	}
+	offs[0] = offs[1] = offs[2] = 0.f;
+	mouseMoved = false;
+	mouseScrolled = false;
 }
 
 void CInput::OnAppActivate		(void)

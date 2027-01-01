@@ -60,6 +60,8 @@ public:
 
 	virtual bool IsCapturingInputs() const = 0;
 	virtual void SetCaptureInputs(bool enabled) = 0;
+	virtual void SetExclusiveMouseCapture(bool enabled) {}
+	virtual bool HasExclusiveMouseCapture() const { return false; }
 	virtual bool IsGUIRendering() const = 0;
 
 	CImGuiWindowRegistry& Windows() { return WindowRegistry; }
@@ -96,6 +98,8 @@ public:
 
 	bool IsCapturingInputs() const override;
 	void SetCaptureInputs(bool enabled) override;
+	void SetExclusiveMouseCapture(bool enabled) override { ExclusiveMouseCapture = enabled; }
+	bool HasExclusiveMouseCapture() const override { return ExclusiveMouseCapture; }
 	bool IsGUIRendering() const override;
 
 private:
@@ -107,6 +111,7 @@ private:
 	bool CaptureInputs = false;
 	bool CaptureKeyProcessed = false;
 	bool MouseLook = false;
+	bool ExclusiveMouseCapture = false;
 	Fvector2 MouseLookDelta = {};
 };
 

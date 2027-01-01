@@ -83,6 +83,7 @@ namespace ImUtils::Viewer
 	{
 	public:
 		static constexpr float RotationDegreesPerPixel = 0.3f;
+		static constexpr u32 AnimationStateMagic = 0x314d4f56;
 		const char* Name() const override { return "OGF Viewer"; }
 		bool FreeCameraEnabled() const override { return false; }
 		void Configure(SViewerPreset& preset) override;
@@ -96,9 +97,14 @@ namespace ImUtils::Viewer
 		CViewerRenderer* AssetPreviewRenderer() override { return ActiveStaticTarget.get(); }
 		const char* HistoryFolder() const override { return "ogf_viewer"; }
 		bool HasPersistentState() const override { return true; }
-		bool WriteState(IWriter& state) override;
-		bool ReadState(IReader& state) override;
+		bool WriteModeState(IWriter& state) override;
+		bool ReadModeState(IReader& state) override;
 		void Restored(CViewerSession& session) override;
+		bool CanSimulate() const override;
+		bool IsSimulating() const override { return AnimationPlaying; }
+		float AnimationTimeForTest() const;
+		void SetSimulating(CViewerSession& session, bool enabled) override;
+		void DrawTopBarActions(CViewerSession& session) override;
 		void PrepareHistoryTest(CViewerSession& session, u32 index) override { RotationYaw = float(index); }
 		bool VerifyHistoryTestState(CViewerSession& session, u32 index) override;
 		bool LoadPreview(CViewerSession& session, const char* path);
@@ -110,6 +116,7 @@ namespace ImUtils::Viewer
 		u32 ModelCountForTest() const { return ModelBrowser.Count(); }
 		const char* ModelPathForTest(u32 index) const { return ModelBrowser.Path(index); }
 		const char* PreviewPathForTest() const { return PreviewPath; }
+		bool ReadModeStateForTest(IReader& state) { return ReadModeState(state); }
 		bool LoadAlternateModelForTest(CViewerSession& session);
 		bool CameraBoundsValidForTest(const CViewerSession& session) const;
 		float PreviewBottomForTest() const;
@@ -134,6 +141,11 @@ namespace ImUtils::Viewer
 		CViewerPreviewObject* Preview = nullptr;
 		char OgfShaderName[128] = {};
 		char OgfTextureName[256] = {};
+		bool AnimationPlaying = false;
+		MotionID AnimationMotion;
+		u16 AnimationPartition = BI_NONE;
+		bool AnimationAllParts = false;
+		char AnimationMotionName[64] = "idle";
 
 	protected:
 		struct SStaticRequest
@@ -241,8 +253,8 @@ namespace ImUtils::Viewer
 		void OnExit(CViewerSession& session) override;
 		bool EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) override;
 		const char* HistoryFolder() const override { return "material_editor"; }
-		bool WriteState(IWriter& state) override;
-		bool ReadState(IReader& state) override;
+		bool WriteModeState(IWriter& state) override;
+		bool ReadModeState(IReader& state) override;
 		void Restored(CViewerSession& session) override;
 		u32 ShaderCountForTest() const { return ShaderBrowser.Count(); }
 		u32 TextureCountForTest() const { return TextureBrowser.Count(); }
@@ -315,8 +327,8 @@ namespace ImUtils::Viewer
 		CViewerRenderer* AssetPreviewRenderer() override { return &PreviewRenderer; }
 		const char* HistoryFolder() const override { return "particle_editor"; }
 		bool HasPersistentState() const override { return true; }
-		bool WriteState(IWriter& state) override;
-		bool ReadState(IReader& state) override;
+		bool WriteModeState(IWriter& state) override;
+		bool ReadModeState(IReader& state) override;
 		void Restored(CViewerSession& session) override;
 		void PrepareHistoryTest(CViewerSession& session, u32 index) override
 		{
@@ -334,6 +346,10 @@ namespace ImUtils::Viewer
 		}
 		bool LoadEffect(CViewerSession& session, const char* name);
 		void StopEffect(CViewerSession& session, bool destroy = true);
+		bool CanSimulate() const override { return true; }
+		bool IsSimulating() const override { return LoopPreview; }
+		void SetSimulating(CViewerSession& session, bool enabled) override { EditorRequest(session, enabled ? EViewerEditorCommand::Play : EViewerEditorCommand::Stop, nullptr, 0.f); }
+		void DrawTopBarActions(CViewerSession& session) override;
 		bool PlayingForTest() const { return Effect != nullptr && Effect->IsPlaying(); }
 		float SourceRateForTest() const { return SourceRate; }
 		u32 CatalogCountForTest() const { return ParticleBrowser.Count(); }
@@ -420,6 +436,10 @@ namespace ImUtils::Viewer
 		void OnSessionReady(CViewerSession& session) override;
 		void TickEditor(CViewerSession& session) override;
 		bool EditorRequest(CViewerSession& session, EViewerEditorCommand command, const char* argument, float value) override;
+		bool CanSimulate() const override { return true; }
+		bool IsSimulating() const override { return Wander; }
+		void SetSimulating(CViewerSession& session, bool enabled) override { EditorRequest(session, enabled ? EViewerEditorCommand::Play : EViewerEditorCommand::Stop, nullptr, 0.f); }
+		void DrawTopBarActions(CViewerSession& session) override;
 		bool NavigationProbeCompletedForTest() const { return Probe.Completed; }
 		bool NavigationProbePassedForTest() const { return Probe.Passed; }
 

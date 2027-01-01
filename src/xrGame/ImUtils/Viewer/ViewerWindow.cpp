@@ -1100,8 +1100,7 @@ namespace ViewerWindowDetail
 		}
 
 		const SViewerState& state = session.GetState();
-		const float FooterRows = state.Primary ? 1.f : 2.f;
-		const float FooterHeight = FooterRows * (ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing());
+		const float FooterHeight = ImGui::GetFrameHeightWithSpacing() + 2.f * ImGui::GetTextLineHeightWithSpacing();
 		const ImVec2 available = ImGui::GetContentRegionAvail();
 		ImGui::BeginChild("ViewerViewport", ImVec2(std::max(1.f, available.x), std::max(1.f, available.y - FooterHeight)), true,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -1154,17 +1153,9 @@ namespace ViewerWindowDetail
 
 		if (!state.Primary)
 		{
-			SViewerState& controls = session.ViewerState;
-			ImGui::Checkbox("Capture game input (walk with stock bindings)", &controls.InputCapture);
-			ImGui::TextDisabled("Alt enables editor input. Capture here to use the session's stock bindings; walking requires an actor.");
-			if (ImGui::Checkbox("Pause session simulation", &controls.SimulationPaused))
-			{
-				SViewerRequest request;
-				request.Type = EViewerRequest::SetSimulationPaused;
-				request.BoolValue = controls.SimulationPaused;
-				session.PushRequest(request);
-			}
-			ImGui::TextDisabled("Simulation ticks: %llu. Closing the window stops the session; presentation-only suspension keeps it ticking.", static_cast<unsigned long long>(state.SimulationTicks));
+			const bool simulating = session.Mode() != nullptr && session.Mode()->IsSimulating();
+			ImGui::TextDisabled("%s | actor: %s | Simulate/F5: %s | Alt: pointer", state.SimulationPaused ? "Paused" : session.IsActive() ? "Active" : "No active level",
+				state.HasActor ? "yes" : "no", simulating ? "on" : "off");
 		}
 	}
 
@@ -1798,12 +1789,33 @@ namespace ViewerWindowDetail
 		CCC_ViewerFlowTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
 		void Execute(const char*) override { EnsureViewerSession().StartViewerFlowTest(); }
 	};
+
+	class CCC_ViewerTopBarTest final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerTopBarTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char*) override { EnsureViewerSession().StartViewerTopBarTest(); }
+	};
+
+	class CCC_ViewerInputIsolationTest final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerInputIsolationTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char* args) override { EnsureViewerSession().StartViewerInputIsolationTest(args); }
+	};
 #endif
 }
 
 bool ViewerWindowIsVisible()
 {
 	return ViewerWindowDetail::ViewerWindowVisible() || ViewerSecondWindowVisible();
+}
+
+void SetViewerEditorVisible(EViewerEditorKind kind, bool visible)
+{
+	if (u32(kind) >= std::size(ViewerWindowDetail::EditorWindows))
+		return;
+	ViewerWindowDetail::EditorWindowVisible(kind) = visible;
 }
 
 void RegisterViewerConsoleCommand()
@@ -1837,6 +1849,8 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
 	CMD1(CCC_ViewerFlowTest, "viewer_flow_test");
+	CMD1(CCC_ViewerTopBarTest, "viewer_topbar_test");
+	CMD1(CCC_ViewerInputIsolationTest, "viewer_input_isolation_test");
 	CMD1(CCC_ViewerUpstreamRegression, "viewer_upstream_regression");
 	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
 	CMD1(CCC_SimulationStressTest, "simulation_stress_test");
@@ -1894,50 +1908,12 @@ namespace ViewerWindowDetail
 		ImGui::SetNextWindowSize(InitialSize, ImGuiCond_Appearing);
 		ImGui::SetNextWindowPos(InitialPosition, ImGuiCond_Appearing);
 		ImGui::SetNextWindowBgAlpha(0.88f);
-		if (ImGui::Begin(title, &open))
+		if (ImGui::Begin(title, &open, ImGuiWindowFlags_MenuBar))
 		{
 			ImGui::PushID(int(session.Index()));
-			if (ImGui::BeginTable("LevelViewerLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y)))
-			{
-				ImGui::TableSetupColumn("Scene", ImGuiTableColumnFlags_WidthStretch);
-				ImGui::TableSetupColumn("Controls", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, 340.f);
-				ImGui::TableNextRow();
-				ImGui::TableSetColumnIndex(0);
-				ViewerWindowDetail::DrawViewport(session);
-				ImGui::TableSetColumnIndex(1);
-				if (ImGui::BeginChild("ViewerControls", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar))
-				{
-					if (ImGui::BeginTable("ViewerInspectorGroups", 1, ImGuiTableFlags_BordersInnerH))
-					{
-						SViewerWindowState& ui = ViewerWindowDetail::WindowState(session);
-						ImGui::TableNextRow();
-						ImGui::TableSetColumnIndex(0);
-						ImGui::SeparatorText("Session and mode");
-						ViewerWindowDetail::DrawSessionControls(session, ui);
-						ViewerWindowDetail::DrawModeSection(session);
-						ImGui::TableNextRow();
-						ImGui::TableSetColumnIndex(0);
-						ImGui::SeparatorText("Level preset and resources");
-						ViewerWindowDetail::DrawTerrainEditor(session, ui);
-						ViewerWindowDetail::DrawResourceMaskEditor(ui, session.State() != EViewerSessionState::Idle);
-						ViewerWindowDetail::DrawResourceStates(session);
-						ViewerWindowDetail::DrawLiveToggles(session);
-						ImGui::TableNextRow();
-						ImGui::TableSetColumnIndex(0);
-						ImGui::SeparatorText("Camera and weather");
-						ViewerWindowDetail::DrawFreeCameraControls(session);
-						ViewerWindowDetail::DrawLightingControls(session);
-						ImGui::TableNextRow();
-						ImGui::TableSetColumnIndex(0);
-						ImGui::SeparatorText("System data and GPU");
-						ViewerWindowDetail::DrawOverlayControls(session);
-						ViewerWindowDetail::DrawGpuPoolStats(session);
-						ImGui::EndTable();
-					}
-				}
-				ImGui::EndChild();
-				ImGui::EndTable();
-			}
+			TickViewerShortcuts(session);
+			DrawViewerTopBar(session);
+			ViewerWindowDetail::DrawViewport(session);
 			ImGui::PopID();
 		}
 		ImGui::End();
