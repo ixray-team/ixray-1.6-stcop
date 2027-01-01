@@ -15,6 +15,7 @@
 #include "../xrUI/ui_defs.h"
 #include "../Include/xrRender/RenderDeviceRender.h"
 #include "../Include/xrRender/Kinematics.h"
+#include "../xrPhysics/PhysicsShell.h"
 
 namespace ScriptPlacement
 {
