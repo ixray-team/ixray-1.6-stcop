@@ -202,6 +202,8 @@ private:
 	float GetSteerTwistScale(float WheelAngle) const;
 	float GetRegripTarget(float WheelAngle) const;
 	bool WheelHandInFlight() const;
+	u8 GetUpperHand(float WheelAngle) const;
+	float GetSecondRegripPhase() const;
 	void ReadConfig(const char* Section);
 	void SelectProfile(const char* CarSection, const char* VisualFile);
 	bool ReadProfileSelectors(const char* Section, SProfileSelectors& Out, bool Validate) const;
@@ -220,6 +222,7 @@ private:
 	void ApplyShoulderWidth();
 	void CalibrateHandOffsets(const Fmatrix& WheelNeutralInGrip, const char* CarSection);
 	void UpdateRegrip(float WheelAngle, const char* CarSection);
+	void UpdateSecondRegrip(float WheelAngle, float Dt);
 	void SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWorld, float WheelAngle, const Fmatrix& GripXform, bool ShouldersTurned);
 
 	IRenderVisual* Visual = nullptr;
@@ -342,6 +345,11 @@ private:
 
 	u8 ActiveHand = HandNone;
 	s8 ActiveSign = 0;
+
+	// The other hand changes its grip too when the wheel turns past half a turn.
+	u8 SecondHand = HandNone;
+	s8 SecondSign = 0;
+	float SecondProgress = 0.f;
 	u8 DebugHand = HandNone;
 	bool GearActive = false;
 	bool GearReturning = false;
