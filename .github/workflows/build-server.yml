@@ -130,17 +130,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup compressor
-        uses: ixray-team/setup-compressor@v0.3
-        with:
-          codebase: '1.6-stcop'
-
       - name: Generate patch
         run: |
           ${{ github.workspace }}/util/generate-patch.bat `
-            xrCompress.exe
-          type `
-            *.log
+            "python util/xrcompress_diff.py"
           move `
             ${{ github.workspace }}/gamedata `
             ${{ github.workspace }}/gamedata_full

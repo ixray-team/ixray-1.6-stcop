@@ -14,10 +14,11 @@ move temp/gamedata_soc gamedata_soc_origin
 move temp/gamedata_coc gamedata_coc_origin
 
 :: Generate patch
-%compressor% -diff gamedata gamedata_origin -out patch
-%compressor% -diff gamedata_cs gamedata_cs_origin -out patch_cs
-%compressor% -diff gamedata_soc gamedata_soc_origin -out patch_soc
-%compressor% -diff gamedata_coc gamedata_coc_origin -out patch_coc
+set result=0
+%compressor% -diff gamedata gamedata_origin -out patch || set result=1
+%compressor% -diff gamedata_cs gamedata_cs_origin -out patch_cs || set result=1
+%compressor% -diff gamedata_soc gamedata_soc_origin -out patch_soc || set result=1
+%compressor% -diff gamedata_coc gamedata_coc_origin -out patch_coc || set result=1
 
 :: Cleanup
 echo Cleaning up...
@@ -28,3 +29,6 @@ rd /s /q gamedata_soc_origin 2>nul
 rd /s /q gamedata_coc_origin 2>nul
 
 echo Cache cleared successfully!
+
+if not %result%==0 echo ERROR: Failed to generate patch
+exit /b %result%
