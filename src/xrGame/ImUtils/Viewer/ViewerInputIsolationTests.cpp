@@ -162,6 +162,8 @@ namespace ImUtils::Viewer
 			break;
 		}
 		case EStage::OpenSandbox:
+			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary.bmp" : "soc_input_primary.bmp");
+			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_scene_rtv.bmp" : "soc_input_scene_rtv.bmp");
 			Console->Execute("viewer_editor sandbox on");
 			Next(InputIsolationTest, EStage::WaitSandbox);
 			break;

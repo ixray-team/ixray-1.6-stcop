@@ -20,6 +20,7 @@
 #include "../../HudItem.h"
 #include "../../Weapon.h"
 #include "../../MainMenu.h"
+#include "../../ui/UIStalkersRankingWnd.h"
 #include "../../ui/UIGameCustom.h"
 #include "../../ui/UITalkWnd.h"
 #include "../../ui/UIGameTutorial.h"
@@ -48,6 +49,7 @@
 #include "../../stalker_movement_manager_smart_cover.h"
 #include "../../CharacterPhysicsSupport.h"
 #include "../../PHMovementControl.h"
+#include "../../ai/monsters/bloodsucker/bloodsucker.h"
 #include "../../../xrEngine/CameraBase.h"
 #include "../../../xrPhysics/IPHWorld.h"
 #include "../../xrServer.h"
@@ -254,6 +256,32 @@ namespace ViewerPrimaryTestDetail
 		const shared_str id = "zat_b30_compass_to_barmen_task";
 		const CGameTask* task = Level().GameTaskManager()->HasGameTask(id, false);
 		Msg("* viewer_test_quest: present=%d state=%d", task != nullptr, task != nullptr ? int(task->GetTaskState()) : -1);
+	}
+
+	void RankingSnapshot()
+	{
+		bool hadActor = false;
+		{
+			xrCriticalSectionGuard guard(Level().StatisticHumansLock);
+			hadActor = std::find(Level().StatisticHumans.begin(), Level().StatisticHumans.end(), SLevelStatisticHuman{ g_actor->ID() }) != Level().StatisticHumans.end();
+		}
+		add_human_to_top_list(g_actor->ID());
+		const auto entries = StalkersRanking::Snapshot();
+		const bool found = std::any_of(entries.begin(), entries.end(), [](const StalkersRanking::Entry& entry) { return entry.Id == g_actor->ID(); });
+		CUIStalkersRankingWnd rankingWindow;
+		rankingWindow.Init();
+		rankingWindow.Show(true);
+		const bool populated = rankingWindow.GetTopList().GetItem(0) != nullptr;
+		rankingWindow.Show(false);
+		remove_human_from_top_list(g_actor->ID());
+		if (hadActor)
+			add_human_to_top_list(g_actor->ID());
+		const bool captured = ImUtils::Viewer::CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, "soc_ranking_primary.bmp");
+		const bool capturedScene = ImUtils::Viewer::CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, "soc_ranking_scene_rtv.bmp");
+		Msg("* [ranking-regression] current-ID snapshot entries=%u actor-present=%d window-populated=%d restored=%d primary-frame=%d intermediate-frame=%d -> %s", u32(entries.size()), found, populated, hadActor, captured, capturedScene,
+			(found && populated && captured && capturedScene) ? "PASS" : "FAIL");
+		if (Autotest::Active())
+			Autotest::Complete(found && populated && captured && capturedScene);
 	}
 }
 
@@ -485,6 +513,48 @@ void ImUtils::Viewer::CViewerSession::PrimaryTestNow(const char* args)
 		}
 		Msg("* viewer_test_anomaly: left id=%u", PrimaryAnomalyId);
 		PrimaryAnomalyId = ALife::INVALID_OBJECT_ID;
+		return;
+	}
+	if (0 == _stricmp(operation, "ranking"))
+	{
+		ViewerPrimaryTestDetail::RankingSnapshot();
+		return;
+	}
+	if (0 == _stricmp(operation, "bloodsucker_probe"))
+	{
+		CLevel* level = static_cast<CLevel*>(g_pGameLevel);
+		Fvector position = g_actor->Position();
+		position.x += 2.f;
+		position.y += 1.f;
+		CSE_Abstract* entity = level->spawn_item("bloodsucker_normal", position, ai().level_graph().vertex_id(position), ALife::INVALID_OBJECT_ID, true);
+		const ClientID clientId = level->GetClientID();
+		if (entity == nullptr || clientId.value() == 0 || level->RemoteServerEndpoint() == nullptr || level->RemoteServerEndpoint()->game == nullptr)
+		{
+			if (entity != nullptr)
+				F_entity_Destroy(entity);
+			if (Autotest::Active())
+				Autotest::Complete(false);
+			return;
+		}
+		CSE_Abstract* spawned = level->RemoteServerEndpoint()->game->spawn_end(entity, clientId);
+		if (spawned == nullptr)
+		{
+			if (Autotest::Active())
+				Autotest::Complete(false);
+			return;
+		}
+		const ALife::_OBJECT_ID id = spawned->ID;
+		level->schedule_callback(level, 500, [level, id]
+		{
+			CObject* object = level->Objects.net_Find(id);
+			CAI_Bloodsucker* monster = object != nullptr ? smart_cast<CAI_Bloodsucker*>(object->cast_game_object()) : nullptr;
+			if (monster != nullptr)
+				monster->jump(monster->Position(), 1.f);
+			const bool passed = monster != nullptr && monster->Visual() != nullptr;
+			Msg("* [bloodsucker-regression] stock SoC model spawn and scripted jump guard -> %s", passed ? "PASS" : "FAIL");
+			if (Autotest::Active())
+				Autotest::Complete(passed);
+		});
 		return;
 	}
 	Msg("! viewer_primary_test: unknown operation '%s'", operation);

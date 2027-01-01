@@ -38,7 +38,8 @@ void CStateMonsterSmartTerrainTaskAbstract::initialize()
 	VERIFY							(monster);
 	VERIFY							(monster->m_smart_terrain_id != ALife::INVALID_OBJECT_ID);
 
-	m_current_task					= monster->brain().smart_terrain().task(monster);
+	const CALifeSmartTerrainTask* task = monster->brain().smart_terrain().task(monster);
+	m_current_task = task != nullptr ? xr_make_unique<CALifeSmartTerrainTask>(*task) : nullptr;
 }
 
 
@@ -154,14 +155,14 @@ void CStateMonsterSmartTerrainTaskAbstract::check_force_state()
 	}
 
 	// check if task has changed
-	CALifeSmartTerrainTask			*task = monster->brain().smart_terrain().task(monster);
-	if (!task || (m_current_task != task)) {
+	const CALifeSmartTerrainTask* task = monster->brain().smart_terrain().task(monster);
+	if (task == nullptr || m_current_task == nullptr || !(*m_current_task == *task)) {
 		if (this->current_substate != u32(-1)) this->get_state_current()->critical_finalize();
 		
 		this->current_substate = u32(-1);
 		this->prev_substate	 = u32(-1);
 		
-		m_current_task	= task;
+		m_current_task = task != nullptr ? xr_make_unique<CALifeSmartTerrainTask>(*task) : nullptr;
 	}
 }
 

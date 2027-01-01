@@ -15,8 +15,8 @@ void CStateMonsterSmartTerrainTaskGraphWalkAbstract::initialize()
 	VERIFY						(monster);
 	VERIFY						(monster->m_smart_terrain_id != ALife::INVALID_OBJECT_ID);
 
-	// get task
-	m_task						= monster->brain().smart_terrain().task(monster);
+	const CALifeSmartTerrainTask* task = monster->brain().smart_terrain().task(monster);
+	m_task = task != nullptr ? xr_make_unique<CALifeSmartTerrainTask>(*task) : nullptr;
 	VERIFY						(m_task);
 }
 
@@ -29,9 +29,10 @@ bool CStateMonsterSmartTerrainTaskGraphWalkAbstract::check_start_conditions()
 
 	if (monster->m_smart_terrain_id == ALife::INVALID_OBJECT_ID) return false;
 	
-	m_task							= monster->brain().smart_terrain().task(monster);	
+	const CALifeSmartTerrainTask* task = monster->brain().smart_terrain().task(monster);
+	m_task = task != nullptr ? xr_make_unique<CALifeSmartTerrainTask>(*task) : nullptr;
 	VERIFY3							(m_task, "Smart terrain selected, but task was not set for monster ", *this->object->cName());
-	if (this->object->ai_location().game_vertex_id() == m_task->game_vertex_id()) return false;
+	if (m_task == nullptr || this->object->ai_location().game_vertex_id() == m_task->game_vertex_id()) return false;
 
 	return							true;
 }
@@ -39,6 +40,7 @@ bool CStateMonsterSmartTerrainTaskGraphWalkAbstract::check_start_conditions()
 TEMPLATE_SPECIALIZATION
 bool CStateMonsterSmartTerrainTaskGraphWalkAbstract::check_completion()
 {
+	if (m_task == nullptr) return true;
 	// if we get to the graph point - work complete
 	if (this->object->ai_location().game_vertex_id() == m_task->game_vertex_id()) return true;
 	return false;
@@ -48,6 +50,7 @@ bool CStateMonsterSmartTerrainTaskGraphWalkAbstract::check_completion()
 TEMPLATE_SPECIALIZATION
 void CStateMonsterSmartTerrainTaskGraphWalkAbstract::execute()
 {
+	if (m_task == nullptr) return;
 	this->object->set_action					(ACT_WALK_FWD);
 	this->object->set_state_sound				(MonsterSound::eMonsterSoundIdle);
 

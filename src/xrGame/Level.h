@@ -98,7 +98,6 @@ class CSE_ALifeTraderAbstract;
 struct SLevelStatisticHuman
 {
 	ALife::_OBJECT_ID Id = ALife::INVALID_OBJECT_ID;
-	CSE_ALifeTraderAbstract* Trader = nullptr;
 	bool operator==(const SLevelStatisticHuman& other) const { return Id == other.Id; }
 };
 
@@ -605,6 +604,7 @@ private:
 public:
 	bool IsWorldTeardown() const { return WorldTeardown; }
 	void ResetWorldTeardown() { WorldTeardown = false; }
+	xrCriticalSection StatisticHumansLock;
 	xr_vector<SLevelStatisticHuman> StatisticHumans;
 			void			remove_objects				();
 			void			remove_objects				(bool PreserveTeardown);

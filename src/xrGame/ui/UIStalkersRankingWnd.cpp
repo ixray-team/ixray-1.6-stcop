@@ -35,13 +35,6 @@ TOP_LIST& TopList()
 
 namespace StalkersRanking
 {
-struct Entry
-{
-	ALife::_OBJECT_ID Id;
-	s32 Rank;
-	xr_string Name;
-};
-
 CSE_ALifeTraderAbstract* FindTrader(ALife::_OBJECT_ID id)
 {
 	if (ai().get_alife() != nullptr && ai().get_game_graph() != nullptr)
@@ -52,10 +45,19 @@ CSE_ALifeTraderAbstract* FindTrader(ALife::_OBJECT_ID id)
 xr_vector<Entry> Snapshot()
 {
 	xr_vector<Entry> entries;
-	for (const SStatData& data : TopList())
+	xrCriticalSectionGuard guard(Level().StatisticHumansLock);
+	auto& list = TopList();
+	entries.reserve(list.size());
+	for (auto iterator = list.begin(); iterator != list.end();)
 	{
-		if (data.Trader != nullptr && data.Trader->object_id() != ALife::INVALID_OBJECT_ID)
-			entries.push_back({ data.Id, data.Trader->m_rank, data.Trader->m_character_name });
+		const CSE_ALifeTraderAbstract* trader = FindTrader(iterator->Id);
+		if (trader == nullptr || trader->object_id() == ALife::INVALID_OBJECT_ID)
+		{
+			iterator = list.erase(iterator);
+			continue;
+		}
+		entries.push_back({ iterator->Id, trader->m_rank, trader->m_character_name });
+		++iterator;
 	}
 	std::stable_sort(entries.begin(), entries.end(), [](const Entry& left, const Entry& right) { return left.Rank > right.Rank; });
 	return entries;
@@ -330,10 +332,8 @@ void add_human_to_top_list(ALife::_OBJECT_ID id)
 {
 	if (id == ALife::INVALID_OBJECT_ID)
 		return;
-	CSE_ALifeTraderAbstract* trader = StalkersRanking::FindTrader(id);
-	if (trader == nullptr)
-		return;
-	SStatData data{ id, trader };
+	SStatData data{ id };
+	xrCriticalSectionGuard guard(Level().StatisticHumansLock);
 	auto& list = TopList();
 	list.erase(std::remove(list.begin(), list.end(), data), list.end());
 	list.push_back(data);
@@ -341,7 +341,8 @@ void add_human_to_top_list(ALife::_OBJECT_ID id)
 
 void remove_human_from_top_list(ALife::_OBJECT_ID id)
 {
-	SStatData data{ id, nullptr };
+	SStatData data{ id };
+	xrCriticalSectionGuard guard(Level().StatisticHumansLock);
 	auto& list = TopList();
 	list.erase(std::remove(list.begin(), list.end(), data), list.end());
 }

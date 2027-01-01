@@ -15,8 +15,18 @@ class CUIGamepadLegend;
 
 namespace StalkersRanking
 {
-struct Entry;
+struct Entry
+{
+	ALife::_OBJECT_ID Id;
+	s32 Rank;
+	xr_string Name;
+};
+
+xr_vector<Entry> Snapshot();
 }
+
+void add_human_to_top_list(ALife::_OBJECT_ID id);
+void remove_human_from_top_list(ALife::_OBJECT_ID id);
 
 class CUIStalkersRankingWnd: public CUIWindow
 {

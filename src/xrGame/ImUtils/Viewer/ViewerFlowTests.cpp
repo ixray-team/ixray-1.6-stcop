@@ -8,13 +8,17 @@
 #include "../../Actor.h"
 #include "../../Inventory.h"
 #include "../../inventory_item.h"
+#include "../../HUDManager.h"
+#include "../../PickupManager.h"
 #include "../../ui/UIGameCustom.h"
 #include "../../ui/UIGameSP.h"
 #include "../../ui/UIActorMenu.h"
 #include "../../ui/UICellItem.h"
 #include "../../ui/UIDragDropListEx.h"
 #include "../../ui/UIPdaWnd.h"
+#include "../../ui/UIMMShniaga.h"
 #include "../../../xrUI/Widgets/UIDialogWnd.h"
+#include "../../../xrUI/Widgets/UIStatic.h"
 #include "../../../xrUI/Widgets/UITabControl.h"
 #include "../../../xrUI/Widgets/UITabButton.h"
 #include "../../../xrUI/Widgets/UIPropertiesBox.h"
@@ -95,6 +99,113 @@ namespace ImUtils::Viewer
 			return coverage > 0.10f;
 		}
 
+		bool CaptureMenuBaseline(SViewerFlowTestState& test)
+		{
+			if (!MenuCoverage())
+				return false;
+			test.BaselinePixels.resize(size_t(Device.TargetWidth) * size_t(Device.TargetHeight) * 4);
+			test.BaselineValid = GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, test.BaselinePixels.data(), u32(test.BaselinePixels.size()),
+				test.BaselineWidth, test.BaselineHeight, test.BaselinePitch) && test.BaselineWidth != 0 && test.BaselineHeight != 0;
+			return test.BaselineValid;
+		}
+
+		CUIStatic* FindMagnifier(CUIWindow& window)
+		{
+			if (CUIMMShniaga* menu = dynamic_cast<CUIMMShniaga*>(&window))
+				return menu->m_magnifier;
+			for (CUIWindow* child : window.GetChildWndList())
+			{
+				if (child != nullptr)
+				{
+					if (CUIStatic* magnifier = FindMagnifier(*child))
+						return magnifier;
+				}
+			}
+			return nullptr;
+		}
+
+		float ChangedPixelFraction(const u8* leftPixels, const u8* rightPixels, u32 width, u32 height, u32 pitch, const char* label, const Frect& bounds = {}, const Frect& excluded = {})
+		{
+			if (width == 0 || height == 0 || pitch < width * 4)
+				return -1.f;
+			const Frect region = bounds.x2 > bounds.x1 && bounds.y2 > bounds.y1 ? bounds : Frect{ 0.f, 0.f, float(width), float(height) };
+			const u32 x1 = u32(std::max(0.f, region.x1));
+			const u32 y1 = std::min(height, u32(std::max(32.f, region.y1)));
+			const u32 x2 = std::min(width, u32(std::ceil(region.x2)));
+			const u32 y2 = std::min(height, u32(std::ceil(region.y2)));
+			if (x1 >= x2 || y1 >= y2)
+				return -1.f;
+			u64 changed = 0;
+			u64 compared = 0;
+			for (u32 y = y1; y < y2; ++y)
+			{
+				const u8* left = leftPixels + size_t(y) * pitch;
+				const u8* right = rightPixels + size_t(y) * pitch;
+				for (u32 x = x1; x < x2; ++x)
+				{
+					if (float(x) >= excluded.x1 && float(x) < excluded.x2 && float(y) >= excluded.y1 && float(y) < excluded.y2)
+						continue;
+					const int delta = std::max({ std::abs(int(left[x * 4 + 0]) - int(right[x * 4 + 0])), std::abs(int(left[x * 4 + 1]) - int(right[x * 4 + 1])), std::abs(int(left[x * 4 + 2]) - int(right[x * 4 + 2])) });
+					changed += delta > 16;
+					++compared;
+				}
+			}
+			if (compared == 0)
+				return -1.f;
+			const float fraction = float(changed) / float(compared);
+			Msg("* [viewer-flow] %s changed pixels %.4f%% in [%u %u %u %u]", label, fraction * 100.f, x1, y1, x2, y2);
+			return fraction;
+		}
+
+		bool FinalSceneMatchesSwapchain(const SViewerFlowTestState& test)
+		{
+			if (GRHI == nullptr || GRHI->DevicePtr == nullptr || GRHI->DevicePtr->RenderRTV == nullptr || GRHI->DevicePtr->SwapChainRTV == nullptr)
+				return false;
+			xr_vector<u8> scene(size_t(Device.TargetWidth) * size_t(Device.TargetHeight) * 4);
+			xr_vector<u8> swapchain(scene.size());
+			u32 width = 0, height = 0, scenePitch = 0, swapchainPitch = 0, swapchainWidth = 0, swapchainHeight = 0;
+			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->RenderRTV, scene.data(), u32(scene.size()), width, height, scenePitch) ||
+				!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, swapchain.data(), u32(swapchain.size()), swapchainWidth, swapchainHeight, swapchainPitch) ||
+				width != swapchainWidth || height != swapchainHeight || scenePitch != swapchainPitch)
+				return false;
+			Frect viewportPixels = test.ReleasedViewport;
+			const ImDrawData* drawData = ImGui::GetDrawData();
+			if (drawData != nullptr)
+			{
+				viewportPixels.x1 *= drawData->FramebufferScale.x;
+				viewportPixels.x2 *= drawData->FramebufferScale.x;
+				viewportPixels.y1 *= drawData->FramebufferScale.y;
+				viewportPixels.y2 *= drawData->FramebufferScale.y;
+			}
+			Frect excluded = {};
+			if (CUIStatic* magnifier = MainMenu()->GetWindow() != nullptr ? FindMagnifier(*MainMenu()->GetWindow()) : nullptr; magnifier != nullptr && magnifier->IsShown())
+			{
+				Frect uiBounds;
+				magnifier->GetAbsoluteRect(uiBounds);
+				excluded.set(UI().ClientToScreenScaledX(uiBounds.x1), UI().ClientToScreenScaledY(uiBounds.y1), UI().ClientToScreenScaledX(uiBounds.x2), UI().ClientToScreenScaledY(uiBounds.y2));
+			}
+			const float fraction = ChangedPixelFraction(scene.data(), swapchain.data(), width, height, scenePitch, "scene/swapchain in the closed viewport", viewportPixels, excluded);
+			return fraction >= 0.f && fraction <= 0.0001f;
+		}
+
+		bool MenuMatchesBaseline(const SViewerFlowTestState& test)
+		{
+			if (!test.BaselineValid)
+				return false;
+			xr_vector<u8> pixels(test.BaselinePixels.size());
+			u32 width = 0, height = 0, pitch = 0;
+			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, pixels.data(), u32(pixels.size()), width, height, pitch) ||
+				width != test.BaselineWidth || height != test.BaselineHeight || pitch != test.BaselinePitch)
+				return false;
+			const float fraction = ChangedPixelFraction(test.BaselinePixels.data(), pixels.data(), width, height, pitch, "restored menu/baseline");
+			return fraction >= 0.f && fraction <= 0.01f;
+		}
+
+		const char* MenuBaselineName()
+		{
+			return EngineExternal().CallOfPripyatMode() ? "cop_flow_baseline.bmp" : "soc_flow_baseline.bmp";
+		}
+
 		bool PrimaryMetricsUnchanged(const SViewerFlowTestState& test)
 		{
 			int pixelWidth = 0;
@@ -153,8 +264,7 @@ namespace ImUtils::Viewer
 			SDL_RaiseWindow(g_AppInfo.Window);
 		}
 		GImGUIManager->SetCaptureInputs(true);
-		Console->Execute("level_viewer on");
-		Console->Execute("viewer_window_size 680 700");
+		FlowTest.Stage = u32(-1);
 	}
 
 	void CViewerSession::TickViewerFlowTest()
@@ -212,6 +322,20 @@ namespace ImUtils::Viewer
 
 		switch (FlowTest.Stage)
 		{
+		case u32(-1):
+			if (FlowTest.Wait > 120)
+			{
+				finish(false);
+				return;
+			}
+			if (ViewerFlowTestsDetail::CaptureMenuBaseline(FlowTest))
+			{
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, ViewerFlowTestsDetail::MenuBaselineName());
+				Console->Execute("level_viewer on");
+				Console->Execute("viewer_window_size 680 700");
+				ViewerFlowTestsDetail::Advance(FlowTest, 0);
+			}
+			return;
 		case 0:
 			if (WindowState.ShowScenePicker)
 			{
@@ -273,8 +397,12 @@ namespace ImUtils::Viewer
 				{
 					if (!FlowTest.FixtureItemSpawned)
 					{
-						Fvector position = SessionActor->CamPivot;
-						position.mad(SessionActor->cam_Active()->vDirection, 0.75f);
+						Fvector position = SessionActor->Position();
+							Fvector forward = SessionActor->cam_Active()->vDirection;
+						forward.y = 0.f;
+						forward.normalize_safe();
+						position.mad(forward, 1.25f);
+						position.y += 0.25f;
 						ALife::_OBJECT_ID id = ALife::INVALID_OBJECT_ID;
 						FlowTest.FixtureItemSpawned = true;
 						FlowTest.FixtureItemId = SpawnSectionNow("medkit", &id, &position) ? id : ALife::INVALID_OBJECT_ID;
@@ -305,6 +433,22 @@ namespace ImUtils::Viewer
 					{
 						if (item != nullptr && !FlowTest.PickupKeySent)
 						{
+							Fvector target;
+							object->Center(target);
+							const Fvector direction = target - SessionActor->CamPivot;
+							const float horizontal = sqrtf(direction.x * direction.x + direction.z * direction.z);
+							CCameraBase* camera = SessionActor->cam_Active();
+							camera->Set(atan2(direction.x, direction.z), -atan2(direction.y, horizontal), 0.f);
+							camera->prev_yaw = camera->yaw;
+							camera->prev_pitch = camera->pitch;
+							if (SessionActor->ObjectWeLookingAt() != object)
+								return;
+							const collide::rq_result& ray = HUD().GetCurrentRayQuery();
+							const CObject* rayObject = ray.valid() && !ray.IsStatic() ? ray.GetDynamic() : nullptr;
+							Msg("* [viewer-flow] pickup probe: actor=[%.3f %.3f %.3f] camera=[%.3f %.3f %.3f] direction=[%.3f %.3f %.3f] item=[%.3f %.3f %.3f] ray-valid=%d static=%d range=%.3f ray-object=%p looking=%p visible=%d can-take=%d useful=%d can-pick=%d capture=%d/%d exclusive=%p modal=%d",
+								VPUSH(SessionActor->Position()), VPUSH(SessionActor->CamPivot), VPUSH(SessionActor->cam_Active()->vDirection), VPUSH(object->Position()), ray.valid(), ray.IsStatic(), ray.range, rayObject,
+								SessionActor->ObjectWeLookingAt(), object->getVisible(), item->CanTake(), item->Useful(), SessionActor->GetPickupManager()->CanPickItem(SessionActor->CamPivot, object),
+								ViewerState.InputCapture, WindowState.SimulationCursorOwned, pInput->ExclusiveInputReceiver(), HasGameModalUI());
 							FlowTest.PickupKeySent = true;
 							ViewerUiTestsDetail::QueueKey(static_cast<SDL_Scancode>(get_action_dik(kUSE)), true);
 							return;
@@ -595,26 +739,50 @@ namespace ImUtils::Viewer
 				return;
 			fail(resumed, "closing game UI restores Simulate input and hides the pointer");
 			FlowTest.ReleasedTarget = Renderer.SceneTargetView();
+			FlowTest.ReleasedViewport = ViewerState.ViewportBounds;
 			Console->Execute("level_viewer off");
 			FlowTest.RenderFrame = Device.dwFrame;
 			ViewerFlowTestsDetail::Advance(FlowTest, 12);
 			return;
 		}
 		case 12:
+		{
 			if (State() != EViewerSessionState::Idle || Device.dwFrame < FlowTest.RenderFrame + 30)
 				return;
+			bool viewerInactive = true;
+			for (const ImGuiWindow* viewerWindow : ImGui::GetCurrentContext()->Windows)
+			{
+				if (strstr(viewerWindow->Name, "##LevelViewer") == nullptr)
+					continue;
+				viewerInactive &= !viewerWindow->Active && !viewerWindow->WasActive;
+				Msg("* [viewer-flow] closed window '%s': active=%d was-active=%d hidden=%d frame-age=%d", viewerWindow->Name, viewerWindow->Active, viewerWindow->WasActive,
+					viewerWindow->Hidden, ImGui::GetFrameCount() - viewerWindow->LastFrameActive);
+			}
+			Msg("* [viewer-flow] closed Viewer visibility=%d cached-presentation=%d menu-active=%d skip-scene=%d postprocess=%d paused=%d device-active=%d renderer=%p scene-renderer=%p", ViewerWindowIsVisible(), ViewerWindowWasVisible(),
+				MainMenu()->IsActive(), MainMenu()->CanSkipSceneRendering(), MainMenu()->OnRenderPPUI_query(), Device.Paused(), Device.b_is_Active, Render, SessionRender);
+			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_flow_scene_rtv.bmp" : "soc_flow_scene_rtv.bmp");
+			Msg("* [viewer-flow] output targets: rt0=%p intermediate=%p swapchain=%p released=%p", GRHI->GetRenderTargetView(0), GRHI->DevicePtr->RenderRTV, GRHI->DevicePtr->SwapChainRTV, FlowTest.ReleasedTarget);
+			const ImDrawData* drawData = ImGui::GetDrawData();
+			Msg("* [viewer-flow] closed draw data: valid=%d lists=%d vertices=%d indices=%d", drawData != nullptr, drawData != nullptr ? drawData->CmdListsCount : -1,
+				drawData != nullptr ? drawData->TotalVtxCount : -1, drawData != nullptr ? drawData->TotalIdxCount : -1);
+			fail(!ViewerWindowIsVisible() && !ViewerWindowWasVisible() && viewerInactive, "closing the viewer removes its ImGui window and scene pass from later frames");
 			fail(MainMenu()->IsActive() && Render != nullptr && Render->get_scene_color() != nullptr && GRHI->GetRenderTargetView(0) != FlowTest.ReleasedTarget, "closing the viewer restores primary renderer ownership");
 			fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "viewer teardown preserves the primary menu dimensions and UI scale");
+			fail(ViewerFlowTestsDetail::FinalSceneMatchesSwapchain(FlowTest), "the primary scene reaches the swapchain without stale Viewer pixels");
+			fail(ViewerFlowTestsDetail::MenuMatchesBaseline(FlowTest), "the restored menu matches its pre-Viewer baseline without stale pixels");
 			fail(ViewerFlowTestsDetail::MenuCoverage() && CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, ViewerFlowTestsDetail::MenuShotName(false)), "primary menu renders after viewer teardown");
 			FlowTest.RenderFrame = Device.dwFrame;
 			ViewerFlowTestsDetail::Advance(FlowTest, 13);
 			return;
+		}
 		case 13:
+		{
 			if (Device.dwFrame < FlowTest.RenderFrame + 30)
 				return;
 			fail(ViewerFlowTestsDetail::MenuCoverage() && CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, ViewerFlowTestsDetail::MenuShotName(true)), "primary menu continues rendering on later frames");
 			finish(true);
 			return;
+		}
 		default:
 			return;
 		}

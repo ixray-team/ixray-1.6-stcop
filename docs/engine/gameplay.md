@@ -67,6 +67,12 @@ Object removal and destruction of the old ALife simulator exclude GameThread sch
 
 Level teardown drops the animation registry's references, not the data still used by live stalkers. NPCs hold shared descriptor data until their own release. Motion-slot signatures are copied instead of borrowing the model's keys, so clearing the registry cannot leave a dangling model pointer. A missing head-animation channel disables only that channel instead of indexing an empty array. The save/load lifecycle probe clears the registry with a live NPC and verifies that its descriptor and motion-slot signatures remain alive.
 
+## Monster smart-terrain tasks
+
+Monster smart-terrain state machines own copies of the task returned by the Lua callback. The callback can construct a fresh value on every invocation, so retaining its raw pointer leaves a dangling task after Lua releases the temporary object. Task changes are compared by patrol path, point index and graph/level destination rather than object address. `patrol_task_value_lifetime` covers independent value ownership, equivalent destinations and safe access after patrol-path removal.
+
+Bloodsucker models without all three scripted jump cycles disable scripted and drag jumps instead of passing missing motions to the jump controller. `viewer_primary_test bloodsucker_probe` checks the stock SoC model through ordinary server/client spawning and its guarded jump path.
+
 ## Lua
 
 `CScriptEngine` (`src/xrScripts/script_engine.h`): one LuaJIT state, `CScriptProcess` list. `CLevel::OnFrame` queues `CLevel::script_gc`; it updates the level process on `GameThread`.

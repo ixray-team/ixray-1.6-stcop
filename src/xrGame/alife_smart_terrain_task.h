@@ -59,6 +59,12 @@ public:
 
 	XPROPERTY(LuaCallable)
 	Fvector position() const;
+
+	bool operator==(const CALifeSmartTerrainTask& other) const
+	{
+		return m_game_vertex_id == other.m_game_vertex_id && m_level_vertex_id == other.m_level_vertex_id &&
+			m_patrol_point_index == other.m_patrol_point_index && xr_strcmp(m_patrol_path_name.c_str(), other.m_patrol_path_name.c_str()) == 0;
+	}
 };
 
 #include "alife_smart_terrain_task_inline.h"

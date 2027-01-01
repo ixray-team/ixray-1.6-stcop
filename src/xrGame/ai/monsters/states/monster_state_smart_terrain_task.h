@@ -8,7 +8,7 @@ class CStateMonsterSmartTerrainTask : public CState<_Object> {
 	typedef CState<_Object>		inherited;
 	typedef CState<_Object>*	state_ptr;
 
-	CALifeSmartTerrainTask *m_current_task;
+	xr_unique_ptr<CALifeSmartTerrainTask> m_current_task;
 public:
 						CStateMonsterSmartTerrainTask	(_Object *obj);
 	virtual ~CStateMonsterSmartTerrainTask	() override;

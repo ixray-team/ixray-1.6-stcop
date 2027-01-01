@@ -377,6 +377,11 @@ namespace ImUtils::Viewer
 		bool PickupKeySent = false;
 		bool PickupReleaseSent = false;
 		bool PrimaryMetricsCaptured = false;
+		bool BaselineValid = false;
+		u32 BaselineWidth = 0;
+		u32 BaselineHeight = 0;
+		u32 BaselinePitch = 0;
+		xr_vector<u8> BaselinePixels;
 		u32 PrimaryWidth = 0;
 		u32 PrimaryHeight = 0;
 		u32 PrimaryTargetWidth = 0;
@@ -398,6 +403,7 @@ namespace ImUtils::Viewer
 		u32 RenderFrame = 0;
 		void* Item = nullptr;
 		void* ReleasedTarget = nullptr;
+		Frect ReleasedViewport = {};
 		Frect ClickBounds = {};
 		Fvector2 ClickPosition = {};
 		shared_str PreviousTab;

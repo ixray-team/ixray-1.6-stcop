@@ -357,6 +357,7 @@ void dxRenderDeviceRender::End()
 #if defined(DEBUG_DRAW) && defined(IXR_WINDOWS)
 	{
 		PROF_EVENT("ImGui EndRender");
+		GRHI->CopySurface(RSwapchainTarget, RTarget);
 		GRHI->SetRenderTargetView(RSwapchainTarget, 0, true);
 		GImGUIManager->RenderFrame();
 
