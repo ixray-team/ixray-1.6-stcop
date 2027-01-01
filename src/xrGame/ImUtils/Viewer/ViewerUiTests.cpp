@@ -133,7 +133,7 @@ void CViewerSession::UiProbeObserve(const char* control, bool activated)
 {
 	SViewerUiProbeState& probe = Lifecycle.Ui;
 	const bool ScenePicker = WindowState.ShowScenePicker && (xr_strcmp(probe.Control, "Open selected scene") == 0 || xr_strcmp(probe.Control, "New scene") == 0 || xr_strcmp(probe.Control, "Cancel") == 0);
-	if ((!Lifecycle.Active && !TopBarTest.Active && !InputIsolationTest.Active && !FlowTest.Active) || !probe.Active || probe.Activated || (!ScenePicker && probe.Editor != ActivePreset().EditorKind) || xr_strcmp(probe.Control, control) != 0)
+	if ((!Lifecycle.Active && !TopBarTest.Active && !InputIsolationTest.Active && !SpawnPolicyTest.Active && !FlowTest.Active) || !probe.Active || probe.Activated || (!ScenePicker && probe.Editor != ActivePreset().EditorKind) || xr_strcmp(probe.Control, control) != 0)
 	{
 		return;
 	}

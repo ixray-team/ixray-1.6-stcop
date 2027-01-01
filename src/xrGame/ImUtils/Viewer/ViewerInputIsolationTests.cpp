@@ -7,11 +7,21 @@
 #include "../../../xrEngine/ImGuiManager.h"
 #include "../../../xrCore/Kernel/appinfo.h"
 #include "../../Actor.h"
+#include "../../ActorEffector.h"
+#include "../../HudItem.h"
+#include "../../HudAnimatorManager.h"
+#include "../../player_hud.h"
 #include "../../Level.h"
+#include "../../xrServer.h"
+#include "../../game_sv_base.h"
+#include "../../game_cl_base.h"
+#include "../../inventory_item.h"
+#include "../../ui/UIGameCustom.h"
 #include "../../MainMenu.h"
 #include "../../saved_game_wrapper.h"
 #include "../../../xrCore/FS_internal.h"
 #include "../../../xrEngine/xr_level_controller.h"
+#include "../../../xrScripts/script_engine.h"
 #include <filesystem>
 
 extern int m_iQuickSave;
@@ -20,10 +30,18 @@ namespace ViewerLifecycleDetail
 {
 	bool PrimaryCanContinue();
 	bool PrimaryReady();
+	bool PrimaryInsideNoWeaponZone();
+	bool MovePrimaryOutsideNoWeaponZone(ImUtils::Viewer::SViewerLifecycleTestState& lifecycle);
+	void RestorePrimaryWeaponExit(ImUtils::Viewer::SViewerLifecycleTestState& lifecycle);
 }
 
 namespace ImUtils::Viewer
 {
+	namespace ViewerSessionDetail
+	{
+		bool FindLocalClientID(xrServer* server, ClientID& out);
+	}
+
 	namespace ViewerInputIsolationDetail
 	{
 		enum class EStage : u32
@@ -40,6 +58,14 @@ namespace ImUtils::Viewer
 			WaitSimulation,
 			Settle,
 			Drive,
+			WaitWeapons,
+			ViewerAimDown,
+			ViewerAimHold,
+			ViewerAimUp,
+			PrimaryAimDown,
+			PrimaryAimHold,
+			PrimaryAimUp,
+			VerifyHudCamera,
 			InventoryOpen,
 			InventoryEscapeDown,
 			InventoryEscapeUp,
@@ -55,11 +81,33 @@ namespace ImUtils::Viewer
 			test.Wait = 0;
 			test.StageStartMs = Device.TimerAsync_MMT();
 		}
+
+		ALife::_OBJECT_ID SpawnPrimaryWeapon()
+		{
+			CLevel* level = ViewerSessionDetail::Manager->PrimaryLevel;
+			CActor* actor = ViewerSessionDetail::Manager->PrimaryActor;
+			if (level == nullptr || actor == nullptr || level->RemoteServerEndpoint() == nullptr || level->RemoteServerEndpoint()->game == nullptr)
+				return ALife::INVALID_OBJECT_ID;
+			CPrimaryEditorContextGuard guard;
+			Fvector position;
+			position.mad(actor->Cameras().Position(), actor->Cameras().Direction(), 1.5f);
+			CSE_Abstract* entity = level->spawn_item("wpn_ak74", position, ai().level_graph().vertex_id(position), ALife::INVALID_OBJECT_ID, true);
+			if (entity == nullptr)
+				return ALife::INVALID_OBJECT_ID;
+			ClientID clientId = level->GetClientID();
+			if (clientId.value() == 0 && !ViewerSessionDetail::FindLocalClientID(level->RemoteServerEndpoint(), clientId))
+			{
+				F_entity_Destroy(entity);
+				return ALife::INVALID_OBJECT_ID;
+			}
+			CSE_Abstract* spawned = level->RemoteServerEndpoint()->game->spawn_end(entity, clientId);
+			return spawned != nullptr ? spawned->ID : ALife::INVALID_OBJECT_ID;
+		}
 	}
 
 	void CViewerSession::StartViewerInputIsolationTest(const char* args)
 	{
-		if (InputIsolationTest.Active || TopBarTest.Active || Lifecycle.Active)
+		if (InputIsolationTest.Active || SpawnPolicyTest.Active || TopBarTest.Active || Lifecycle.Active)
 		{
 			Msg("! viewer_input_isolation_test: another Viewer test is already active");
 			return;
@@ -121,6 +169,21 @@ namespace ImUtils::Viewer
 		ViewerInputIsolationDetail::Next(InputIsolationTest, ViewerInputIsolationDetail::EStage::WaitPrimary);
 	}
 
+	void CViewerSession::ValidateInputIsolationRender()
+	{
+		if (!InputIsolationTest.Active || !InputIsolationTest.HudRenderRequested || InputIsolationTest.HudRenderChecked || ViewerSessionDetail::Manager->PrimaryActor == nullptr)
+			return;
+		bool matricesPreserved = true;
+		for (u32 row = 0; row < 4; ++row)
+		{
+			for (u32 column = 0; column < 4; ++column)
+				matricesPreserved &= fsimilar(InputIsolationTest.ViewerCameraBefore.m[row][column], ViewerCamFull.m[row][column]);
+		}
+		InputIsolationTest.HudRenderPassed = matricesPreserved && Device.vCameraPosition.similar(ViewerSessionDetail::Manager->PrimaryActor->Cameras().Position());
+		InputIsolationTest.HudRenderChecked = true;
+		CViewerRenderer::DumpRTVToBmp(Renderer.SceneTargetView(), EngineExternal().CallOfPripyatMode() ? "cop_hud_camera_after.bmp" : "soc_hud_camera_after.bmp");
+	}
+
 	void CViewerSession::TickViewerInputIsolationTest()
 	{
 		using namespace ViewerInputIsolationDetail;
@@ -134,6 +197,7 @@ namespace ImUtils::Viewer
 				CLevelSlotGuard guard(this, GetLevel(), ViewerState.Primary);
 				Mode()->SetSimulating(*this, false);
 			}
+			::ViewerLifecycleDetail::RestorePrimaryWeaponExit(Lifecycle);
 			RestorePrimaryPause();
 			Console->Execute("viewer_editor sandbox off");
 			SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, false);
@@ -295,14 +359,11 @@ namespace ImUtils::Viewer
 				finish(false, "primary actor repeated Viewer input");
 				break;
 			}
-			if (test.ViewerDelta > 0.25f && test.Wait >= 120)
+			if (test.ViewerDelta > 0.25f && Device.TimerAsync_MMT() - test.StageStartMs >= 1000)
 			{
 				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, false);
-				CLevelSlotGuard guard(this, SessionLevel, false);
-				const int key = get_action_dik(kINVENTORY);
-				SessionLevel->IR_OnKeyboardPress(key);
-				SessionLevel->IR_OnKeyboardRelease(key);
-				Next(InputIsolationTest, EStage::InventoryOpen);
+				Msg("* [input-isolation] movement settled after %u frames / %u ms", test.Wait, Device.TimerAsync_MMT() - test.StageStartMs);
+				Next(InputIsolationTest, EStage::WaitWeapons);
 				break;
 			}
 			if (Device.TimerAsync_MMT() - test.StageStartMs > 5000)
@@ -311,7 +372,316 @@ namespace ImUtils::Viewer
 				finish(false, "Viewer actor did not move while the primary simulation was paused");
 			}
 			break;
+		case EStage::WaitWeapons:
+			if (SessionPlayerHud == nullptr || ViewerSessionDetail::Manager->PrimaryPlayerHud == nullptr)
+			{
+				finish(false, "both scenes must have their own player HUD");
+				break;
+			}
+			if (PendingArmWeaponId != u16(-1) || SessionActor->inventory().ActiveItem() == nullptr || SessionPlayerHud->attached_item(0) == nullptr)
+				break;
+			{
+				SDL_Event event = {};
+				event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+				event.button.windowID = SDL_GetWindowID(g_AppInfo.Window);
+				event.button.button = SDL_BUTTON_RIGHT;
+				event.button.down = true;
+				event.button.clicks = 1;
+				SDL_PushEvent(&event);
+			}
+			Next(InputIsolationTest, EStage::ViewerAimDown);
+			break;
+		case EStage::ViewerAimDown:
+			if (test.Wait < 12)
+				break;
+			if (!CapturedMouse[1] || !SessionActor->IsZoomAimingMode() || ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode())
+			{
+				finish(false, "Viewer RMB must aim only the Viewer weapon");
+				break;
+			}
+			Next(InputIsolationTest, EStage::ViewerAimHold);
+			break;
+		case EStage::ViewerAimHold:
+			if (test.Wait < 45)
+				break;
+			if (!SessionActor->IsZoomAimingMode() || ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode())
+			{
+				finish(false, "Viewer RMB hold leaked into the primary weapon");
+				break;
+			}
+			{
+				SDL_Event event = {};
+				event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+				event.button.windowID = SDL_GetWindowID(g_AppInfo.Window);
+				event.button.button = SDL_BUTTON_RIGHT;
+				event.button.down = false;
+				SDL_PushEvent(&event);
+			}
+			Next(InputIsolationTest, EStage::ViewerAimUp);
+			break;
+		case EStage::ViewerAimUp:
+			if (CapturedMouse[1] || SessionActor->IsZoomAimingMode() || ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode())
+				break;
+			{
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetSimulation;
+				request.BoolValue = false;
+				PushRequest(request);
+			}
+			Next(InputIsolationTest, EStage::PrimaryAimDown);
+			break;
+		case EStage::PrimaryAimDown:
+		{
+			if (Mode() != nullptr && Mode()->IsSimulating())
+				break;
+			GImGUIManager->SetCaptureInputs(false);
+			SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, true);
+			CLevel* primary = ViewerSessionDetail::Manager->PrimaryLevel;
+			CActor* actor = ViewerSessionDetail::Manager->PrimaryActor;
+			if (test.Wait % 60 == 0)
+			{
+				CInventoryItem* active = actor->inventory().ActiveItem();
+				const CHudItem* hud = active != nullptr ? active->cast_hud_item() : nullptr;
+				CPrimaryEditorContextGuard guard;
+				CObject* object = test.PrimaryWeaponId != ALife::INVALID_OBJECT_ID ? primary->Objects.net_Find(test.PrimaryWeaponId) : nullptr;
+				CGameObject* gameObject = object != nullptr ? object->cast_game_object() : nullptr;
+				CInventoryItem* fixture = gameObject != nullptr ? gameObject->cast_inventory_item() : nullptr;
+				Msg("* [input-isolation] primary-ready wait=%u active=%p hud-state=%d pending=%d slot=%u/%u fixture=%p inventory=%p parent-ok=%d actor-ok=%d entity-ok=%d receiver=%p gui=%d focus-lock=%d",
+					test.Wait, active, hud != nullptr ? hud->GetState() : -1, hud != nullptr && hud->IsPending(), actor->inventory().GetActiveSlot(), actor->inventory().GetNextActiveSlot(),
+					fixture, fixture != nullptr ? fixture->m_pInventory : nullptr, fixture != nullptr && fixture->object().H_Parent() == actor, g_actor == actor,
+					primary->CurrentEntity() == actor, pInput->CurrentIR(), GImGUIManager->IsCapturingInputs(), actor->IsCameraFocusInputLocked());
+				Msg("* [input-isolation] primary mode server=%d client=%d animator=%d current=%p active=%d", OnServer(), OnClient(),
+					actor->HudAnimator() != nullptr && actor->HudAnimator()->IsAnyAnimatorActive(), actor->HudAnimator() != nullptr ? actor->HudAnimator()->CurrentAnimator() : nullptr,
+					actor->HudAnimator() != nullptr && actor->HudAnimator()->CurrentAnimator() != nullptr && actor->HudAnimator()->CurrentAnimator()->IsActive());
+				Msg("* [input-isolation] primary owner holder=%p talking=%d external=%d movement=0x%x alive=%d", actor->Holder(), actor->IsTalking(), actor->input_external_handler_installed(), actor->GetMovementState(eReal), actor->g_Alive());
+			}
+			if (actor->IsTalking())
+			{
+				actor->StopTalk();
+				break;
+			}
+			if (actor->Holder() != nullptr)
+			{
+				Msg("* [input-isolation] leaving the primary holder through the ordinary detach path");
+				actor->detach_Vehicle();
+				break;
+			}
+			if (primary->IsPausedByViewer())
+			{
+				SViewerRequest resume;
+				resume.Type = EViewerRequest::SetPrimaryPause;
+				resume.BoolValue = false;
+				PushRequest(resume);
+				break;
+			}
+			test.PrimaryOrigin = actor->Position();
+			if (test.PrimaryWeaponId != ALife::INVALID_OBJECT_ID)
+			{
+				CPrimaryEditorContextGuard guard;
+				CObject* object = primary->Objects.net_Find(test.PrimaryWeaponId);
+				CGameObject* gameObject = object != nullptr ? object->cast_game_object() : nullptr;
+				CInventoryItem* fixture = gameObject != nullptr ? gameObject->cast_inventory_item() : nullptr;
+				if (fixture != nullptr && actor->inventory().IsSlotBlocked(fixture))
+				{
+					bool zoneHidden = false;
+					if (ai().get_script_engine() != nullptr)
+					{
+						luabind::functor<bool> checkZone;
+						zoneHidden = ai().script_engine().functor("bind_stalker.check_for_weapon_hide_by_zones", checkZone) && checkZone();
+					}
+					if (zoneHidden || ::ViewerLifecycleDetail::PrimaryInsideNoWeaponZone())
+					{
+						if (!::ViewerLifecycleDetail::MovePrimaryOutsideNoWeaponZone(Lifecycle))
+						{
+							finish(false, "no valid graph vertex exists outside the stock no-weapon zone");
+							break;
+						}
+						if (test.Wait % 120 == 0)
+							Msg("* [input-isolation] waiting for ordinary stock no-weapon zone exit");
+						break;
+					}
+					if (test.Wait % 120 == 0)
+						Msg("! [input-isolation] fixture slot remains blocked: zone-hide=%d can=%d place=%u slot-item=%p", zoneHidden,
+							actor->inventory().m_slots[fixture->BaseSlot()].CanBeActivated(), fixture->CurrPlace(), actor->inventory().ItemFromSlot(fixture->BaseSlot()));
+				}
+			}
+			if (actor->inventory().ActiveItem() == nullptr)
+			{
+				if (test.PrimaryWeaponId == ALife::INVALID_OBJECT_ID)
+				{
+					test.PrimaryWeaponId = SpawnPrimaryWeapon();
+					Msg("* [input-isolation] primary weapon fixture id=%u", u32(test.PrimaryWeaponId));
+					if (test.PrimaryWeaponId == ALife::INVALID_OBJECT_ID)
+					{
+						finish(false, "cannot create a stock primary weapon through the ordinary server");
+						break;
+					}
+					break;
+				}
+				{
+					CPrimaryEditorContextGuard guard;
+					CObject* object = primary->Objects.net_Find(test.PrimaryWeaponId);
+					CGameObject* gameObject = object != nullptr ? object->cast_game_object() : nullptr;
+					CInventoryItem* item = gameObject != nullptr ? gameObject->cast_inventory_item() : nullptr;
+					if (item == nullptr)
+						break;
+					if (item->m_pInventory == nullptr)
+					{
+						Game().SendPickUpEvent(actor->ID(), item->object().ID());
+						break;
+					}
+					if (item->m_pInventory != &actor->inventory())
+					{
+						finish(false, "primary fixture weapon belongs to a different inventory");
+						break;
+					}
+				}
+				if (actor->inventory().GetNextActiveSlot() == NO_ACTIVE_SLOT)
+				{
+					if (test.PrimarySlotRequested == 0)
+					{
+						ViewerUiTestsDetail::QueueKey(static_cast<SDL_Scancode>(get_action_dik(kWPN_2)), true);
+						test.PrimarySlotRequested = 1;
+					}
+					else if (test.PrimarySlotRequested == 1)
+					{
+						ViewerUiTestsDetail::QueueKey(static_cast<SDL_Scancode>(get_action_dik(kWPN_2)), false);
+						test.PrimarySlotRequested = 2;
+					}
+				}
+				break;
+			}
+			if (const CHudItem* item = actor->inventory().ActiveItem()->cast_hud_item(); item == nullptr || item->IsPending())
+				break;
+			{
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetSimulationPaused;
+				request.BoolValue = true;
+				PushRequest(request);
+				SDL_Event event = {};
+				event.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+				event.button.windowID = SDL_GetWindowID(g_AppInfo.Window);
+				event.button.button = SDL_BUTTON_RIGHT;
+				event.button.down = true;
+				event.button.clicks = 1;
+				SDL_PushEvent(&event);
+			}
+			Next(InputIsolationTest, EStage::PrimaryAimHold);
+			break;
+		}
+		case EStage::PrimaryAimHold:
+			if (test.Wait < 12)
+				break;
+			if (!ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode() || SessionActor->IsZoomAimingMode())
+			{
+				CLevel* primary = ViewerSessionDetail::Manager->PrimaryLevel;
+				CActor* actor = ViewerSessionDetail::Manager->PrimaryActor;
+				CPrimaryEditorContextGuard guard;
+				Msg("! [input-isolation] aim primary=%d viewer=%d primary-item=%p primary-entity=%p control=%p receiver=%p exclusive=%p gui=%d relative=%d input-disabled=%d alive=%d remote=%d",
+					actor->IsZoomAimingMode(), SessionActor->IsZoomAimingMode(), actor->inventory().ActiveItem(), primary->CurrentEntity(), primary->CurrentControlEntity(), pInput->CurrentIR(), pInput->ExclusiveInputReceiver(),
+					GImGUIManager->IsCapturingInputs(), SDL_GetWindowRelativeMouseMode(g_AppInfo.Window), primary->InputDisabled, actor->g_Alive(), actor->Remote());
+				finish(false, "primary RMB must aim only the primary weapon after Viewer capture ends");
+				break;
+			}
+			{
+				SDL_Event event = {};
+				event.type = SDL_EVENT_MOUSE_BUTTON_UP;
+				event.button.windowID = SDL_GetWindowID(g_AppInfo.Window);
+				event.button.button = SDL_BUTTON_RIGHT;
+				event.button.down = false;
+				SDL_PushEvent(&event);
+			}
+			Next(InputIsolationTest, EStage::PrimaryAimUp);
+			break;
+		case EStage::PrimaryAimUp:
+			if (ViewerSessionDetail::Manager->PrimaryActor->IsZoomAimingMode() || SessionActor->IsZoomAimingMode())
+				break;
+			{
+				const Fvector primaryOrigin = Device.vCameraPosition;
+				const Fvector viewerOrigin = SessionActor->Cameras().Position();
+				const float primaryError = ViewerSessionDetail::Manager->PrimaryPlayerHud->ToHud(primaryOrigin).magnitude();
+				const float viewerError = SessionPlayerHud->ToHud(viewerOrigin).magnitude();
+				Msg("* [input-isolation] HUD camera origin primary=%.6f viewer=%.6f", primaryError, viewerError);
+				CViewerRenderer::DumpRTVToBmp(Renderer.SceneTargetView(), EngineExternal().CallOfPripyatMode() ? "cop_hud_camera_before.bmp" : "soc_hud_camera_before.bmp");
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_primary_hud_camera.bmp" : "soc_primary_hud_camera.bmp");
+				if (primaryError > 0.001f || viewerError > 0.001f)
+				{
+					finish(false, "each HUD must use its own camera");
+					break;
+				}
+			}
+			Next(InputIsolationTest, EStage::VerifyHudCamera);
+			break;
+		case EStage::VerifyHudCamera:
+		{
+			if (test.Wait == 1)
+			{
+				test.PrimaryDirectionBefore = ViewerSessionDetail::Manager->PrimaryActor->Cameras().Direction();
+				test.ViewerHudBefore = SessionPlayerHud->GetTransform();
+				test.ViewerCameraBefore = ViewerCamFull;
+				test.HudRenderRequested = true;
+				SDL_Event event = {};
+				event.type = SDL_EVENT_MOUSE_MOTION;
+				event.motion.windowID = SDL_GetWindowID(g_AppInfo.Window);
+				event.motion.x = 512.f;
+				event.motion.y = 384.f;
+				event.motion.xrel = 160.f;
+				event.motion.yrel = 40.f;
+				if (!SDL_PushEvent(&event))
+				{
+					finish(false, "failed to queue the primary SDL mouse motion");
+					break;
+				}
+			}
+			if (test.Wait < 12 || !test.HudRenderChecked)
+				break;
+			const float viewerDrift = test.ViewerHudBefore.c.distance_to(SessionPlayerHud->GetTransform().c);
+			const float primaryTurn = test.PrimaryDirectionBefore.dotproduct(ViewerSessionDetail::Manager->PrimaryActor->Cameras().Direction());
+			{
+				CPrimaryEditorContextGuard primary;
+				CUIGameCustom* gameUI = CurrentGameUI();
+				if (gameUI != nullptr && gameUI->TopInputReceiver() != nullptr)
+				{
+					gameUI->HideShownDialogs();
+					test.HudRenderRequested = false;
+					test.HudRenderChecked = false;
+					test.HudRenderPassed = false;
+					Next(InputIsolationTest, EStage::VerifyHudCamera);
+					break;
+				}
+			}
+			Msg("* [input-isolation] primary mouse turn dot=%.6f; Viewer HUD drift=%.6f m; render=%d gui=%d exclusive=%p", primaryTurn, viewerDrift, test.HudRenderPassed, GImGUIManager->IsCapturingInputs(), pInput->ExclusiveInputReceiver());
+			if (primaryTurn > 0.9999f)
+			{
+				finish(false, "primary mouse motion did not rotate its camera");
+				break;
+			}
+			if (viewerDrift > 0.001f || !test.HudRenderPassed)
+			{
+				finish(false, "primary camera input moved the Viewer HUD or device camera");
+				break;
+			}
+			{
+				SViewerRequest resume;
+				resume.Type = EViewerRequest::SetSimulationPaused;
+				resume.BoolValue = false;
+				PushRequest(resume);
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetSimulation;
+				request.BoolValue = true;
+				PushRequest(request);
+				Next(InputIsolationTest, EStage::InventoryOpen);
+			}
+			break;
+		}
 		case EStage::InventoryOpen:
+			if (!HasGameModalUI() && Mode() != nullptr && Mode()->IsSimulating() && pInput->ExclusiveInputReceiver() == &ExclusiveInput)
+			{
+				CLevelSlotGuard guard(this, SessionLevel, false);
+				const int key = get_action_dik(kINVENTORY);
+				SessionLevel->IR_OnKeyboardPress(key);
+				SessionLevel->IR_OnKeyboardRelease(key);
+			}
 			if (HasGameModalUI() && !SDL_GetWindowRelativeMouseMode(g_AppInfo.Window))
 			{
 				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_ESCAPE, true);

@@ -2475,7 +2475,8 @@ void CActor::UpdateCL()
 
 	if (IsFocused())
 	{
-		g_player_hud->update(trans);
+		const Fvector camera_origin = Cameras().Position();
+		g_player_hud->update(trans, Level().IsParallel() ? &camera_origin : nullptr);
 
 		if (!Level().IsParallel() && Level().CurrentEntity() == this && Device.ScopeView.IsViewRequested(Device.dwFrame))
 		{

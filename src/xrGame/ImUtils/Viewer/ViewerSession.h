@@ -87,6 +87,7 @@ namespace ImUtils::Viewer
 		SViewerMemoryConfig     Memory;
 		xr_string               SceneFile;
 		bool                    PausePrimaryGame = false;
+		bool                    SpawnActorOnlyOnSimulate = false;
 
 		SViewerPreset();
 	};
@@ -466,6 +467,30 @@ namespace ImUtils::Viewer
 		float ViewerDelta = 0.f;
 		s32 QuickSaveBefore = 0;
 		s32 QuickSaveAfter = 0;
+		ALife::_OBJECT_ID PrimaryWeaponId = ALife::INVALID_OBJECT_ID;
+		u32 PrimarySlotRequested = 0;
+		Fvector PrimaryDirectionBefore = {};
+		Fmatrix ViewerHudBefore = {};
+		Fmatrix ViewerCameraBefore = {};
+		bool HudRenderRequested = false;
+		bool HudRenderChecked = false;
+		bool HudRenderPassed = false;
+	};
+
+	struct SViewerSpawnPolicyTestState
+	{
+		bool Active = false;
+		bool RestoreCapture = false;
+		bool RestoreHiddenWindow = false;
+		u32 Stage = 0;
+		u32 Wait = 0;
+		u32 StageStartMs = 0;
+		s32 WindowX = 0;
+		s32 WindowY = 0;
+		s32 WindowWidth = 0;
+		s32 WindowHeight = 0;
+		Fvector2 OriginalPointer = {};
+		string_path ScenePath = {};
 	};
 
 	struct SViewerLifecycleTestState
@@ -762,6 +787,10 @@ namespace ImUtils::Viewer
 		void StartViewerFlowTest(bool menuResizeOnly = false);
 		void StartViewerTopBarTest();
 		void StartViewerInputIsolationTest(const char* args = nullptr);
+#if defined(IXRAY_UNIT_TEST)
+		void ValidateInputIsolationRender();
+#endif
+		void StartViewerSpawnPolicyTest();
 		void StartPatrolSoakTest(const char* args);
 		void StartSimulationStressTest(const char* args);
 		void OpenSavedScenes(const char* folder);
@@ -868,6 +897,7 @@ namespace ImUtils::Viewer
 		void TickViewerFlowTest();
 		void TickViewerTopBarTest();
 		void TickViewerInputIsolationTest();
+		void TickViewerSpawnPolicyTest();
 		void TickAssetTest();
 		void TickPatrolSoakTest();
 		void FinishPatrolSoakTest(bool passed, const char* reason);
@@ -906,6 +936,7 @@ namespace ImUtils::Viewer
 		SViewerFlowTestState FlowTest;
 		SViewerTopBarTestState TopBarTest;
 		SViewerInputIsolationTestState InputIsolationTest;
+		SViewerSpawnPolicyTestState SpawnPolicyTest;
 		SViewerPatrolSoakState PatrolSoak;
 		SViewerSimulationStressState SimulationStress;
 		ALife::_OBJECT_ID PrimaryNpcId = ALife::INVALID_OBJECT_ID;

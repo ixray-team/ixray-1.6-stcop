@@ -245,7 +245,7 @@ namespace ImUtils::Viewer
 	{
 		if (!RestoreLatest(session))
 			CommitHistory("initial state");
-		if (RestoreActor && !session.GetState().HasActor)
+		if (RestoreActor && !session.ActivePreset().SpawnActorOnlyOnSimulate && !session.GetState().HasActor)
 			EnsureActor(session);
 		RestoreActor = false;
 	}

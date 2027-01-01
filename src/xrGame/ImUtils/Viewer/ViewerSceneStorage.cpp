@@ -12,7 +12,7 @@ namespace ImUtils::Viewer
 namespace ViewerSceneDetail
 {
 constexpr u32 Magic = 0x43535658;
-constexpr u32 Version = 2;
+constexpr u32 Version = 3;
 constexpr u32 MaximumStateBytes = CViewerEditorHistory::MaximumRecordBytes;
 
 bool WritePreset(IWriter& writer, const SViewerPreset& preset)
@@ -40,6 +40,7 @@ bool WritePreset(IWriter& writer, const SViewerPreset& preset)
 	writer.w_u8(preset.Memory.AllowGpuResize);
 	writer.w_u8(preset.Memory.AllowCpuResize);
 	writer.w_u8(preset.PausePrimaryGame);
+	writer.w_u8(preset.SpawnActorOnlyOnSimulate);
 	return true;
 }
 
@@ -103,6 +104,12 @@ bool ReadPresetFields(IReader& reader, SViewerPreset& preset, u32 version)
 		if (reader.elapsed() < 1)
 			return false;
 		preset.PausePrimaryGame = reader.r_u8() != 0;
+	}
+	if (version >= 3)
+	{
+		if (reader.elapsed() < 1)
+			return false;
+		preset.SpawnActorOnlyOnSimulate = reader.r_u8() != 0;
 	}
 	preset.SceneFile.clear();
 	preset.Role = EViewerRole::Standalone;

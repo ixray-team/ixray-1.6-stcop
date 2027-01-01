@@ -726,6 +726,20 @@ namespace ViewerLifecycleDetail
 		return ini != nullptr && ini->section_exist("logic") && strstr(ini->read_if_exists<str_c>("logic", "active", ""), "no_weapon") != nullptr;
 	}
 
+	bool PrimaryInsideNoWeaponZone()
+	{
+		if (ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr || ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryActor == nullptr || ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel == nullptr)
+			return false;
+		const Fsphere bounds = { ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryActor->Position(), 0.5f };
+		for (u32 index = 0; index < ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel->Objects.o_count(); ++index)
+		{
+			CSpaceRestrictor* restrictor = ImUtils::Viewer::ViewerSessionDetail::Manager->PrimaryLevel->Objects.o_get_by_iterator(index)->cast_restrictor();
+			if (restrictor != nullptr && restrictor->CFORM() != nullptr && IsNoWeaponRestrictor(*restrictor) && restrictor->inside(bounds))
+				return true;
+		}
+		return false;
+	}
+
 	bool MovePrimaryOutsideNoWeaponZone(ImUtils::Viewer::SViewerLifecycleTestState& Lifecycle)
 	{
 		if (Lifecycle.OMFExitZoneRequested || ImUtils::Viewer::ViewerSessionDetail::Manager == nullptr)

@@ -13,6 +13,8 @@ namespace ImUtils::Viewer
 	void CViewerSession::TickViewerTopBarTest() {}
 	void CViewerSession::StartViewerInputIsolationTest(const char*) {}
 	void CViewerSession::TickViewerInputIsolationTest() {}
+	void CViewerSession::StartViewerSpawnPolicyTest() {}
+	void CViewerSession::TickViewerSpawnPolicyTest() {}
 	void CViewerSession::UiProbeStart(const char*, const char*, const char*) {}
 	void CViewerSession::UiProbeObserve(const char*, bool) {}
 	void CViewerSession::UiProbeTick() {}

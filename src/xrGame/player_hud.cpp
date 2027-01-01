@@ -2375,11 +2375,11 @@ void player_hud::UpdateBareSprint()
 	BareVisible = BareSprint || EmptyHands && Device.dwTimeGlobal < BareTime;
 }
 
-void player_hud::update(const Fmatrix& world_cam_trans)
+void player_hud::update(const Fmatrix& world_cam_trans, const Fvector* camera_origin)
 {
 	EnsureDefaultLoaded();
 
-	CameraOrigin.set(Device.vCameraPosition);
+	CameraOrigin.set(camera_origin != nullptr ? *camera_origin : Device.vCameraPosition);
 	Fmatrix cam_trans = world_cam_trans;
 	cam_trans.c.sub(CameraOrigin);
 

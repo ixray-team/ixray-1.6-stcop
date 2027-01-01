@@ -973,6 +973,10 @@ void CViewerSessionTicker::OnRender()
 		return;
 	for (CViewerSession& current : ViewerSessionDetail::Manager->Sessions)
 		RenderParallelPass(current.SessionLevel);
+#if defined(IXRAY_UNIT_TEST)
+	if (CViewerSession* session = ViewerSession())
+		session->ValidateInputIsolationRender();
+#endif
 	RestoreViewerPrimaryContext();
 }
 
@@ -2284,6 +2288,7 @@ void CViewerSession::TickInternal()
 	UiProbeTick();
 	TickViewerTopBarTest();
 	TickViewerInputIsolationTest();
+	TickViewerSpawnPolicyTest();
 	TickLifecycleTest();
 	TickPatrolSoakTest();
 	TickSimulationStressTest();
@@ -2386,7 +2391,7 @@ void CViewerSession::TickInternal()
 
 	// Deferred one-shot actor spawn: wait until the client game object exists
 	// (it is created by M_SV_CONFIG_NEW_CLIENT during the load handshake).
-	if (Preset.SpawnActor && !ActorSpawnAttempted && level != nullptr && level->game != nullptr)
+	if (Preset.SpawnActor && !Preset.SpawnActorOnlyOnSimulate && !ActorSpawnAttempted && level != nullptr && level->game != nullptr)
 	{
 		ActorSpawnAttempted = true;
 		SpawnActorNow();

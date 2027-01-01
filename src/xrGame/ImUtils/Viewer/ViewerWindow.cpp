@@ -1277,11 +1277,16 @@ namespace ViewerWindowDetail
 		ImGui::BeginDisabled(busy);
 		if (ui.Preset.EditorKind == EViewerEditorKind::LevelSandbox)
 		{
-			ImGui::Checkbox("Spawn actor on start", &ui.Preset.SpawnActor);
+			const bool spawnOnStart = ImGui::Checkbox("Spawn actor on start", &ui.Preset.SpawnActor);
+			session.UiProbeObserve("Spawn actor on start", spawnOnStart);
+			const bool deferredSpawn = ImGui::Checkbox("Spawn actor only on Simulate", &ui.Preset.SpawnActorOnlyOnSimulate);
+			session.UiProbeObserve("Spawn actor only on Simulate", deferredSpawn);
 			ImGui::Checkbox("HUD, inventory and weapon UI", &ui.Preset.SpawnActorWithHud);
 			ImGui::Checkbox("Arm actor (weapon in hands)", &ui.Preset.ArmActor);
 		}
-		if (ImGui::Button("Start"))
+		const bool startSession = ImGui::Button("Start");
+		session.UiProbeObserve("Start", startSession);
+		if (startSession)
 		{
 			ui.SyncToPreset();
 			SViewerRequest start;
@@ -1289,6 +1294,7 @@ namespace ViewerWindowDetail
 			start.Preset = ui.Preset;
 			session.PushRequest(start);
 		}
+		ImGui::SameLine();
 		ImGui::EndDisabled();
 
 		if (ui.Preset.EditorKind == EViewerEditorKind::LevelSandbox)
@@ -1304,10 +1310,10 @@ namespace ViewerWindowDetail
 			}
 		}
 
-		ImGui::SameLine();
-
 		ImGui::BeginDisabled(!busy);
-		if (ImGui::Button("Stop"))
+		const bool stopSession = ImGui::Button("Stop");
+		session.UiProbeObserve("Stop", stopSession);
+		if (stopSession)
 		{
 			SViewerRequest stop;
 			stop.Type = EViewerRequest::StopSession;
@@ -1823,6 +1829,13 @@ namespace ViewerWindowDetail
 		CCC_ViewerInputIsolationTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
 		void Execute(const char* args) override { EnsureViewerSession().StartViewerInputIsolationTest(args); }
 	};
+
+	class CCC_ViewerSpawnPolicyTest final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerSpawnPolicyTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char*) override { EnsureViewerSession().StartViewerSpawnPolicyTest(); }
+	};
 #endif
 }
 
@@ -1872,6 +1885,7 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerMenuResizeTest, "viewer_menu_resize_test");
 	CMD1(CCC_ViewerTopBarTest, "viewer_topbar_test");
 	CMD1(CCC_ViewerInputIsolationTest, "viewer_input_isolation_test");
+	CMD1(CCC_ViewerSpawnPolicyTest, "viewer_spawn_policy_test");
 	CMD1(CCC_ViewerUpstreamRegression, "viewer_upstream_regression");
 	CMD1(CCC_ViewerPatrolSoakTest, "viewer_patrol_soak_test");
 	CMD1(CCC_SimulationStressTest, "simulation_stress_test");

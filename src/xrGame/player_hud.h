@@ -782,7 +782,7 @@ public:
 	static void		RequestAllHands		();
 	void			FinishDefaultLoad	(bool IsEarly = false);
 	void			EnsureDefaultLoaded	() { if (PendingDefaultSect.size()) FinishDefaultLoad(true); }
-	void			update				(const Fmatrix& world_cam_trans);
+	void			update				(const Fmatrix& world_cam_trans, const Fvector* camera_origin = nullptr);
 	void			UpdateBareSprint	();
 	void			render_hud			();	
 	void			render_item_ui		();
