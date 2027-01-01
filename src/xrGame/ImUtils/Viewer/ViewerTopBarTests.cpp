@@ -31,8 +31,10 @@ namespace ImUtils::Viewer
 			VerifySimulation,
 			VerifyMovement,
 			AltRelease,
+			AltInputSuspended,
 			AltRecapture,
 			AltRecaptured,
+			AltInputResumed,
 			OpenSimulationSettings,
 			VerifySimulationSettings,
 			CloseSimulationSettings,
@@ -330,10 +332,29 @@ namespace ImUtils::Viewer
 			break;
 		case EStage::AltRelease:
 			if (GImGUIManager->IsCapturingInputs() && !SDL_GetWindowRelativeMouseMode(g_AppInfo.Window))
+				next(EStage::AltInputSuspended);
+			break;
+		case EStage::AltInputSuspended:
+			if (test.Wait == 15)
 			{
-				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_LALT, false);
-				next(EStage::AltRecapture);
+				test.AltOrigin = SessionActor->Position();
+				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, true);
 			}
+			if (test.Wait < 45)
+				break;
+			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, false);
+			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_LALT, false);
+			{
+				const float distance = SessionActor->Position().distance_to(test.AltOrigin);
+				const bool suspended = distance < 0.05f && pInput->ExclusiveInputReceiver() == nullptr && !CapturedKeys[SDL_SCANCODE_W] && Mode() != nullptr && Mode()->IsSimulating() && GetState().InputCapture;
+				if (!suspended)
+				{
+					Msg("! [viewer-topbar] Alt input suspension failed: distance=%.4f exclusive=%p captured=%d sim=%d input=%d", distance, pInput->ExclusiveInputReceiver(), CapturedKeys[SDL_SCANCODE_W], Mode() != nullptr && Mode()->IsSimulating(), GetState().InputCapture);
+					finish(false, "Alt must suspend game input without stopping Simulate");
+					break;
+				}
+			}
+			next(EStage::AltRecapture);
 			break;
 		case EStage::AltRecapture:
 			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_LALT, true);
@@ -341,8 +362,25 @@ namespace ImUtils::Viewer
 			break;
 		case EStage::AltRecaptured:
 			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_LALT, false);
-			if (!GImGUIManager->IsCapturingInputs() && SDL_GetWindowRelativeMouseMode(g_AppInfo.Window))
-				next(EStage::OpenSimulationSettings);
+			if (!GImGUIManager->IsCapturingInputs() && SDL_GetWindowRelativeMouseMode(g_AppInfo.Window) && pInput->ExclusiveInputReceiver() == &ExclusiveInput)
+			{
+				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, true);
+				next(EStage::AltInputResumed);
+			}
+			break;
+		case EStage::AltInputResumed:
+			if (test.Wait < 15)
+				break;
+			{
+				const bool delivered = CapturedKeys[SDL_SCANCODE_W] && pInput->ExclusiveInputReceiver() == &ExclusiveInput;
+				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, false);
+				if (!delivered)
+				{
+					finish(false, "second Alt must resume real SDL game input while Simulate remains active");
+					break;
+				}
+			}
+			next(EStage::OpenSimulationSettings);
 			break;
 		case EStage::OpenSimulationSettings:
 			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_F10, true);

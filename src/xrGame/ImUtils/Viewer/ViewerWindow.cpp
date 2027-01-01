@@ -1913,7 +1913,47 @@ namespace ViewerWindowDetail
 			ImGui::PushID(int(session.Index()));
 			TickViewerShortcuts(session);
 			DrawViewerTopBar(session);
-			ViewerWindowDetail::DrawViewport(session);
+			if (ImGui::BeginTable("LevelViewerLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y)))
+			{
+				ImGui::TableSetupColumn("Scene", ImGuiTableColumnFlags_WidthStretch);
+				ImGui::TableSetupColumn("Controls", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, 340.f);
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				ViewerWindowDetail::DrawViewport(session);
+				ImGui::TableSetColumnIndex(1);
+				if (ImGui::BeginChild("ViewerControls", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar))
+				{
+					if (ImGui::BeginTable("ViewerInspectorGroups", 1, ImGuiTableFlags_BordersInnerH))
+					{
+						SViewerWindowState& ui = ViewerWindowDetail::WindowState(session);
+						ImGui::TableNextRow();
+						ImGui::TableSetColumnIndex(0);
+						ImGui::SeparatorText("Session and mode");
+						ViewerWindowDetail::DrawSessionControls(session, ui);
+						ViewerWindowDetail::DrawModeSection(session);
+						ImGui::TableNextRow();
+						ImGui::TableSetColumnIndex(0);
+						ImGui::SeparatorText("Level preset and resources");
+						ViewerWindowDetail::DrawTerrainEditor(session, ui);
+						ViewerWindowDetail::DrawResourceMaskEditor(ui, session.State() != EViewerSessionState::Idle);
+						ViewerWindowDetail::DrawResourceStates(session);
+						ViewerWindowDetail::DrawLiveToggles(session);
+						ImGui::TableNextRow();
+						ImGui::TableSetColumnIndex(0);
+						ImGui::SeparatorText("Camera and weather");
+						ViewerWindowDetail::DrawFreeCameraControls(session);
+						ViewerWindowDetail::DrawLightingControls(session);
+						ImGui::TableNextRow();
+						ImGui::TableSetColumnIndex(0);
+						ImGui::SeparatorText("System data and GPU");
+						ViewerWindowDetail::DrawOverlayControls(session);
+						ViewerWindowDetail::DrawGpuPoolStats(session);
+						ImGui::EndTable();
+					}
+				}
+				ImGui::EndChild();
+				ImGui::EndTable();
+			}
 			ImGui::PopID();
 		}
 		ImGui::End();

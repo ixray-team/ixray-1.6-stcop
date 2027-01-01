@@ -222,6 +222,19 @@ namespace ImUtils::Viewer
 		void UpdateCursor(CViewerSession& session)
 		{
 			SViewerWindowState& state = session.GetWindowState();
+			const bool gameModal = session.HasGameModalUI();
+			if (gameModal && !state.GameUIInputActive)
+			{
+				state.GameUIInputActive = true;
+				state.GameUIRestoreCapture = GImGUIManager->IsCapturingInputs();
+				GImGUIManager->SetCaptureInputs(false);
+			}
+			else if (!gameModal && state.GameUIInputActive)
+			{
+				state.GameUIInputActive = false;
+				GImGUIManager->SetCaptureInputs(state.GameUIRestoreCapture || !state.SimulationCursorOwned);
+				state.GameUIRestoreCapture = false;
+			}
 			const bool modal = state.SettingsOpen || state.ShowScenePicker;
 			if (modal)
 			{
@@ -233,9 +246,11 @@ namespace ImUtils::Viewer
 				state.ModalCaptureActive = false;
 				GImGUIManager->SetCaptureInputs(!state.SimulationCursorOwned);
 			}
+			if (gameModal && !state.SimulationCursorOwned)
+				GImGUIManager->SetCaptureInputs(false);
 			if (!state.SimulationCursorOwned)
 				return;
-			const bool relative = session.Mode() != nullptr && session.Mode()->IsSimulating() && !state.SettingsOpen && !state.ShowScenePicker && !GImGUIManager->IsCapturingInputs();
+			const bool relative = session.Mode() != nullptr && session.Mode()->IsSimulating() && !state.SettingsOpen && !state.ShowScenePicker && !GImGUIManager->IsCapturingInputs() && !gameModal;
 			GImGUIManager->SetExclusiveMouseCapture(relative);
 			if (!relative && !GImGUIManager->IsCapturingInputs())
 				SDL_ShowCursor();
@@ -308,24 +323,14 @@ namespace ImUtils::Viewer
 			if (!state.SettingsOpen || state.ShowScenePicker)
 				return;
 			const ImVec2 available = ImGui::GetMainViewport()->WorkSize;
-			ImGui::SetNextWindowSize(ImVec2(std::min(1080.f, available.x - 40.f), std::min(800.f, available.y - 40.f)), ImGuiCond_Appearing);
+			ImGui::SetNextWindowSize(ImVec2(std::min(560.f, available.x - 40.f), std::min(700.f, available.y - 40.f)), ImGuiCond_Appearing);
 			if (!ImGui::BeginPopupModal("Viewer settings", &state.SettingsOpen, ImGuiWindowFlags_NoSavedSettings))
 				return;
 			ImGui::Text("Editor: %s", session.Mode() != nullptr ? session.Mode()->Name() : "Viewer");
 			ImGui::SameLine();
-			ImGui::TextDisabled("Settings and shortcuts are independent for each viewer.");
+			ImGui::TextDisabled("Keyboard shortcuts are independent for each viewer.");
 			ImGui::BeginChild("ViewerSettingsBody", ImVec2(0.f, -ImGui::GetFrameHeightWithSpacing()), true);
 			DrawShortcutEditor(session);
-			ViewerWindowDetail::DrawSessionControls(session, state);
-			ViewerWindowDetail::DrawTerrainEditor(session, state);
-			ViewerWindowDetail::DrawResourceMaskEditor(state, session.State() != EViewerSessionState::Idle);
-			ViewerWindowDetail::DrawLiveToggles(session);
-			ViewerWindowDetail::DrawFreeCameraControls(session);
-			ViewerWindowDetail::DrawLightingControls(session);
-			ViewerWindowDetail::DrawOverlayControls(session);
-			ViewerWindowDetail::DrawResourceStates(session);
-			ViewerWindowDetail::DrawGpuPoolStats(session);
-			ViewerWindowDetail::DrawModeSection(session);
 			ImGui::EndChild();
 			const bool close = ImGui::Button("Close##ViewerSettings");
 			session.UiProbeObserve("Close settings", close);

@@ -110,6 +110,8 @@ namespace ImUtils::Viewer
 		bool SettingsOpen = false;
 		bool ModalCaptureActive = false;
 		bool SimulationCursorOwned = false;
+		bool GameUIInputActive = false;
+		bool GameUIRestoreCapture = false;
 
 		void SyncToPreset()
 		{
@@ -371,6 +373,20 @@ namespace ImUtils::Viewer
 		bool ActorRequested = false;
 		bool FixtureItemSpawned = false;
 		bool FixtureItemReady = false;
+		bool SimulationRequested = false;
+		bool PickupKeySent = false;
+		bool PickupReleaseSent = false;
+		bool PrimaryMetricsCaptured = false;
+		u32 PrimaryWidth = 0;
+		u32 PrimaryHeight = 0;
+		u32 PrimaryTargetWidth = 0;
+		u32 PrimaryTargetHeight = 0;
+		float PrimaryScaleX = 0.f;
+		float PrimaryScaleY = 0.f;
+		Frect PrimaryMenuRect = {};
+		s32 PrimaryPixelWidth = 0;
+		s32 PrimaryPixelHeight = 0;
+		u16 WeaponId = u16(-1);
 		s32 WindowX = 0;
 		s32 WindowY = 0;
 		s32 WindowWidth = 0;
@@ -409,6 +425,7 @@ namespace ImUtils::Viewer
 		u32 Wait = 0;
 		u32 EditorIndex = 0;
 		u32 ModelIndex = 0;
+		Fvector AltOrigin = {};
 		string_path ScenePath = {};
 	};
 
@@ -774,6 +791,7 @@ namespace ImUtils::Viewer
 
 		// Viewer modes (see ViewerModes.h); mode switching is a request.
 		IViewerMode* Mode();
+		bool HasGameModalUI() const;
 
 		// Primary thread only: drains requests, pumps the session, refreshes the
 		// state snapshot and the overlay stream.
@@ -794,7 +812,7 @@ namespace ImUtils::Viewer
 		// Request handlers (one per request type).
 		void HandleStart(const SViewerPreset& preset);
 		void HandleStop(bool cancelRequests = true);
-		bool SpawnSectionNow(const char* section, ALife::_OBJECT_ID* outObjectId = nullptr);
+		bool SpawnSectionNow(const char* section, ALife::_OBJECT_ID* outObjectId = nullptr, const Fvector* position = nullptr);
 		bool SpawnActorNow();
 		bool SetHudEnabledNow(bool enabled);
 		bool VerifyHudNow();
@@ -827,7 +845,7 @@ namespace ImUtils::Viewer
 		void ReleaseSessionEnvironment();
 			void ReleaseSessionRender();
 		void UpdateGameInput();      // forwards game input to the session level
-		void UpdateArmActor();       // pending weapon Take+Activate once both exist
+		void UpdateArmActor();       // stock ownership transfer, then slot activation
 		void PumpDeferredCmds();     // deferred autorun entries ("@<ticks> <cmd>")
 		void RefreshStateSnapshot();
 		void RunAutorunOnce();       // $app_data_root$/viewer_autorun.ltx, once
@@ -890,7 +908,7 @@ namespace ImUtils::Viewer
 		CWeatherEditorControls WeatherControls;
 		xr_vector<shared_str> AvailableWeatherCycles;
 		int                 ScreenshotCountdown = -1; // >=0: fires 'screenshot' this many frames after activation
-		u16                 PendingArmWeaponId = u16(-1); // weapon to Take+Activate once it exists client-side
+		u16                 PendingArmWeaponId = u16(-1); // weapon to acquire through the stock pickup event
 		u32                 ArmWaitFrames = 0;
 		float               ActorMovementTimeLeft = -1.f;
 		float               ActorMovementLastDistance = -1.f;

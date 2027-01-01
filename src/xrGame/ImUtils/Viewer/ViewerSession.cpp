@@ -18,6 +18,7 @@ extern ENGINE_API ref_light precache_light;
 #include "../../../xrServerEntities/xrServer_Objects_ALife.h"
 #include "../../Sandbox/SandboxLevelBuilder.h"
 #include "../../game_sv_base.h"
+#include "../../game_cl_base.h"
 #include "../../xrServer.h"
 #include "../../Actor.h"
 #include "../../script_binder.h"
@@ -2729,7 +2730,8 @@ void CViewerSession::UpdateGameInput()
 	const bool pointerInside = ViewerViewport::Contains(ViewerState.ViewportBounds, pointer);
 	const bool draggingUI = CapturedMouse[0] || CapturedMouse[1] || CapturedMouse[2];
 	const bool simulationInput = WindowState.SimulationCursorOwned && Mode() != nullptr && Mode()->IsSimulating() && !GImGUIManager->IsCapturingInputs();
-	const bool capture = !WindowState.SettingsOpen && !WindowState.ShowScenePicker && (simulationInput || GImGUIManager->IsCapturingInputs()) && (ViewerState.InputCapture || (modalUI && (pointerInside || draggingUI)));
+	const bool pointerUIInput = modalUI && !GImGUIManager->IsCapturingInputs() && (pointerInside || draggingUI);
+	const bool capture = !WindowState.SettingsOpen && !WindowState.ShowScenePicker && ((simulationInput && ViewerState.InputCapture) || pointerUIInput);
 	if (capture && simulationInput)
 	{
 		IInputReceiver* receiver = pInput->ExclusiveInputReceiver();
@@ -2820,6 +2822,11 @@ IViewerMode* CViewerSession::Mode()
 	if (ModeInstance == nullptr)
 		ModeInstance = CreateViewerLegacyMode(ViewerState.ModeIndex);
 	return ModeInstance.get();
+}
+
+bool CViewerSession::HasGameModalUI() const
+{
+	return SessionGameUI != nullptr && static_cast<CUIGameCustom*>(SessionGameUI)->TopInputReceiver() != nullptr;
 }
 
 bool CViewerSession::ProjectWorldPoint(const Fvector& world, Fvector2& out) const
@@ -2917,7 +2924,7 @@ Fvector CViewerSession::AimPointOnTerrain() const
 	return pos;
 }
 
-bool CViewerSession::SpawnSectionNow(const char* section, ALife::_OBJECT_ID* outObjectId)
+bool CViewerSession::SpawnSectionNow(const char* section, ALife::_OBJECT_ID* outObjectId, const Fvector* position)
 {
 	CLevel* level = GetLevel();
 	if (!IsActive() || level == nullptr)
@@ -2944,7 +2951,7 @@ bool CViewerSession::SpawnSectionNow(const char* section, ALife::_OBJECT_ID* out
 	}
 
 	game_sv_GameState* svGame = level->RemoteServerEndpoint()->game;
-	const Fvector pos = AimPointOnTerrain();
+	const Fvector pos = position != nullptr ? *position : AimPointOnTerrain();
 	CSE_Abstract* entity = level->spawn_item(section, pos, ai().level_graph().vertex_id(pos), ALife::INVALID_OBJECT_ID, true);
 	if (entity == nullptr)
 	{
@@ -3201,38 +3208,43 @@ void CViewerSession::UpdateArmActor()
 {
 	if (PendingArmWeaponId == u16(-1))
 		return;
-
-	CLevel* level = GetLevel();
-	CObject* obj = (IsActive() && level != nullptr) ? level->Objects.net_Find(PendingArmWeaponId) : nullptr;
-	CGameObject* itemObj = obj != nullptr ? obj->cast_game_object() : nullptr;
-
-	if (SessionActor != nullptr && itemObj != nullptr)
-	{
-		CInventoryItem* item = itemObj->cast_inventory_item();
-		if (item != nullptr)
-		{
-			// The stock auto-pickup may have beaten this driver to the weapon
-			// (Take asserts on a second Take): only take it when it is in no
-			// inventory yet, then activate its slot either way.
-			if (item->m_pInventory == nullptr)
-				SessionActor->inventory().Take(itemObj, false, true);
-			if (item->m_pInventory == &SessionActor->inventory())
-			{
-				SessionActor->inventory().Activate(item->BaseSlot(), true);
-				Msg("* Level viewer: actor armed with '%s' (slot %u)", itemObj->cNameSect().c_str(), u32(item->BaseSlot()));
-			}
-			else
-				Msg("! Level viewer: arming skipped - the weapon is not in the actor's inventory.");
-		}
-		PendingArmWeaponId = u16(-1);
-		return;
-	}
-
 	if (++ArmWaitFrames > 600)
 	{
 		Msg("! Level viewer: timed out arming the actor (weapon id %u).", u32(PendingArmWeaponId));
 		PendingArmWeaponId = u16(-1);
+		return;
 	}
+
+	CLevel* level = GetLevel();
+	CObject* obj = (IsActive() && level != nullptr) ? level->Objects.net_Find(PendingArmWeaponId) : nullptr;
+	CGameObject* itemObj = obj != nullptr ? obj->cast_game_object() : nullptr;
+	if (SessionActor == nullptr || itemObj == nullptr)
+		return;
+
+	CInventoryItem* item = itemObj->cast_inventory_item();
+	if (item == nullptr)
+	{
+		Msg("! Level viewer: arming skipped - the spawned object is not an inventory item.");
+		PendingArmWeaponId = u16(-1);
+		return;
+	}
+	if (item->m_pInventory == nullptr)
+	{
+		Game().SendPickUpEvent(SessionActor->ID(), itemObj->ID());
+		return;
+	}
+	if (item->m_pInventory != &SessionActor->inventory())
+	{
+		Msg("! Level viewer: arming skipped - the weapon belongs to another inventory.");
+		PendingArmWeaponId = u16(-1);
+		return;
+	}
+	if (item->object().H_Parent() != SessionActor)
+		return;
+
+	SessionActor->inventory().Activate(item->BaseSlot(), true);
+	Msg("* Level viewer: actor armed with '%s' (slot %u)", itemObj->cNameSect().c_str(), u32(item->BaseSlot()));
+	PendingArmWeaponId = u16(-1);
 }
 
 #if defined(IXRAY_UNIT_TEST)
