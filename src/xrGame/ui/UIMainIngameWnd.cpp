@@ -455,6 +455,7 @@ void CUIMainIngameWnd::Init()
 	}
 	else
 		UINavigationOwnership::ReparentOwned(this, UIMotionIcon);
+	MotionIconShifted = false;
 
 	if (uiXml.NavigateToNode("artefact_panel") && IsGameTypeSingle())
 	{
@@ -607,6 +608,20 @@ void CUIMainIngameWnd::Init()
 	if (uiXml.NavigateToNode("quick_slot3_text", 0))
 		m_QuickSlotText4 = UIHelper::CreateStatic(uiXml, "quick_slot3_text", this);
 
+	QuickSlotPlacements.clear();
+	AppliedQuickSlotsOffsetY = 0.0f;
+	for (CUI3dStatic* Slot : m_quick_slots_icons)
+	{
+		QuickSlotPlacements.push_back({ Slot, Slot->GetWndPos() });
+	}
+	for (CUIStatic* Label : { m_QuickSlotText1, m_QuickSlotText2, m_QuickSlotText3, m_QuickSlotText4 })
+	{
+		if (Label)
+		{
+			QuickSlotPlacements.push_back({ Label, Label->GetWndPos() });
+		}
+	}
+
 	HUD_SOUND_ITEM::LoadSound("maingame_ui", "snd_new_contact", m_contactSnd, SOUND_TYPE_IDLE);
 
 	const bool isHideQuickSlotsEnabled = HUD_IsQuickSlotsAutoHide();
@@ -749,6 +764,9 @@ void CUIMainIngameWnd::DrawNavigationHud()
 
 void CUIMainIngameWnd::Draw()
 {
+	UpdateQuickSlotsLayout();
+	UpdateMotionIconLayout();
+
 	CActor* pActor = Level().CurrentViewEntity() ? Level().CurrentViewEntity()->cast_actor() : nullptr;
 
 	// show IO icon
@@ -823,6 +841,9 @@ void CUIMainIngameWnd::SetMPChatLog(CUIWindow* pChat, CUIWindow* pLog){
 
 void CUIMainIngameWnd::Update()
 {
+	UpdateQuickSlotsLayout();
+	UpdateMotionIconLayout();
+
 	CActor* pActor = Level().CurrentViewEntity() ? Level().CurrentViewEntity()->cast_actor() : nullptr;
 
 	// NavigationHud owns the compass tick (SetActiveTarget + Update) before the generic child walk.
@@ -1065,6 +1086,51 @@ void CUIMainIngameWnd::RenderQuickInfos()
 	}
 
 	pObject		= object;
+}
+
+void CUIMainIngameWnd::UpdateQuickSlotsLayout()
+{
+	const float OffsetY = UICarPanel.GetQuickSlotsOffsetY();
+	if (OffsetY == AppliedQuickSlotsOffsetY)
+	{
+		return;
+	}
+
+	for (const QuickSlotPlacement& Placement : QuickSlotPlacements)
+	{
+		Fvector2 Position = Placement.BasePosition;
+		Position.y += OffsetY;
+		Placement.Window->SetWndPos(Position);
+	}
+	AppliedQuickSlotsOffsetY = OffsetY;
+}
+
+void CUIMainIngameWnd::UpdateMotionIconLayout()
+{
+	if (!UIMotionIcon || !UIMotionIcon->IsIndependent() || UIMotionIcon->GetParent() != this)
+	{
+		MotionIconShifted = false;
+		return;
+	}
+
+	const float OffsetY = UICarPanel.GetMotionIconOffsetY();
+	if (OffsetY != 0.0f)
+	{
+		if (!MotionIconShifted)
+		{
+			MotionIconBasePosition = UIMotionIcon->GetWndPos();
+		}
+
+		Fvector2 Position = MotionIconBasePosition;
+		Position.y += OffsetY;
+		UIMotionIcon->SetWndPos(Position);
+		MotionIconShifted = true;
+	}
+	else if (MotionIconShifted)
+	{
+		UIMotionIcon->SetWndPos(MotionIconBasePosition);
+		MotionIconShifted = false;
+	}
 }
 
 void CUIMainIngameWnd::ShowQuickSlotsPanel()
@@ -1990,6 +2056,9 @@ void CUIMainIngameWnd::UpdateQuickSlots()
 
 void CUIMainIngameWnd::DrawMainIndicatorsForInventory()
 {
+	UpdateQuickSlotsLayout();
+	UpdateMotionIconLayout();
+
 	CActor* pActor = Level().CurrentViewEntity() ? Level().CurrentViewEntity()->cast_actor() : nullptr;
 	if (!pActor)
 	{

@@ -30,6 +30,7 @@ public:
 	const SCustomDetectorDesc& DetectorDesc() const { VERIFY(CurrentDetectorDesc); return *CurrentDetectorDesc; }
 	float AfVisibleRadius() const { return DetectorDesc().AfVisRadius; }
 	float AfDetectRadius() const { return DetectorDesc().AfDetectRadius; }
+	bool HasDetectedArtefact() const;
 
 	virtual CCustomDetector* cast_custom_detector() override { return this; }
 	virtual CCustomDevice* cast_custom_device() override { return this; }

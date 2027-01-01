@@ -4,6 +4,7 @@
     <texture id="ui_sega_healph_progress" x="770" y="185" width="254" height="10" />
 
     <texture id="ui_hud_shkala_car" x="35" y="192" width="155" height="34" />
+    <texture id="ui_car_panel_background" x="667" y="137" width="113" height="44" />
     <texture id="ui_hud_shkala_health" x="185" y="38" width="164" height="34" />
     <texture id="ui_hud_frame_patron" x="185" y="72" width="157" height="65" />
     <texture id="ui_hud_frame_clock" x="190" y="137" width="157" height="67" />

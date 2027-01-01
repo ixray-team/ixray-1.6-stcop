@@ -27,6 +27,7 @@
 #include "actor_memory.h"
 #include "ActorEffector.h"
 #include "CustomOutfit.h"
+#include "CustomDetector.h"
 #include "player_hud.h"
 #include "math.h"
 #include "script_entity_action.h"
@@ -2746,8 +2747,27 @@ void CCar::UpdateCarPanel()
 	Panel.SetSpeed(GetVelocityM() * 3.6f / 115.f);
 	Panel.SetRPM(b_engine_on ? m_current_rpm / m_max_rpm / 1.5f - m_min_rpm / m_max_rpm / 3.0f : 0.f);
 	Panel.SetFuel(100.0f * (m_fuel / m_fuel_tank));
-	Panel.SetEngineLamp(b_engine_on);
+	Panel.SetEngineLamp(b_engine_on, m_nitro_engage);
 	Panel.SetLightLamp(m_lights.IsOn());
+	Panel.SetHandbrakeLamp(brp);
+	const bool BatteryEnabled = Battery.Enabled();
+	const float BatteryCharge = Battery.GetCharge();
+	Panel.SetBatteryLamp(
+		BatteryEnabled && BatteryCharge < 0.5f,
+		BatteryEnabled && !Battery.CanStart(),
+		BatteryEnabled && BatteryCharge <= 0.1f
+	);
+	size_t BrokenWheelCount = 0;
+	for (const auto& WheelEntry : m_wheels_map)
+	{
+		if (WheelEntry.second.IsBroken())
+		{
+			++BrokenWheelCount;
+		}
+	}
+	Panel.SetWheelsLamp(BrokenWheelCount, m_wheels_map.size());
+	CCustomDetector* Detector = smart_cast<CCustomDetector*>(MountedDetector);
+	Panel.SetDetectorLamp(MountedDetector != nullptr, Detector != nullptr && Detector->HasDetectedArtefact());
 	string16 Gear = "R";
 	if (CurrentTransmission() != 0)
 		xr_sprintf(Gear, "%u", u32(CurrentTransmission()));

@@ -1,57 +1,107 @@
 <?xml version='1.0' encoding="UTF-8"?>
 <w>
-	<car_panel x="0" y="0" width="1024" height="768">
-	    <car_static x="20" y="645" width="175" height="100" stretch="1">
-			<auto_frameline x="25" y="43" width="135" height="28">
-				<texture>ui_linetextSmall_e</texture>
-			</auto_frameline>	
-			<auto_static x="25" y="0" width="138" height="28" stretch="1">
+	<car_panel x="0" y="0" width="1024" height="768" motion_icon_offset_y="-123.1">
+		<car_static x="0" y="638.9" width="150" height="130.1" stretch="1">
+			<auto_static x="0" y="53" width="150" height="76.1" stretch="1">
+				<texture>ui_car_panel_background</texture>
+			</auto_static>
+			<auto_static x="0" y="3" width="150" height="28" stretch="1">
 				<texture>ui_hud_shkala_armor</texture>
 			</auto_static>
-			<auto_static x="25" y="22" width="138" height="28" stretch="1">
+			<auto_static x="0" y="25" width="150" height="28" stretch="1">
 				<texture>ui_hud_shkala_armor</texture>
 			</auto_static>
-			<auto_static x="25" y="48" width="20" height="20" stretch="1">
+			<auto_static x="12.5" y="63" width="26.45" height="27.05" stretch="1">
 				<texture>ui_hud_button_voting_01_d</texture>
 			</auto_static>
-			<auto_static x="46" y="48" width="20" height="20" stretch="1">
+			<auto_static x="40.95" y="63" width="26.45" height="27.05" stretch="1">
 				<texture>ui_hud_button_voting_01_d</texture>
 			</auto_static>
-			<auto_static x="138" y="48" width="20" height="20" stretch="1">
+			<auto_static x="69.4" y="63" width="26.45" height="27.05" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="12.5" y="92.05" width="26.45" height="27.05" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="40.95" y="92.05" width="26.45" height="27.05" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="69.4" y="92.05" width="26.45" height="27.05" stretch="1">
+				<texture>ui_hud_button_voting_01_d</texture>
+			</auto_static>
+			<auto_static x="97.85" y="63" width="42.075" height="56.1" stretch="1">
 				<texture>ui_hud_button_voting_01_d</texture>
 			</auto_static>
 		</car_static>
-	     <car_health_progress_bar x="54" y="17" width="95" height="9" horz="1" min="0" max="1" pos="0">
-		    	    <progress stretch="1">
-		        		<texture>ui_hud_shk_health</texture>
-			        </progress>
+		<car_health_progress_bar x="30.1829" y="20.6842" width="100.6098" height="7.3684" horz="1" min="0" max="1" pos="0">
+			<progress stretch="1">
+				<texture>ui_hud_shk_health</texture>
+			</progress>
 		</car_health_progress_bar>
-	     <car_fuel_progress_bar x="54" y="39" width="95" height="9" horz="1" min="0" max="100" pos="0">
-		    	    <progress stretch="1">
-		        		<texture>ui_hud_shk_armour</texture>
-			        </progress>
+		<car_fuel_progress_bar x="30.1829" y="42.6842" width="100.6098" height="7.3684" horz="1" min="0" max="100" pos="0">
+			<progress stretch="1">
+				<texture>ui_hud_shk_armour</texture>
+			</progress>
 		</car_fuel_progress_bar>
-
+		<!-- Top row: engine, headlights, handbrake. -->
 		<car_engine_lamp>
-			<on x="27" y="50" width="16" height="16" stretch="1">
-				<texture r="122" g="122" b="8">ui_car_panel_engine</texture>
+			<nitro_color r="194" g="8" b="8" a="255" />
+			<on x="14.5" y="65" width="22.45" height="23.05" stretch="1">
+				<texture r="146" g="146" b="10">ui_car_panel_engine</texture>
 			</on>
-			<off x="27" y="50" width="16" height="16" stretch="1">
-				<texture a="120">ui_car_panel_engine</texture>
+			<off x="14.5" y="65" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_engine</texture>
 			</off>
 		</car_engine_lamp>
-		
 		<car_light_lamp>
-			<on x="49" y="50" width="14" height="12" stretch="1">
-				<texture r="122" g="122" b="8">ui_car_panel_light</texture>
+			<on x="42.95" y="65" width="22.45" height="23.05" stretch="1">
+				<texture r="146" g="146" b="10">ui_car_panel_light</texture>
 			</on>
-			<off x="49" y="50" width="14" height="12" stretch="1">
-				<texture>ui_car_panel_light</texture>
+			<off x="42.95" y="65" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_light</texture>
 			</off>
 		</car_light_lamp>
-
-		<car_speed_mode x="146" y="50" width="16" height="16" stretch="1">
-			<text font="letterica16" />
+		<car_handbrake_lamp>
+			<on x="71.4" y="65" width="22.45" height="23.05" stretch="1">
+				<texture r="194" g="8" b="8">ui_car_panel_handbrake</texture>
+			</on>
+			<off x="71.4" y="65" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_handbrake</texture>
+			</off>
+		</car_handbrake_lamp>
+		<!-- Bottom row: battery, wheels, detector. -->
+		<car_battery_lamp>
+			<critical x="14.5" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture r="194" g="8" b="8">ui_car_panel_battery</texture>
+			</critical>
+			<on x="14.5" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture r="146" g="146" b="10">ui_car_panel_battery</texture>
+			</on>
+			<off x="14.5" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_battery</texture>
+			</off>
+		</car_battery_lamp>
+		<car_wheels_lamp>
+			<partial x="42.95" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture r="146" g="146" b="10">ui_car_panel_wheels</texture>
+			</partial>
+			<all x="42.95" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture r="194" g="8" b="8">ui_car_panel_wheels</texture>
+			</all>
+			<off x="42.95" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_wheels</texture>
+			</off>
+		</car_wheels_lamp>
+		<car_detector_lamp>
+			<on x="71.4" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture r="146" g="146" b="10">ui_car_panel_detector</texture>
+			</on>
+			<off x="71.4" y="94.05" width="22.45" height="23.05" stretch="1">
+				<texture a="140">ui_car_panel_detector</texture>
+			</off>
+		</car_detector_lamp>
+		<car_speed_mode x="99.85" y="65" width="38.075" height="52.1" stretch="1">
+			<text font="ui_font_car_hud_gear" a="140" align="c" vert_align="c" />
 		</car_speed_mode>
 	</car_panel>
 </w>
