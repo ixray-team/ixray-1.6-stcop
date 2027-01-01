@@ -545,6 +545,16 @@ void CRender::Render()
 
 	if (!EditorMode)
 	{
+		if (!IsSecondaryScene)
+		{
+			// A secondary scene may have rendered since the device frame began.
+			RCache.set_xform_view(Device.mView);
+			RCache.set_xform_project(Device.mProject);
+			RCache.set_xform_view_old(Device.mView_old);
+			RCache.set_xform_project_old(Device.mProject_old);
+			rmNormal();
+		}
+
 		bool _menu_pp = g_pGamePersistent ? g_pGamePersistent->OnRenderPPUI_query() : false;
 
 		// A parallel (viewer) session renders its scene, not the menu.

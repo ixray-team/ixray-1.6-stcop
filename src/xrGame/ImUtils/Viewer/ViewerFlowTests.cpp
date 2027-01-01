@@ -201,6 +201,38 @@ namespace ImUtils::Viewer
 			return fraction >= 0.f && fraction <= 0.01f;
 		}
 
+		bool MenuBackgroundMatchesBaseline(CViewerSession& session, const SViewerFlowTestState& test)
+		{
+			if (!test.BaselineValid)
+				return false;
+			float viewerRight = 0.f;
+			if (session.Mode() != nullptr)
+			{
+				string64 title;
+				xr_sprintf(title, "%s##LevelViewer%u", session.Mode()->Name(), session.Index());
+				const ImGuiWindow* viewerWindow = ImGui::FindWindowByName(title);
+				if (viewerWindow != nullptr && viewerWindow->Active)
+				{
+					float framebufferScale = 1.f;
+					if (const ImDrawData* drawData = ImGui::GetDrawData(); drawData != nullptr)
+						framebufferScale = drawData->FramebufferScale.x;
+					viewerRight = (viewerWindow->Pos.x + viewerWindow->Size.x) * framebufferScale;
+				}
+			}
+			const float left = std::max(float(test.BaselineWidth) * 0.9f, std::ceil(viewerRight + 8.f));
+			if (float(test.BaselineWidth) - left < 64.f)
+				return false;
+
+			xr_vector<u8> pixels(test.BaselinePixels.size());
+			u32 width = 0, height = 0, pitch = 0;
+			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, pixels.data(), u32(pixels.size()), width, height, pitch) ||
+				width != test.BaselineWidth || height != test.BaselineHeight || pitch != test.BaselinePitch)
+				return false;
+			const Frect background = { left, 32.f, float(test.BaselineWidth), float(test.BaselineHeight - 64) };
+			const float fraction = ChangedPixelFraction(test.BaselinePixels.data(), pixels.data(), width, height, pitch, "menu background/baseline with Viewer", background);
+			return fraction >= 0.f && fraction <= 0.01f;
+		}
+
 		const char* MenuBaselineName()
 		{
 			return EngineExternal().CallOfPripyatMode() ? "cop_flow_baseline.bmp" : "soc_flow_baseline.bmp";
@@ -242,15 +274,16 @@ namespace ImUtils::Viewer
 		}
 	}
 
-	void CViewerSession::StartViewerFlowTest()
+	void CViewerSession::StartViewerFlowTest(bool menuResizeOnly)
 	{
 		if (FlowTest.Active || Lifecycle.Active || State() != EViewerSessionState::Idle || g_pGameLevel != nullptr || MainMenu() == nullptr || !MainMenu()->IsActive())
 		{
-			Msg("! viewer_flow_test requires the main menu, no primary level and no running viewer");
+			Msg("! viewer resize tests require the main menu, no primary level and no running viewer");
 			return;
 		}
 		FlowTest = {};
 		FlowTest.Active = true;
+		FlowTest.MenuResizeOnly = menuResizeOnly;
 		FlowTest.RestoreCapture = !GImGUIManager->IsCapturingInputs();
 		FlowTest.RestoreHiddenWindow = (SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_HIDDEN) != 0;
 		SDL_GetGlobalMouseState(&FlowTest.OriginalPointer.x, &FlowTest.OriginalPointer.y);
@@ -258,7 +291,8 @@ namespace ImUtils::Viewer
 		SDL_GetWindowSizeInPixels(g_AppInfo.Window, &FlowTest.WindowWidth, &FlowTest.WindowHeight);
 		if (Autotest::Active())
 		{
-			SDL_SetWindowSize(g_AppInfo.Window, 1024, 768);
+			if (!FlowTest.MenuResizeOnly)
+				SDL_SetWindowSize(g_AppInfo.Window, 1024, 768);
 			SDL_SetWindowPosition(g_AppInfo.Window, -3000, -3000);
 			SDL_ShowWindow(g_AppInfo.Window);
 			SDL_RaiseWindow(g_AppInfo.Window);
@@ -318,6 +352,78 @@ namespace ImUtils::Viewer
 			if (CUIDialogWnd* menuWindow = MainMenu()->GetWindow(); menuWindow != nullptr)
 				menuWindow->GetAbsoluteRect(FlowTest.PrimaryMenuRect);
 			SDL_GetWindowSizeInPixels(g_AppInfo.Window, &FlowTest.PrimaryPixelWidth, &FlowTest.PrimaryPixelHeight);
+		}
+
+		if (FlowTest.MenuResizeOnly)
+		{
+			switch (FlowTest.Stage)
+			{
+			case u32(-1):
+				if (FlowTest.Wait > 120)
+				{
+					finish(false);
+					return;
+				}
+				if (ViewerFlowTestsDetail::CaptureMenuBaseline(FlowTest))
+				{
+					CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, ViewerFlowTestsDetail::MenuBaselineName());
+					Console->Execute("level_viewer on");
+					ViewerFlowTestsDetail::Advance(FlowTest, 30);
+				}
+				return;
+			case 30:
+				if (WindowState.ShowScenePicker)
+				{
+					if (!Lifecycle.Ui.Active)
+					{
+						Lifecycle.ExpectedEditor = EViewerEditorKind::LevelSandbox;
+						UiProbeStart("New scene");
+					}
+					return;
+				}
+				if (!IsActive())
+					return;
+				Console->Execute("viewer_window_size 1400 900");
+				ViewerFlowTestsDetail::Advance(FlowTest, 31);
+				return;
+			case 31:
+				if (FlowTest.Wait < 30)
+					return;
+				Msg("* [viewer-flow] menu resize large target=%ux%u viewport=%ux%u", Renderer.ViewportWidth(), Renderer.ViewportHeight(), ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+				fail(Renderer.IsReady() && Renderer.ViewportWidth() == ViewerState.ViewportWidth && Renderer.ViewportHeight() == ViewerState.ViewportHeight, "the large scene target follows the viewport");
+				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "the large viewport preserves primary menu metrics");
+				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "the large viewport preserves primary menu pixels");
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_menu_resize_with_viewer.bmp" : "soc_menu_resize_with_viewer.bmp");
+				Console->Execute("viewer_window_size 680 700");
+				ViewerFlowTestsDetail::Advance(FlowTest, 32);
+				return;
+			case 32:
+				if (FlowTest.Wait < 30)
+					return;
+				Msg("* [viewer-flow] menu resize reduced target=%ux%u viewport=%ux%u", Renderer.ViewportWidth(), Renderer.ViewportHeight(), ViewerState.ViewportWidth, ViewerState.ViewportHeight);
+				fail(Renderer.IsReady() && Renderer.ViewportWidth() == ViewerState.ViewportWidth && Renderer.ViewportHeight() == ViewerState.ViewportHeight, "the reduced scene target follows the viewport");
+				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "the reduced viewport preserves primary menu metrics");
+				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "the reduced viewport preserves primary menu pixels");
+				FlowTest.ReleasedTarget = Renderer.SceneTargetView();
+				FlowTest.ReleasedViewport = ViewerState.ViewportBounds;
+				Console->Execute("level_viewer off");
+				FlowTest.RenderFrame = Device.dwFrame;
+				ViewerFlowTestsDetail::Advance(FlowTest, 33);
+				return;
+			case 33:
+				if (State() != EViewerSessionState::Idle || Device.dwFrame < FlowTest.RenderFrame + 30)
+					return;
+				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "viewer teardown preserves primary menu metrics");
+				fail(ViewerFlowTestsDetail::FinalSceneMatchesSwapchain(FlowTest), "viewer teardown restores the primary output target");
+				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "viewer teardown restores the primary menu background pixels");
+				fail(ViewerFlowTestsDetail::MenuCoverage() && CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV,
+					EngineExternal().CallOfPripyatMode() ? "cop_menu_resize_restored.bmp" : "soc_menu_resize_restored.bmp"), "the primary menu renders after repeated resizing");
+				finish(true);
+				return;
+			default:
+				finish(false);
+				return;
+			}
 		}
 
 		switch (FlowTest.Stage)

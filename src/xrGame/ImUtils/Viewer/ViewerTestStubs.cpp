@@ -17,7 +17,7 @@ namespace ImUtils::Viewer
 	void CViewerSession::UiProbeObserve(const char*, bool) {}
 	void CViewerSession::UiProbeTick() {}
 	void CViewerSession::TickLifecycleTest() {}
-	void CViewerSession::StartViewerFlowTest() {}
+	void CViewerSession::StartViewerFlowTest(bool) {}
 	void CViewerSession::TickViewerFlowTest() {}
 	void CViewerSession::TickPatrolSoakTest() {}
 	void CViewerSession::TickSimulationStressTest() {}

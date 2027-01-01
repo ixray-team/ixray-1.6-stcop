@@ -1790,6 +1790,13 @@ namespace ViewerWindowDetail
 		void Execute(const char*) override { EnsureViewerSession().StartViewerFlowTest(); }
 	};
 
+	class CCC_ViewerMenuResizeTest final : public IConsole_Command
+	{
+	public:
+		CCC_ViewerMenuResizeTest(const char* name) : IConsole_Command(name) { bEmptyArgsHandled = true; }
+		void Execute(const char*) override { EnsureViewerSession().StartViewerFlowTest(true); }
+	};
+
 	class CCC_ViewerTopBarTest final : public IConsole_Command
 	{
 	public:
@@ -1849,6 +1856,7 @@ void RegisterViewerConsoleCommand()
 	CMD1(CCC_ViewerPrimaryTest, "viewer_primary_test");
 	CMD1(CCC_ViewerLifecycleTest, "viewer_lifecycle_test");
 	CMD1(CCC_ViewerFlowTest, "viewer_flow_test");
+	CMD1(CCC_ViewerMenuResizeTest, "viewer_menu_resize_test");
 	CMD1(CCC_ViewerTopBarTest, "viewer_topbar_test");
 	CMD1(CCC_ViewerInputIsolationTest, "viewer_input_isolation_test");
 	CMD1(CCC_ViewerUpstreamRegression, "viewer_upstream_regression");

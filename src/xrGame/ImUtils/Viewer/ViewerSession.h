@@ -368,6 +368,7 @@ namespace ImUtils::Viewer
 	{
 		bool Active = false;
 		bool Passed = true;
+		bool MenuResizeOnly = false;
 		bool RestoreCapture = false;
 		bool RestoreHiddenWindow = false;
 		bool ActorRequested = false;
@@ -752,7 +753,7 @@ namespace ImUtils::Viewer
 		bool HasLevel() const;
 		bool IsActive() const; // fully started (Active state && HasLevel)
 		void StartLifecycleTest(const char* args);
-		void StartViewerFlowTest();
+		void StartViewerFlowTest(bool menuResizeOnly = false);
 		void StartViewerTopBarTest();
 		void StartViewerInputIsolationTest(const char* args = nullptr);
 		void StartPatrolSoakTest(const char* args);
