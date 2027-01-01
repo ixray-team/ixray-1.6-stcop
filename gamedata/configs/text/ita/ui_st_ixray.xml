@@ -38,6 +38,12 @@
     <string id="st_car_refuel">
         <text>Rifornisci</text>
     </string>
+    <string id="st_car_replace_battery">
+        <text>Sostituisci batteria</text>
+    </string>
+    <string id="st_car_battery_low">
+        <text>Batteria troppo scarica per avviare il motore</text>
+    </string>
 
     <string id="st_freemp">
         <text>Libero</text>

@@ -110,6 +110,7 @@ protected:
 	CCar*						GetCarForActions			();
 	bool						CanUseCarActions			(CCar* Car);
 	bool						TryCarRepair				(CUICellItem* cell_item);
+	bool TryCarBattery(CUICellItem* Cell);
 	bool						TryCarRefuel				(CUICellItem* cell_item);
 	bool						ConsumeCarItem				(CUICellItem* cell_item);
 	bool						CanMoveToPartner			(PIItem pItem);

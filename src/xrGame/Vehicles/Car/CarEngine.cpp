@@ -110,6 +110,13 @@ void CCar::StartEngine()
 		b_starting = false;
 	}
 
+	// Cranking spends power even when fuel or engine condition prevents ignition.
+	if (!Battery.TryStart())
+	{
+		NotifyBatteryLow();
+		return;
+	}
+
 	const bool HasFuel = m_fuel >= EPS;
 	bool StartSuccessful = HasFuel;
 	if (StartSuccessful && OwnerActor())
@@ -173,7 +180,7 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 		StopEngine();
 	}
 
-	if (LightsOn != m_lights.IsOn())
+	if ((LightsOn && HasElectricalPower()) != m_lights.IsOn())
 		m_lights.SwitchHeadLights();
 
 	SyncServerRuntimeState();

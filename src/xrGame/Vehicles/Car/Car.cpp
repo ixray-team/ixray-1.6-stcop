@@ -277,6 +277,7 @@ void CCar::reload(const char* section)
 	}
 
 	LoadFuelDefinitions(section);
+	Battery.Configure(section);
 	RepairAmount = pSettings->read_if_exists<float>(section, "repair_amount", 0.2f);
 
 	clamp(RepairAmount, 0.f, 1.f);
@@ -321,6 +322,7 @@ void CCar::save(NET_Packet& output_packet)
 	output_packet.w_u8(u8(m_current_seat + 1));
 	SaveBodyDents(output_packet);
 	BulletGlass.Save(output_packet);
+	Battery.Save(output_packet);
 }
 
 void CCar::load(IReader& input_packet)
@@ -381,6 +383,7 @@ void CCar::load(IReader& input_packet)
 		m_pending_seat = s16(SavedSeat) - 1;
 		LoadBodyDents(input_packet);
 		BulletGlass.Load(input_packet);
+		Battery.Load(input_packet);
 	}
 	else
 	{
@@ -455,6 +458,7 @@ void CCar::Serialize(ISaveObject& Object)
 
 		SerializeBodyDents(Object);
 		BulletGlass.Serialize(Object);
+		Battery.Serialize(Object);
 
 		BEGIN_CHUNK(Object, "CCar::seat_state")
 		{
@@ -920,6 +924,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 #endif
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
+	Battery = CarBattery{};
 	DentContacts.reset();
 	BulletGlass.Reset();
 	BodyDents.clear();
@@ -927,6 +932,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	DentHinges.clear();
 	HasShiftedHinges = false;
 	bool							R = inherited::net_Spawn(DC);
+	Battery.Initialize();
 
 	// The console reload re-reads the model user data for this instance only.
 	// It may also change the bind overrides, so the wheels must be placed at
@@ -1994,6 +2000,8 @@ void	CCar::net_Destroy()
 
 void CCar::shedule_Update(u32 dt)
 {
+	UpdateBattery(dt);
+
 	if (OnClient())
 		ReportServerState();
 

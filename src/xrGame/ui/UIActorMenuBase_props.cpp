@@ -661,6 +661,12 @@ void CUIActorMenuBase::PropertiesBoxForCar(PIItem item, bool& b_show)
 		b_show = true;
 	}
 
+	if (Car->CanReplaceBattery(Section))
+	{
+		m_UIPropertiesBox->AddItem("st_car_replace_battery", nullptr, INVENTORY_CAR_BATTERY_ACTION);
+		b_show = true;
+	}
+
 	if (GetCarRefuelAmount(Car, Section) > 0.f && Car->GetFuelAmount() < Car->m_fuel_tank)
 	{
 		m_UIPropertiesBox->AddItem("st_car_refuel", nullptr, INVENTORY_CAR_REFUEL_ACTION);
@@ -673,11 +679,11 @@ bool CUIActorMenuBase::CanUseCarActions(CCar* Car)
 	if (Car == nullptr || Car->getDestroy() || Car->b_exploded)
 		return false;
 
-	// Do not allow repairs or refuelling while the car is moving.
+	// Vehicle maintenance requires a stationary car.
 	if (Car->GetSpeedKmH() > 1.f)
 		return false;
 
-	// Repair and refuel are available while the actor is inside the car or
+	// Maintenance is available while the actor is inside the car or
 	// while the car trunk UI is open for this car.
 	if (m_currMenuMode == mmInventory)
 		return true;
@@ -756,6 +762,30 @@ bool CUIActorMenuBase::TryCarRepair(CUICellItem* cell_item)
 	PlaySnd(eItemUse);
 
 	// TODO MP: apply and consume the item through a server event.
+	return true;
+}
+
+bool CUIActorMenuBase::TryCarBattery(CUICellItem* Cell)
+{
+	if (!IsGameTypeSingle() || !Cell || !Cell->OwnerList())
+	{
+		return false;
+	}
+	CCar* Car = GetCarForActions();
+	const auto Item = static_cast<PIItem>(Cell->m_pData);
+	if (!Item || Item->object().getDestroy() || !CanUseCarActions(Car) || !Car->CanReplaceBattery(Item->m_section_id.c_str()))
+	{
+		return false;
+	}
+	const bool InActorBag = GetActorList() && GetActorList()->IsOwner(Cell);
+	const bool InCarBag = GetPartnerList() && GetPartnerList()->IsOwner(Cell);
+	if ((!InActorBag && !InCarBag) || !ConsumeCarItem(Cell))
+	{
+		return false;
+	}
+
+	Car->SetBatteryCharge(1.f);
+	PlaySnd(eItemUse);
 	return true;
 }
 
@@ -1020,6 +1050,11 @@ void CUIActorMenuBase::ProcessPropertiesBoxClicked(CUIWindow* w, void* d)
 	case INVENTORY_CAR_REPAIR_ACTION:
 		{
 			TryCarRepair(cell_item);
+			return;
+		}
+	case INVENTORY_CAR_BATTERY_ACTION:
+		{
+			TryCarBattery(cell_item);
 			return;
 		}
 	case INVENTORY_CAR_REFUEL_ACTION:

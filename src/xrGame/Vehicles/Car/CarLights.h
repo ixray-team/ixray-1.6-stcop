@@ -76,6 +76,7 @@ public:
 	void	SwitchLights	()								;
 	void	TurnOnLights	()								;
 	void	TurnOffLights	()								;
+	bool HasLoad() const;
 	bool    IsAvailable		(){return !m_lights.empty(); };
 	bool	IsOn				()					{ for (SCarLight* light : m_lights) if (light && light->isOn()) return true; return false; }
 	void	SwitchHeadLights	()					{ SwitchLights(); }

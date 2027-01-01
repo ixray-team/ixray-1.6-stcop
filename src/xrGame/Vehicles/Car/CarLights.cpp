@@ -371,8 +371,29 @@ void CCarLights::TurnOffLights()
 	for(;i!=e;++i) (*i)->TurnOff();
 }
 
+bool CCarLights::HasLoad() const
+{
+	for (const SCarLight* Light : m_lights)
+	{
+		if (Light->Requested)
+		{
+			const auto* Lamp = Light->Dent();
+			if (!Lamp || !Lamp->Broken())
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 void CCar::ToggleLights()
 {
+	if (!HasElectricalPower())
+	{
+		return;
+	}
+
 	const bool HasLights = m_lights.IsAvailable();
 
 	m_lights.SwitchLights();
@@ -425,7 +446,7 @@ void CCar::UpdateLightsState()
 		return State.joint != nullptr && State.state != SDoor::closed
 			&& std::find(m_indoor_l_available_doors.begin(), m_indoor_l_available_doors.end(), State.bone_id) != m_indoor_l_available_doors.end();
 	});
-	if (IndoorDoorOpen)
+	if (IndoorDoorOpen && HasElectricalPower())
 		m_indoorlights.TurnOnLights();
 	else
 		m_indoorlights.TurnOffLights();

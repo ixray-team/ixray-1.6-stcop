@@ -41,6 +41,8 @@ void CCar::DrawCarInfo()
 	else if (CarDamageLevel == 1)
 		Font->SetColor(color_rgba(255, 255, 0, 255));
 	Font->OutNext("Health:            [%3.2f]", GetfHealth());
+	Font->SetColor(Battery.CanStart() ? color_rgba(255, 255, 255, 255) : color_rgba(255, 0, 0, 255));
+	Font->OutNext("Battery:           [%.2f%%]", Battery.GetCharge() * 100.f);
 	Font->SetColor(color_rgba(0xff, 0xff, 0xff, 0xff));
 	Font->OutNext("Mass:              [%3.2f]", m_pPhysicsShell->getMass());
 	Font->OutNext("Interior volume:   [%3.2f]", m_interior_volume);

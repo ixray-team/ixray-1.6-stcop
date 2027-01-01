@@ -574,6 +574,18 @@ float CScriptGameObject::max_ignore_monster_distance() const
 	return 0.0f;
 }
 
+float CScriptGameObject::GetCarBatteryCharge()
+{
+	CCar* Car = object().cast_car();
+	return Car ? Car->GetBatteryCharge() : -1.f;
+}
+
+bool CScriptGameObject::SetCarBatteryCharge(float Value)
+{
+	CCar* Car = object().cast_car();
+	return Car && Car->SetBatteryCharge(Value);
+}
+
 CCar* CScriptGameObject::get_car()
 {
 	if (CCar* car = object().cast_car())

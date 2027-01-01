@@ -878,6 +878,8 @@ void CScriptGameObject::script_register(lua_State *L)
 			//HELICOPTER
 			.def("get_helicopter",              &CScriptGameObject::get_helicopter)
 			.def("get_car",						&CScriptGameObject::get_car)
+			.def("get_car_battery_charge", &CScriptGameObject::GetCarBatteryCharge)
+			.def("set_car_battery_charge", &CScriptGameObject::SetCarBatteryCharge)
 			.def("get_hanging_lamp",            &CScriptGameObject::get_hanging_lamp)
 			.def("get_bone_id",					&CScriptGameObject::get_bone_id)
 			.def("get_physics_shell",			&CScriptGameObject::get_physics_shell)

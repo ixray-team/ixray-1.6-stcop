@@ -163,6 +163,13 @@ SELFTEST(vehicle_body_impact_surfaces, true)
 	return ValidateBodyImpactSurfacesForTest();
 }
 
+bool ValidateCarBatteryForTest();
+
+SELFTEST(vehicle_battery, true)
+{
+	return ValidateCarBatteryForTest();
+}
+
 bool ValidateBodyDentsForTest();
 
 SELFTEST(vehicle_body_dents, true)
