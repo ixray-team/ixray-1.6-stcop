@@ -987,6 +987,12 @@
 	<string id="st_car_refuel">
 		<text>Заправить</text>
 	</string>
+	<string id="st_car_replace_battery">
+		<text>Заменить аккумулятор</text>
+	</string>
+	<string id="st_car_battery_low">
+		<text>Недостаточно заряда АКБ для запуска двигателя</text>
+	</string>
 	<string id="kb_alter_zoom">
 		<text>Резервный прицел</text>
 	</string>

@@ -2291,6 +2291,12 @@ void CActor::UpdateCL()
 		HudAnimator()->Update();
 	}
 	
+	// The animator can take or release the HUD this frame. Update the steering hands afterwards.
+	if (CCar* Car = GetCar())
+	{
+		Car->UpdateDriverHands();
+	}
+
 	if (IsActorBurning() && HudAnimator() && HudAnimator()->BurnAnimator())
 	{
 		if (HudAnimator()->BurnAnimator()->IsActive())
@@ -3259,11 +3265,17 @@ extern	bool	g_ShowAnimationInfo		;
 #endif // DEBUG
 // HUD
 
-bool CActor::HasPdaHud() const
+bool CActor::IsUsingCarTurret() const
 {
-	// IsActive() also covers a pending draw while the previous item is hiding.
+	const CCar* Car = GetCar();
+	return Car && Car->AnyTurretActive();
+}
+
+bool CActor::HasVehicleHudAnimation() const
+{
+	// Keep the steering hands until the animator actually takes over the HUD.
 	auto* Manager = HudAnimator();
-	return Manager && Manager->PdaAnimator() && Manager->CurrentAnimator() == Manager->PdaAnimator();
+	return Manager && Manager->HasVisibleAnimator();
 }
 
 void CActor::OnHUDDraw(CCustomHUD* Z)
@@ -3272,7 +3284,7 @@ void CActor::OnHUDDraw(CCustomHUD* Z)
 
 	// Do not draw the previous weapon's hide animation over the steering hands.
 	const CCar* Car = GetCar();
-	if ((!Car || Car->HasPersonalWeaponHud() || HasPdaHud()) && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
+	if ((!Car || Car->HasPersonalWeaponHud() || HasVehicleHudAnimation()) && !((mstate_real & mcLookout) && !IsGameTypeSingleCompatible()))
 		g_player_hud->render_hud();
 
 	if (CGameObject* pGameObject = Holder() != nullptr ? Holder()->cast_game_object() : nullptr)

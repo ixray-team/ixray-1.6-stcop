@@ -132,6 +132,7 @@ bool PeImage::Load(const std::string& Path, std::string& Error)
 		return false;
 	}
 
+	SetupTls();
 	ReadExports();
 	Protect();
 	return CallDllMain(Error);
@@ -180,9 +181,9 @@ bool PeImage::Map(const std::string& File, std::string& Error)
 		memcpy(Base + Section.VirtualAddress, File.data() + Section.PointerToRawData, RawSize);
 	}
 
-	if (GetDirectory(Base, OptionalHeader, DirectoryTls).Size != 0 || GetDirectory(Base, OptionalHeader, DirectoryDelayImport).Size != 0)
+	if (GetDirectory(Base, OptionalHeader, DirectoryDelayImport).Size != 0)
 	{
-		Error = "the DLL uses TLS callbacks or delay-load imports, which are not supported";
+		Error = "the DLL uses delay-load imports, which are not supported";
 		return false;
 	}
 	return true;
@@ -277,6 +278,28 @@ bool PeImage::BindImports(std::string& Error)
 		}
 	}
 	return true;
+}
+
+// Runs after Relocate: the directory holds virtual addresses, not RVAs
+void PeImage::SetupTls()
+{
+	const DataDirectory Directory = GetDirectory(Base, OptionalHeader, DirectoryTls);
+	if (Directory.Size == 0)
+	{
+		return;
+	}
+
+	const unsigned char* Table = Base + Directory.Rva;
+	const uint64_t TemplateBegin = Read<uint64_t>(Table);
+	const uint64_t TemplateEnd = Read<uint64_t>(Table + 8);
+	const uint64_t IndexAddress = Read<uint64_t>(Table + 16);
+	const uint64_t Callbacks = Read<uint64_t>(Table + 24);
+	const uint32_t ZeroSize = Read<uint32_t>(Table + 32);
+
+	const uint32_t Index = 0;
+	memcpy(reinterpret_cast<void*>(IndexAddress), &Index, sizeof(Index));
+	ThreadEnvironment::SetStaticTls(reinterpret_cast<const void*>(TemplateBegin), size_t(TemplateEnd - TemplateBegin), ZeroSize);
+	ThreadEnvironment::SetTlsCallbacks(reinterpret_cast<const uint64_t*>(Callbacks), Base);
 }
 
 void PeImage::ReadExports()

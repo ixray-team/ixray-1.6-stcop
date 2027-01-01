@@ -680,6 +680,8 @@ public:
 			CHelicopter*		get_helicopter			();
 			//CAR
 			CCar*				get_car					();
+			float GetCarBatteryCharge();
+			bool SetCarBatteryCharge(float Value);
 			//LAMP
 			CHangingLamp*		get_hanging_lamp		();
 			

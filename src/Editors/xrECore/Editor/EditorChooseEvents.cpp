@@ -1,5 +1,6 @@
 ﻿#include "StdAfx.h"
 #include "EditorChooseEvents.h"
+#include "../../../xrCore/FormatParsers/XML/tinyxml.h"
 
 namespace ChoseEvents
 {
@@ -233,12 +234,115 @@ namespace ChoseEvents
     }
 
     //---------------------------------------------------------------------------
+	static xr_string ReadXMLShaderName(const char* ShaderPath, const char* FileName, const xr_string& FlatName)
+	{
+		xr_string XMLFile = ShaderPath;
+		XMLFile += FileName;
+		XMLFile += ".xml";
+		IReader* Reader = FS.r_open(XMLFile.c_str());
+		if (!Reader)
+		{
+			return FlatName;
+		}
+
+		// Reading optional chooser metadata must not make a malformed blend fatal.
+		tinyxml2::XMLDocument Document;
+		const auto Result = Document.Parse(static_cast<const char*>(Reader->pointer()), Reader->length());
+		FS.r_close(Reader);
+		if (Result != tinyxml2::XML_SUCCESS)
+		{
+			Msg("! Engine Shader chooser: cannot read XML metadata in '%s': %s; using '%s'",
+				XMLFile.c_str(), Document.ErrorStr(), FlatName.c_str());
+			return FlatName;
+		}
+
+		const auto* Root = Document.RootElement();
+		const char* Attribute = Root && xr_strcmp(Root->Name(), "shader") == 0 ? Root->Attribute("name") : nullptr;
+		if (!Attribute)
+		{
+			return FlatName;
+		}
+
+		xr_string Name = Attribute;
+		std::replace(Name.begin(), Name.end(), '/', '\\');
+		xr_strlwr(Name);
+		bool Valid = !Name.empty() && Name.size() <= sizeof(string256) - sizeof(".xml");
+		if (Valid)
+		{
+			Valid = Name.front() != '\\' && Name.back() != '\\';
+			for (const unsigned char Symbol : Name)
+			{
+				if (Symbol <= ' ' || Symbol == 127 || Symbol == ':' || Symbol == ',')
+				{
+					Valid = false;
+				}
+			}
+			size_t Start = 0;
+			while (Start < Name.size())
+			{
+				const size_t End = Name.find('\\', Start);
+				const size_t Length = (End == xr_string::npos ? Name.size() : End) - Start;
+				if (Length == 0 || (Length == 1 && Name[Start] == '.') ||
+					(Length == 2 && Name[Start] == '.' && Name[Start + 1] == '.'))
+				{
+					Valid = false;
+				}
+				Start = End == xr_string::npos ? Name.size() : End + 1;
+			}
+		}
+
+		xr_string MappedName = Name;
+		std::replace(MappedName.begin(), MappedName.end(), '\\', '_');
+		if (!Valid || MappedName != FlatName)
+		{
+			Msg("! Engine Shader chooser: invalid name '%s' in '%s'; expected a name mapping to '%s.xml', using '%s'",
+				Attribute, XMLFile.c_str(), FlatName.c_str(), FlatName.c_str());
+			return FlatName;
+		}
+		return Name;
+	}
+
     void FillEShader(ChooseItemVec& items, void* param)
     {
-        for (const auto& key : DEV->_GetBlenders() | std::views::keys)
-        {
-            items.emplace_back(key, "");
-        }
+		xr_set<xr_string> LibraryXMLNames;
+		for (const auto& Key : DEV->_GetBlenders() | std::views::keys)
+		{
+			items.emplace_back(Key, "");
+
+			// Match the renderer's name-to-XML mapping, not the chooser's folder tree.
+			xr_string XMLName(Key);
+			std::replace(XMLName.begin(), XMLName.end(), '\\', '_');
+			xr_strlwr(XMLName);
+			LibraryXMLNames.insert(std::move(XMLName));
+		}
+
+		string_path ShaderPath;
+		FS.update_path(ShaderPath, _game_shaders_, RImplementation.getShaderPath());
+		FS_FileSet Files;
+		FS.file_list(Files, ShaderPath, FS_ListFiles | FS_RootOnly | FS_ClampExt, "*.xml");
+		for (const FS_File& File : Files)
+		{
+			// CXMLBlend appends ".xml" into a string256, including the terminator.
+			if (File.name.empty() || File.name.size() > sizeof(string256) - sizeof(".xml"))
+			{
+				continue;
+			}
+
+			xr_string Name = File.name;
+			xr_strlwr(Name);
+			if (!LibraryXMLNames.insert(Name).second)
+			{
+				continue;
+			}
+
+			// Explicit metadata defines categories; never guess them from underscores.
+			Name = ReadXMLShaderName(ShaderPath, File.name.c_str(), Name);
+			xr_string Hint = "XML: ";
+			Hint += RImplementation.getShaderPath();
+			Hint += File.name;
+			Hint += ".xml";
+			items.emplace_back(Name.c_str(), Hint.c_str());
+		}
     }
     //---------------------------------------------------------------------------
     void FillCShader(ChooseItemVec& items, void* param)

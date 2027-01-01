@@ -26,6 +26,7 @@ protected:
 	bool m_bCanSprint = false;
 	bool m_bNeedActivated = false;
 	bool m_bIsPlaying = false;
+	bool m_timingOnly = false;
 	bool m_bHideUI = true;
 	bool m_bBlendMovement = false;
 
@@ -53,6 +54,7 @@ protected:
 	shared_str m_sLuaPrecondFunc = "null";
 
 	bool HudAnimationExist(const shared_str& name);
+	u32 PlayHudMotion(const shared_str& Name, bool Blend);
 
 public:
 
@@ -64,6 +66,7 @@ public:
 	void SetSection(const shared_str& new_section) { m_section = new_section; }
 	shared_str GetSection() const { return m_section; }
 	bool IsActive() const { return m_bIsPlaying || m_bNeedActivated; }
+	bool IsTimingOnly() const { return m_timingOnly; }
 	virtual void StopAnimator();
 	virtual float GetHudFov() const;
 	virtual bool CanSprint() const { return m_bCanSprint; }
@@ -216,6 +219,7 @@ public:
 	void StopGetAnimator();
 	void OnMovementChanged();
 	bool IsAnyAnimatorActive();
+	bool HasVisibleAnimator() const;
 	bool CanSprint();
 	float GetHudFov();
 	bool& ForceHideItems();
@@ -231,11 +235,11 @@ public:
 	bool InputKeyRelease(int cmd);
 	bool InputKeyHold(int cmd);
 
-	CHudPdaAnimator* PdaAnimator() { return m_pda_animator; }
+	CHudPdaAnimator* PdaAnimator();
 	CHudItemAnimator* ItemAnimator() { return m_item_animator; }
 	CHudStateAnimator* HudStateAnimator() { return m_hud_state_animator; }
 	CHudAnimatorBase* CurrentAnimator() { return m_current_animator; }
 	CHudAnimatorBase* TargetAnimator() { return m_target_animator; }
-	CBackpackAnimator* BackpackAnimator() { return m_backpack_animator; }
+	CBackpackAnimator* BackpackAnimator();
 	CBurnAnimator* BurnAnimator() { return m_burn_animator; }
 };

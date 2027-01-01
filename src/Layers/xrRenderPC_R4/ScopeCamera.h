@@ -5,7 +5,7 @@
 class CScopeCamera final
 {
 public:
-	void Build(float RequestedFOV, const std::optional<SScopeLensRect>& Lens, float RasterScale);
+	void Build(float RequestedFOV, const xr_optional<SScopeLensRect>& Lens, float RasterScale);
 	void NarrowZFillProject(Fmatrix& ZFillProject) const;
 
 	float GetScale() const { return Scale; }

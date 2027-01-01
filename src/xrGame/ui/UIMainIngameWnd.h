@@ -112,6 +112,18 @@ public:
 	CUIStatic* m_QuickSlotText4 = nullptr;
 
 protected:
+	struct QuickSlotPlacement
+	{
+		CUIWindow* Window;
+		Fvector2 BasePosition;
+	};
+	xr_vector<QuickSlotPlacement> QuickSlotPlacements;
+	float AppliedQuickSlotsOffsetY = 0.0f;
+	void UpdateQuickSlotsLayout();
+	Fvector2 MotionIconBasePosition = {};
+	bool MotionIconShifted = false;
+	void UpdateMotionIconLayout();
+
 // Panel fade state
 	bool				m_quick_slots_visible = false;                 // Temporary visibility (auto-hides after delay)
 	bool				m_quick_slots_force_visible = false;           // Forced visibility (manual toggle, blocks auto-hide)

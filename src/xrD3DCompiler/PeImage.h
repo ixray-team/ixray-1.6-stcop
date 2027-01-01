@@ -23,6 +23,7 @@ private:
 	bool Map(const std::string& File, std::string& Error);
 	bool Relocate(std::string& Error);
 	bool BindImports(std::string& Error);
+	void SetupTls();
 	void ReadExports();
 	void Protect();
 	bool CallDllMain(std::string& Error);

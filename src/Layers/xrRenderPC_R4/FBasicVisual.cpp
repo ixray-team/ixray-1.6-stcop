@@ -165,13 +165,23 @@ bool dxRender_Visual::ApplyMaterial(shared_str shaderName, const xr_vector<share
 	return true;
 }
 
-ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
+static void ApplySkinningMode(dxRender_Visual* Visual)
 {
-	const int OldMode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(this))
+	if (CSkeletonX* Skeleton = smart_cast<CSkeletonX*>(Visual))
 	{
 		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*Skeleton));
 	}
+	else if (Visual->dcast_SoftBody())
+	{
+		// Vertex layout of models without bones.
+		Engine.External.SetSkinningMode(0);
+	}
+}
+
+ref_shader dxRender_Visual::CompileSurfaceShader(const shared_str& Name)
+{
+	const int OldMode = Engine.External.GetSkinningMode();
+	ApplySkinningMode(this);
 	ref_shader Compiled;
 	xr_string textureList;
 	if (!TextureSlots.empty())
@@ -206,10 +216,7 @@ void dxRender_Visual::reload_shader()
 void dxRender_Visual::restore_shader()
 {
 	int old_mode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
-	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
-	}
+	ApplySkinningMode(this);
 	const char* ShaderName = orig_shader_name.size() != 0 ? *orig_shader_name : shader_name.size() != 0 ? *shader_name : dcast_PKinematics() != nullptr ? "deffer_model" : "def_shaders\\def_vertex";
 	const char* TextureName = texture_name.size() != 0 ? *texture_name : orig_texture_name.size() != 0 ? *orig_texture_name : "ed\\ed_not_existing_texture";
 	shader.create(ShaderName, TextureName);
@@ -225,10 +232,7 @@ void dxRender_Visual::restore_shader()
 void dxRender_Visual::restore_texture()
 {
 	int old_mode = Engine.External.GetSkinningMode();
-	if (CSkeletonX* S = smart_cast<CSkeletonX*>(this))
-	{
-		Engine.External.SetSkinningMode(RenderMode_to_SkinningMode(*S));
-	}
+	ApplySkinningMode(this);
 	const char* ShaderName = shader_name.size() != 0 ? *shader_name : orig_shader_name.size() != 0 ? *orig_shader_name : dcast_PKinematics() != nullptr ? "deffer_model" : "def_shaders\\def_vertex";
 	const char* TextureName = orig_texture_name.size() != 0 ? *orig_texture_name : texture_name.size() != 0 ? *texture_name : "ed\\ed_not_existing_texture";
 	shader.create(ShaderName, TextureName);

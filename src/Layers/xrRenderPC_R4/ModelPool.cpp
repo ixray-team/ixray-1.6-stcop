@@ -10,6 +10,7 @@
 #	include "FTreeVisual.h"
 
 #include "FVisual.h"
+#include "FSoftBodyVisual.h"
 #include "FProgressive.h"
 #include "ParticleEffect.h"
 #include "ParticleGroup.h"
@@ -122,6 +123,9 @@ dxRender_Visual* CModelPool::Instance_Create(u32 type)
 		break;
 	case MT_TREE_PM:
 		V	= new FTreeVisual_PM		();
+		break;
+	case MT_SOFT_BODY:
+		V = new FSoftBodyVisual();
 		break;
 	default:
 		FATAL	("Unknown visual type");

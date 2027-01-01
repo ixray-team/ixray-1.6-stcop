@@ -1029,6 +1029,12 @@
 	<string id="st_car_refuel">
 		<text>refuel</text>
 	</string>
+	<string id="st_car_replace_battery">
+		<text>Replace battery</text>
+	</string>
+	<string id="st_car_battery_low">
+		<text>Battery too low to start the engine</text>
+	</string>
 	<string id="kb_alter_zoom">
 		<text>Backup sights</text>
 	</string>

@@ -2491,8 +2491,9 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	constexpr float AimHoldOut = 0.2f;
 	AimHold = HudBlend::Ramp(AimHold, AimWeapon != nullptr && AimWeapon->AimLayered(), 0.f, AimHoldOut, Device.fTimeDelta);
 
-	for (script_layer* anm : m_script_layers)
+	for (size_t LayerIndex = 0; LayerIndex < m_script_layers.size(); ++LayerIndex)
 	{
+		script_layer* anm = m_script_layers[LayerIndex];
 		if (!anm || !anm->anim || (!anm->active && anm->blend_scale == 0.0f))
 		{
 			continue;
@@ -2513,11 +2514,11 @@ void player_hud::update(const Fmatrix& world_cam_trans)
 	
 		if (anm->blend_scale > 0.0f)
 		{
-			if (anm->anim->IsLooped() || anm->anim->anim_param().t_current <= anm->anim->anim_param().max_t)
+			if (anm->anim->IsLooped() || anm->anim->anim_param().t_current < anm->anim->anim_param().max_t)
 			{
 				anm->anim->Update(Device.fTimeDelta);
 			}
-			else
+			else if (anm->IsOutTransition())
 			{
 				anm->CallEndCallback();
 				need_stop = true;
@@ -3762,6 +3763,13 @@ u32 animator_item::anim_play(const shared_str& anm_name_b, bool bMixIn, const CM
 	u8 rnd_idx = (u8)Random.randI(anm->m_animations.size());
 	const motion_descr& M = anm->m_animations[rnd_idx];
 	float speed = anm->m_anim_speed;
+
+	if (m_animator->IsTimingOnly())
+	{
+		// Preserve the selected motion's marks and duration without playing hands, item or camera.
+		IsPlaying = false;
+		return m_parent->motion_length(M.mid, md, speed, m_parent->GetModel());
+	}
 
 	u32 ret = m_parent->anim_play(0, M.mid, bMixIn, md, speed, nullptr);
 	

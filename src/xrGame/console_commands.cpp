@@ -284,6 +284,34 @@ public:
 	}
 };
 
+class CarRechargeCommand final : public IConsole_Command
+{
+public:
+	explicit CarRechargeCommand(const char* Name)
+		: IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char*) override
+	{
+		CCar* Car = (g_actor && g_actor->Holder()) ? g_actor->Holder()->cast_car() : nullptr;
+		if (!Car)
+		{
+			Msg("! rs_car_recharge: sit in a car first");
+			return;
+		}
+
+		if (!Car->SetBatteryCharge(1.f))
+		{
+			Msg("! rs_car_recharge: battery simulation is disabled for this car");
+			return;
+		}
+
+		Msg("* Car battery recharged");
+	}
+};
+
 class CCC_MemStats : public IConsole_Command
 {
 public:
@@ -3878,6 +3906,7 @@ void CCC_RegisterCommands()
 
 	CMD1(CCC_CarRepair, "rs_car_repair");
 	CMD1(CCC_CarRefuel, "rs_car_refuel");
+	CMD1(CarRechargeCommand, "rs_car_recharge");
 	CMD1(CCC_ReloadCar, "rs_car_reload");
 #endif
 

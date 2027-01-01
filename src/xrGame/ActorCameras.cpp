@@ -465,11 +465,14 @@ void CActor::UpdateLensFOV(CWeapon* wpn)
 		return;
 	}
 
-	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * (1.0f - ReloadOut);
+	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * wpn->GetLensFactor();
 	const bool PiP = cam_active == eacFirstEye && wpn->UseScopePictureInPicture() && !Level().Cameras().GetCamEffector(cefDemo) &&
 					 wpn->HudItemData() != nullptr && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
-	Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), PiP ? g_fov : wpn->GetLensFOV(), Weight));
-	if (PiP && Weight > EPS_S)
+	if (!PiP)
+	{
+		Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), wpn->GetLensFOV(), Weight * (1.0f - ReloadOut)));
+	}
+	else if (Weight > EPS_S)
 	{
 		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, wpn->GetLensHudClip(), Device.dwFrame);
 	}
@@ -492,6 +495,7 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 	// A dashboard detector has HUD data but does not own the hand HUD FOV.
 	CCustomDevice* pDevice = GetDevice();
 	attachable_hud_item* HudItem = g_player_hud != nullptr ? g_player_hud->attached_item(0) : nullptr;
+	const bool AnimatorVisible = HudAnimator() && HudAnimator()->HasVisibleAnimator();
 
 	if (HudItem && pDevice && pDevice->HudItemData())
 	{
@@ -512,12 +516,12 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 		BareHudFovWeight = 1.0f;
 		return;
 	}
-	else if (HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive())
+	else if (AnimatorVisible)
 	{
 		psHUD_FOV = HudAnimator()->GetHudFov();
 	}
 
-	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive();
+	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || AnimatorVisible;
 	const float BlendTime = g_player_hud != nullptr ? g_player_hud->GetBareBlend() : 0.0f;
 	if (!HudVisible || BlendTime <= 0.0f)
 	{

@@ -27,6 +27,7 @@
 #include "actor_memory.h"
 #include "ActorEffector.h"
 #include "CustomOutfit.h"
+#include "CustomDetector.h"
 #include "player_hud.h"
 #include "math.h"
 #include "script_entity_action.h"
@@ -58,7 +59,6 @@
 #include "UIGameSP.h"
 #include "GamePersistent.h"
 #include "actor_anim_defs.h"
-#include "../Include/xrRender/particles_systems_library_interface.hpp"
 #include "../xrPhysics/ODE/PHElement.h"
 #include "../xrPhysics/ODE/PHShell.h"
 #include "ExplosiveRocket.h"
@@ -161,28 +161,6 @@ namespace
 		{ "all", int(CCar::EPersonalWeaponClass::All) },
 		{ nullptr, 0 }
 	};
-
-	bool ParticleEffectExists(const char* Name)
-	{
-		if (Name == nullptr || Name[0] == '\0')
-		{
-			return false;
-		}
-
-		if (g_dedicated_server)
-		{
-			return true;
-		}
-
-		if (g_pGamePersistent == nullptr || g_pGamePersistent->pEnvironment == nullptr
-			|| !g_pGamePersistent->pEnvironment->m_pRender)
-		{
-			return false;
-		}
-
-		PROF_EVENT("Car.ParticleEffectExists");
-		return g_pGamePersistent->pEnvironment->m_pRender->particles_systems_library().HasParticle(Name);
-	}
 }
 
 ALife::_OBJECT_ID CCar::s_PendingUserDataReload = ALife::INVALID_OBJECT_ID;
@@ -277,6 +255,7 @@ void CCar::reload(const char* section)
 	}
 
 	LoadFuelDefinitions(section);
+	Battery.Configure(section);
 	RepairAmount = pSettings->read_if_exists<float>(section, "repair_amount", 0.2f);
 
 	clamp(RepairAmount, 0.f, 1.f);
@@ -321,6 +300,7 @@ void CCar::save(NET_Packet& output_packet)
 	output_packet.w_u8(u8(m_current_seat + 1));
 	SaveBodyDents(output_packet);
 	BulletGlass.Save(output_packet);
+	Battery.Save(output_packet);
 }
 
 void CCar::load(IReader& input_packet)
@@ -381,6 +361,7 @@ void CCar::load(IReader& input_packet)
 		m_pending_seat = s16(SavedSeat) - 1;
 		LoadBodyDents(input_packet);
 		BulletGlass.Load(input_packet);
+		Battery.Load(input_packet);
 	}
 	else
 	{
@@ -455,6 +436,7 @@ void CCar::Serialize(ISaveObject& Object)
 
 		SerializeBodyDents(Object);
 		BulletGlass.Serialize(Object);
+		Battery.Serialize(Object);
 
 		BEGIN_CHUNK(Object, "CCar::seat_state")
 		{
@@ -920,6 +902,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 #endif
 	CSE_Abstract					*e = (CSE_Abstract*)(DC);
 	CSE_ALifeCar					*co=smart_cast<CSE_ALifeCar*>(e);
+	Battery = CarBattery{};
 	DentContacts.reset();
 	BulletGlass.Reset();
 	BodyDents.clear();
@@ -927,6 +910,7 @@ bool CCar::net_Spawn(CSE_Abstract* DC)
 	DentHinges.clear();
 	HasShiftedHinges = false;
 	bool							R = inherited::net_Spawn(DC);
+	Battery.Initialize();
 
 	// The console reload re-reads the model user data for this instance only.
 	// It may also change the bind overrides, so the wheels must be placed at
@@ -1811,6 +1795,10 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.TransmissionSwitchDelay = m_transmission_switch_delay;
 	Telemetry.Gear = m_current_transmission_num;
 	Telemetry.EngineOn = b_engine_on;
+	Telemetry.BatteryCharge = Battery.GetDisplayCharge();
+	Telemetry.Starting = b_starting;
+	Telemetry.LightsOn = Battery.Enabled() && HasElectricalPower() && m_lights.HasLoad();
+	Telemetry.BatteryCurrentRatio = Battery.GetCurrentRatio(b_engine_on, b_starting, BatteryRpmFraction(), Telemetry.LightsOn);
 	Telemetry.Drive = e_state_drive == drive;
 	Telemetry.TransmissionSwitching = IsTransmissionSwitching();
 	// The brake flag alone is not enough: the burnout state sets it even on an
@@ -1994,6 +1982,8 @@ void	CCar::net_Destroy()
 
 void CCar::shedule_Update(u32 dt)
 {
+	UpdateBattery(dt);
+
 	if (OnClient())
 		ReportServerState();
 
@@ -2112,8 +2102,16 @@ void CCar::UpdateDriverHands()
 {
 	PROF_EVENT("Car.UpdateDriverHands");
 	CActor* Driver = OwnerActor();
+	const bool HudAnimation = Driver && Driver->HasVehicleHudAnimation();
+	if (HudAnimation != LastHudAnimation)
+	{
+		LastHudAnimation = HudAnimation;
+		UpdateDriverControlRestrictions();
+		ApplyDriverModelVisibility(HasFirstCam());
+	}
+
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
-		PersonalWeaponActive() || Driver->HasPdaHud())
+		PersonalWeaponActive() || HudAnimation)
 	{
 		DriverHands.Hide();
 		return;
@@ -2145,7 +2143,7 @@ void CCar::RenderDriverHands()
 {
 	CActor* Driver = OwnerActor();
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
-		PersonalWeaponActive() || Driver->HasPdaHud())
+		PersonalWeaponActive() || Driver->HasVehicleHudAnimation())
 	{
 		return;
 	}
@@ -2417,7 +2415,7 @@ void CCar::UpdateEx			(float fov)
 	}
 	UpdateGunnerState();
 	ApplyWeaponPolicy();
-	UpdatePersonalWeaponDriverControls();
+	UpdateDriverControlRestrictions();
 
 	// The seated full-body pose changes when a personal weapon is drawn or
 	// holstered. Rebuild the seat animation only on that transition.
@@ -2431,17 +2429,6 @@ void CCar::UpdateEx			(float fov)
 		}
 	}
 
-	const bool PdaHud = OwnerActor() && OwnerActor()->HasPdaHud();
-	if (PdaHud != LastPdaHud)
-	{
-		LastPdaHud = PdaHud;
-		if (PdaHud && IsDriverSeat())
-		{
-			ReleaseInput();
-		}
-		ApplyDriverModelVisibility(HasFirstCam());
-	}
-
 	UpdateDriverFirstPersonEscape();
 	if (!IsGunnerActive())
 		UpdateSteerAnimation();
@@ -2449,7 +2436,6 @@ void CCar::UpdateEx			(float fov)
 	{
 		OwnerActor()->UpdateVehicleWeaponTorso(*this);
 	}
-	UpdateDriverHands();
 	UpdateDriverLegs();
 	UpdateDetectorTransform();
 	if (active_camera->tag == EctFiveCam && OwnerActor() && OwnerActor()->IsMyCamera())
@@ -2761,8 +2747,27 @@ void CCar::UpdateCarPanel()
 	Panel.SetSpeed(GetVelocityM() * 3.6f / 115.f);
 	Panel.SetRPM(b_engine_on ? m_current_rpm / m_max_rpm / 1.5f - m_min_rpm / m_max_rpm / 3.0f : 0.f);
 	Panel.SetFuel(100.0f * (m_fuel / m_fuel_tank));
-	Panel.SetEngineLamp(b_engine_on);
+	Panel.SetEngineLamp(b_engine_on, m_nitro_engage);
 	Panel.SetLightLamp(m_lights.IsOn());
+	Panel.SetHandbrakeLamp(brp);
+	const bool BatteryEnabled = Battery.Enabled();
+	const float BatteryCharge = Battery.GetCharge();
+	Panel.SetBatteryLamp(
+		BatteryEnabled && BatteryCharge < 0.5f,
+		BatteryEnabled && !Battery.CanStart(),
+		BatteryEnabled && BatteryCharge <= 0.1f
+	);
+	size_t BrokenWheelCount = 0;
+	for (const auto& WheelEntry : m_wheels_map)
+	{
+		if (WheelEntry.second.IsBroken())
+		{
+			++BrokenWheelCount;
+		}
+	}
+	Panel.SetWheelsLamp(BrokenWheelCount, m_wheels_map.size());
+	CCustomDetector* Detector = smart_cast<CCustomDetector*>(MountedDetector);
+	Panel.SetDetectorLamp(MountedDetector != nullptr, Detector != nullptr && Detector->HasDetectedArtefact());
 	string16 Gear = "R";
 	if (CurrentTransmission() != 0)
 		xr_sprintf(Gear, "%u", u32(CurrentTransmission()));
@@ -3137,10 +3142,10 @@ bool CCar::PlayGlassBreakParticles(u32 Pane)
 	constexpr float LargePaneDiagonal = 0.5f;
 	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
 	const char* Effect = IsLarge ? Large : Small;
-	if (!ParticleEffectExists(Effect))
+	if (!Particles::EffectExists(Effect))
 	{
 		Effect = IsLarge ? Small : Large;
-		if (!ParticleEffectExists(Effect))
+		if (!Particles::EffectExists(Effect))
 		{
 			return false;
 		}
@@ -3393,6 +3398,7 @@ void CCar::detach_Actor()
 	ResetCabinSound();
 	ReleaseWeaponPolicy();
 	LastWeaponPose = false;
+	LastHudAnimation = false;
 	LastTurretIndex = u16(-1);
 	CHolderCustom::detach_Actor();
 	PPhysicsShell()->remove_ObjectContactCallback(ActorObstacleCallback);
@@ -3434,6 +3440,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_gunner_turret = nullptr;
 	AppliedWeaponMask = 0;
 	LastWeaponPose = false;
+	LastHudAnimation = false;
 	LastTurretIndex = u16(-1);
 	if(CPHDestroyable::Destroyed()) return false;
 	CHolderCustom::attach_Actor(actor);
@@ -4286,55 +4293,12 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 
 void CCar::LoadExhaustDefinitions(CInifile* ini)
 {
-	// read_if_exists returns the stock effect for a missing or empty
-	// exhaust_particles value. A name that is not a loaded effect would assert
-	// inside the renderer, so keep the fallback for a bad car config.
-	const char* ExhaustParticles = ini->read_if_exists<str_c>("car_definition", "exhaust_particles", DefaultExhaustParticles);
-	if (ExhaustParticles != nullptr && ExhaustParticles[0] != '\0' && ParticleEffectExists(ExhaustParticles))
-	{
-		m_exhaust_particles = ExhaustParticles;
-	}
-	else
-	{
-		if (ExhaustParticles != nullptr && ExhaustParticles[0] != '\0')
-		{
-			Msg("! CCar [%s]: exhaust_particles effect '%s' does not exist, using default '%s'",
-				cNameSect().c_str(), ExhaustParticles, DefaultExhaustParticles);
-		}
-
-		if (ParticleEffectExists(DefaultExhaustParticles))
-		{
-			m_exhaust_particles = DefaultExhaustParticles;
-		}
-		else
-		{
-			Msg("! CCar [%s]: default exhaust_particles effect '%s' does not exist, exhaust disabled",
-				cNameSect().c_str(), DefaultExhaustParticles);
-			m_exhaust_particles = "";
-		}
-	}
-
-	m_exhaust_particles_damaged = "";
-	const char* DamagedExhaustParticles = ini->read_if_exists<str_c>("car_definition", "exhaust_particles_damaged", "");
-	if (DamagedExhaustParticles != nullptr && DamagedExhaustParticles[0] != '\0')
-	{
-		if (ParticleEffectExists(DamagedExhaustParticles))
-		{
-			m_exhaust_particles_damaged = DamagedExhaustParticles;
-		}
-		else
-		{
-			Msg("! CCar [%s]: exhaust_particles_damaged effect '%s' does not exist, damaged exhaust disabled",
-				cNameSect().c_str(), DamagedExhaustParticles);
-		}
-	}
-	if (ini->line_exist("car_definition", "nitro_particles"))
-		m_nitro_particles = ini->r_string("car_definition", "nitro_particles");
-	if (ini->line_exist("car_definition", "pop_particles"))
-	{
-		m_pop = true;
-		m_pop_particles = ini->r_string("car_definition", "pop_particles");
-	}
+	m_exhaust_particles = Particles::ReadEffect(*ini, "car_definition", "exhaust_particles", DefaultExhaustParticles);
+	m_exhaust_particles_damaged = Particles::ReadEffect(*ini, "car_definition", "exhaust_particles_damaged");
+	m_nitro_particles = Particles::ReadEffect(*ini, "car_definition", "nitro_particles");
+	// The key also enables the pop sound, even when the visual is unavailable.
+	m_pop = ini->line_exist("car_definition", "pop_particles");
+	m_pop_particles = Particles::ReadEffect(*ini, "car_definition", "pop_particles");
 	m_pop_probability = ini->read_if_exists<float>("car_definition", "pop_probability", m_pop_probability);
 	m_pop_single = ini->read_if_exists<bool>("car_definition", "pop_single", m_pop_single);
 }

@@ -2146,6 +2146,11 @@ void CWeapon::OnAttachmentInc(PIItem item)
 		m_grenade_launcher = item;
 	}
 
+	if (const CScope* Scope = smart_cast<CScope*>(item); Scope && Scope->Magnifier)
+	{
+		m_magnifier = item;
+	}
+
 	if (item->ItemDesc().m_aim_bone.size())
 	{
 		const PIItem PreviousSight = ActiveSightAttachment();
@@ -2241,6 +2246,11 @@ void CWeapon::OnAttachmentDec(PIItem item)
 		{
 			Light->SwitchOff();
 		}
+	}
+
+	if (m_magnifier == item)
+	{
+		m_magnifier = nullptr;
 	}
 
 	const PIItem PreviousSight = ActiveSightAttachment();
@@ -4216,12 +4226,18 @@ CUIStatic* CWeapon::ZoomTexture()
 
 bool CWeapon::Allow3DScopes() const
 {
-	return psDeviceFlags.test(rsR4) && g_3d_scopes && m_Allow3DScope;
+	return psDeviceFlags.test(rsR4) && g_3d_scopes && (m_Allow3DScope || ActiveMagnifier() != nullptr);
 }
 
 bool CWeapon::UseScopePictureInPicture() const
 {
-	const PIItem Sight = ActiveSightAttachment();
+	const PIItem Magnifier = ActiveMagnifier();
+	const PIItem Sight = Magnifier ? Magnifier : ActiveSightAttachment();
+	if (Sight != nullptr && Sight == m_magnifier && Magnifier == nullptr)
+	{
+		return false;
+	}
+
 	const bool SightPiP = Sight == nullptr || Sight == static_cast<const CInventoryItem*>(this) ? ScopePictureInPicture : pSettings->read_if_exists<bool>(Sight->object().cNameSect(), "scope_pip", false);
 	return Allow3DScopes() && SightPiP && Device.ScopeView.IsAvailable() && g_pGameLevel != nullptr && !g_pGameLevel->IsParallel();
 }
@@ -5087,6 +5103,12 @@ bool CWeapon::IsHudModeNow()
 
 void CWeapon::ZoomInc()
 {
+	if (CScope* Magnifier = CanUseMagnifier() ? smart_cast<CScope*>(m_magnifier) : nullptr; Magnifier && !Magnifier->MagnifierUp)
+	{
+		Magnifier->SetMagnifier(true);
+		return;
+	}
+
 	if (TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>(); Lens && Lens->Step(Lens->delta))
 	{
 		PlaySound("sndScopeZoomPlus", get_LastFP());
@@ -5114,6 +5136,16 @@ void CWeapon::ZoomInc()
 
 void CWeapon::ZoomDec()
 {
+	if (const PIItem Magnifier = ActiveMagnifier())
+	{
+		const TScopeLensZoom* MagnifierLens = Magnifier->object().GetComponent<TScopeLensZoom>();
+		if (MagnifierLens == nullptr || MagnifierLens->factor_min == MagnifierLens->factor_max || MagnifierLens->target_position <= 0.0f)
+		{
+			smart_cast<CScope*>(Magnifier)->SetMagnifier(false);
+			return;
+		}
+	}
+
 	if (TScopeLensZoom* Lens = ScopeComponent<TScopeLensZoom>(); Lens && Lens->Step(-Lens->delta))
 	{
 		PlaySound("sndScopeZoomMinus", get_LastFP());
@@ -5175,7 +5207,7 @@ u32 CWeapon::Cost() const
 float CWeapon::GetHudFov()
 {
 	float get = inherited::GetHudFov() / HudDesc().m_fHudFovFactor;
-	float zoom = m_HudFovZoom ? m_HudFovZoom : Allow3DScopes() && IsLensedScopeInstalled() ? get : (get * Device.fFOV / g_fov);
+	float zoom = m_HudFovZoom ? m_HudFovZoom : Allow3DScopes() && IsLensedScopeInstalled() && !UseScopePictureInPicture() ? get : (get * Device.fFOV / g_fov);
 	get += (zoom - get) * m_zoom_params.m_fZoomRotationFactor;
 
 	float hud_fov = HudDesc().m_fHudFovFactor;
@@ -6040,9 +6072,34 @@ float CWeapon::GetLensFOV() const
 	return Lens ? Lens->GetFOV() : g_fov;
 }
 
+bool CWeapon::CanUseMagnifier() const
+{
+	if (m_magnifier == nullptr || IsAltZoomed())
+	{
+		return false;
+	}
+
+	const PIItem Sight = ActiveSightAttachment();
+	if (Sight == m_magnifier)
+	{
+		return true;
+	}
+
+	const CInventoryItem* Self = this;
+	const TScopeLensZoom* Lens = Sight && Sight != Self ? Sight->object().GetComponent<TScopeLensZoom>() : const_cast<CWeapon*>(this)->GetComponent<TScopeLensZoom>();
+	return Lens == nullptr || !Lens->need_lens_frame;
+}
+
+PIItem CWeapon::ActiveMagnifier() const
+{
+	const CScope* Magnifier = CanUseMagnifier() ? smart_cast<CScope*>(m_magnifier) : nullptr;
+	return Magnifier && Magnifier->MagnifierUp ? m_magnifier : nullptr;
+}
+
 float CWeapon::GetLensHudClip() const
 {
-	const PIItem Sight = ActiveSightAttachment();
+	const PIItem Magnifier = ActiveMagnifier();
+	const PIItem Sight = Magnifier ? Magnifier : ActiveSightAttachment();
 	const shared_str Section = Sight ? Sight->object().cNameSect() : cNameSect();
 	return pSettings->read_if_exists<float>(Section, "scope_pip_hud_clip", 0.2f);
 }

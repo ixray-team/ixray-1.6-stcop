@@ -38,6 +38,12 @@
     <string id="st_car_refuel">
         <text>Natankovat</text>
     </string>
+    <string id="st_car_replace_battery">
+        <text>Vymìnit baterii</text>
+    </string>
+    <string id="st_car_battery_low">
+        <text>Baterie je pøíliš slabá na nastartování</text>
+    </string>
 
     <string id="st_freemp">
         <text>Volnı</text>

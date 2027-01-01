@@ -48,7 +48,8 @@ CParticleTool::~CParticleTool()
 
 bool CParticleTool::OnCreate()
 {
-
+	// The renderer loaded particles.xr before the Particle Editor actions were bound.
+	RImplementation.PSLibrary.Reload();
 
 	m_bReady 		= true;
 

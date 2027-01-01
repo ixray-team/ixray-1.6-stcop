@@ -5,6 +5,7 @@
 class IKinematics;
 class IKinematicsAnimated;
 class IParticleCustom;
+class ISoftBodyVisual;
 struct vis_data;
 
 class IRenderVisual
@@ -49,6 +50,7 @@ public:
 	virtual	IKinematics*	_BCL	dcast_PKinematics			()				{ return 0;	}
 	virtual	IKinematicsAnimated*	dcast_PKinematicsAnimated	()				{ return 0;	}
 	virtual IParticleCustom*		dcast_ParticleCustom		()				{ return 0;	}
+	virtual ISoftBodyVisual*		dcast_SoftBody				()				{ return nullptr; }
 };
 
 #endif	//	RenderVisual_included

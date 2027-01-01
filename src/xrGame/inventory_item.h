@@ -263,6 +263,8 @@ public:
 	void IconBounds(const Fmatrix& xform, IKinematics* model, Fbox& box);
 	void AddAttachmentShapes(CPhysicsElement* element, const Fmatrix& xform);
 	void PlayHudMotion(const shared_str& name, bool mix, float speed);
+	static void PlayHudModelMotion(IKinematics* model, const shared_str& name, bool mix, float speed);
+	virtual shared_str HudMotionFor(const shared_str& Name) const { return Name; }
 	void FindAttachMarks(shared_str& ik_mark, shared_str& fingers_mark) const;
 	CInventoryItem* FindGripArm(const shared_str* ArmBones, size_t Count) const;
 

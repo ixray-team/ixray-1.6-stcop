@@ -6,6 +6,7 @@
 #include "script_entity.h"
 #include "Vehicles/Car/CarLights.h"
 #include "Vehicles/Car/CarBulletGlass.h"
+#include "Vehicles/Car/CarBattery.h"
 #include "Vehicles/Car/CarDriverHands.h"
 #include "Vehicles/Car/CarDriverLegs.h"
 #include "Vehicles/Car/CarDashboard.h"
@@ -593,7 +594,7 @@ public:
 	// sent, because inventory block counters are reference counted.
 	u16	AppliedWeaponMask = 0;
 	bool	LastWeaponPose = false;
-	bool LastPdaHud = false;
+	bool LastHudAnimation = false;
 	bool SurgeProtection = false;
 	// Last turret selected by the weapon hotkey. u16(-1) means none yet.
 	u16	LastTurretIndex = u16(-1);
@@ -1592,6 +1593,13 @@ private:
 	shared_str				RepairItem;
 	shared_str				RefuelItem;
 	float					RefuelAmount = -1.f;
+
+	CarBattery Battery;
+	void UpdateBattery(u32 Milliseconds);
+	float BatteryRpmFraction() const;
+	bool HasElectricalPower() const;
+	void NotifyBatteryLow();
+
 	u16						m_bone_trunk = BI_NONE;
 	CCameraBase*			camera[EctMaxCam];
 	CCameraBase*			active_camera = nullptr;
@@ -2354,6 +2362,9 @@ public:
 	void					ConsoleRepair				()				{ SetfHealth(GetMaxHealth()); RepairDamageItems(); }
 	void					ConsoleRefuel				()				{ Refuel(); }
 	float					GetRepairAmount			() const		{ return RepairAmount; }
+	float GetBatteryCharge();
+	bool SetBatteryCharge(float Value) { return Battery.SetCharge(Value); }
+	bool CanReplaceBattery(const char* Section) const;
 	const shared_str&		GetRepairItem			() const		{ return RepairItem; }
 	const shared_str&		GetRefuelItem			() const		{ return RefuelItem; }
 	float					GetRefuelAmount			() const		{ return RefuelAmount; }
@@ -2370,8 +2381,8 @@ public:
 	bool					PersonalWeaponAllowed		() const;
 	bool					PersonalWeaponActive		() const;
 	bool DriverControlsRestricted() const;
-	bool PersonalWeaponBlocksDriverAction(int Action) const;
-	void UpdatePersonalWeaponDriverControls();
+	bool DriverActionBlocked(int Action) const;
+	void UpdateDriverControlRestrictions();
 	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
 	bool					UsesBulletMesh() const { return BulletVisualCollision; }
 	bool DamageBulletGlass(u32 Pane, float Power);

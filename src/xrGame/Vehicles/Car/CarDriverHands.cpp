@@ -40,6 +40,14 @@ namespace
 		return Phase;
 	}
 
+	// The passive hand can follow the rim for about half a turn. Past that it
+	// takes a new grip, this far beyond the end of the first regrip.
+	constexpr float SecondRegripDelay = 40.f * PI / 180.f;
+	constexpr float SecondRegripHysteresis = 5.f * PI / 180.f;
+	// The new grip starts on the far side of home and passes it near full lock.
+	constexpr float SecondRegripLead = 25.f * PI / 180.f;
+	constexpr float SecondRegripTime = 0.25f;
+
 	// Legacy mode uses linear travel after the lower arc dead zone.
 	float ElbowOutTravelScale(float HomeAngle, float Travel, float ElbowOutLowerDeadZone)
 	{
@@ -1658,6 +1666,9 @@ void CCarDriverHands::ResetStates()
 	ActiveSign = 0;
 	DebugHand = HandNone;
 	Progress = 0.f;
+	SecondHand = HandNone;
+	SecondSign = 0;
+	SecondProgress = 0.f;
 	GearActive = false;
 	GearReturning = false;
 	GearStartPending = false;
@@ -1755,7 +1766,7 @@ void CCarDriverHands::UpdateFingerStates(float Dt, float WheelAngle)
 	const float Alpha = (FingerSpeed > 0.f) ? (1.f - expf(-FingerSpeed * Dt)) : 1.f;
 	const u8 GearHandIndex = GearLeftHand ? u8(HandLeft - 1) : u8(HandRight - 1);
 	const float TwistScale = GetSteerTwistScale(WheelAngle);
-	const u8 UpperHand = (ActiveHand != HandNone) ? u8(3 - ActiveHand) : u8(3 - GetLowerHand(WheelAngle));
+	const u8 UpperHand = GetUpperHand(WheelAngle);
 	for (u8 Hand = 0; Hand < 2; ++Hand)
 	{
 		const bool Active = (ActiveHand == u8(Hand + 1));
@@ -1765,8 +1776,12 @@ void CCarDriverHands::UpdateFingerStates(float Dt, float WheelAngle)
 		// from the grip to the air angle with the same scale as the twist.
 		const bool GearHand = (Hand == GearHandIndex) && GearActive && GearOffWheel &&
 			(!GearReturning || GearBlend > 0.5f);
-		const bool InAir = Active && Progress > EPS_L && Progress < 1.f - EPS_L;
-		const bool TwistHand = (u8(Hand + 1) == UpperHand) && TwistScale > EPS_L;
+		const bool Second = (SecondHand == u8(Hand + 1));
+		const bool InAir =
+			(Active && Progress > EPS_L && Progress < 1.f - EPS_L) ||
+			(Second && SecondProgress > EPS_L && SecondProgress < 1.f - EPS_L);
+		// The twist is gone once this hand has taken its new grip.
+		const bool TwistHand = (u8(Hand + 1) == UpperHand) && !Second && TwistScale > EPS_L;
 		for (u8 Group = 0; Group < FingerGroupCount; ++Group)
 		{
 			SFingerBend& State = FingerState[Hand][Group];
@@ -2799,6 +2814,23 @@ u8 CCarDriverHands::GetLowerHand(float WheelAngle) const
 	return (WheelAngle > 0.f) ? HandLeft : HandRight;
 }
 
+u8 CCarDriverHands::GetUpperHand(float WheelAngle) const
+{
+	if (ActiveHand != HandNone)
+	{
+		return u8(3 - ActiveHand);
+	}
+
+	// The gear lever can clear the active hand while the other one keeps its
+	// second grip.
+	return (SecondHand != HandNone) ? SecondHand : u8(3 - GetLowerHand(WheelAngle));
+}
+
+float CCarDriverHands::GetSecondRegripPhase() const
+{
+	return SecondProgress * SecondProgress * (3.f - 2.f * SecondProgress);
+}
+
 float CCarDriverHands::GetSteerTwistScale(float WheelAngle) const
 {
 	// The wrist twist grows from the configured start angle to full lock. The
@@ -2835,6 +2867,11 @@ bool CCarDriverHands::WheelHandInFlight() const
 	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
 	constexpr float FlightLow = 0.06f;
 	constexpr float FlightHigh = 0.94f;
+	if (SecondHand != HandNone && SecondHand != GearHand && SecondProgress < 1.f)
+	{
+		return true;
+	}
+
 	return ActiveHand != HandNone &&
 		ActiveHand != GearHand &&
 		Progress > FlightLow &&
@@ -2851,7 +2888,7 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 
 	const s8 WheelSign = SignOf(WheelAngle);
 
-	const u8 LowerHand = GetLowerHand(WheelAngle);
+	const u8 LowerHand = (SecondHand != HandNone) ? u8(3 - SecondHand) : GetLowerHand(WheelAngle);
 
 	// The wheel crossed the centre. The previous hand must return to its home
 	// grip before the other hand can start; keep it active until the lag
@@ -2944,10 +2981,81 @@ void CCarDriverHands::UpdateRegrip(float WheelAngle, const char* CarSection)
 		ActiveSign = WheelSign;
 	}
 
+	UpdateSecondRegrip(WheelAngle, Dt);
+
 	if (RegripDebug && ActiveHand != DebugHand)
 	{
 		DebugHand = ActiveHand;
 		Msg("* [%s] driver hands: active=%s W=%.1f p=%.2f", CarSection, ActiveHand == HandLeft ? "left" : (ActiveHand == HandRight ? "right" : "none"), rad2deg(WheelAngle), Progress);
+	}
+}
+
+void CCarDriverHands::UpdateSecondRegrip(float WheelAngle, float Dt)
+{
+	// The hand that stays on the rim during the first regrip turns with the
+	// wheel, and its wrist twist is already at the limit at half a turn. Once
+	// the first hand holds the rim again, this one returns to its own side.
+	// The move is timed, so it always lands even if the steering lock is close
+	// to the start angle.
+	if (!RegripEnabled)
+	{
+		return;
+	}
+
+	const float AbsAngle = fabsf(WheelAngle);
+	const s8 WheelSign = SignOf(WheelAngle);
+	const float EndRad = deg2rad(RegripEnd);
+	const float StartRad = EndRad + SecondRegripDelay;
+	const float ReleaseRad = StartRad - SecondRegripHysteresis;
+	const u8 GearHand = GearLeftHand ? HandLeft : HandRight;
+	const bool GearAway = GearActive && GearOffWheel;
+
+	if (SecondHand == HandNone)
+	{
+		if (AbsAngle < StartRad)
+		{
+			return;
+		}
+
+		const u8 Candidate = GetUpperHand(WheelAngle);
+		if (GearAway && Candidate != GearHand)
+		{
+			// The rim needs the lever hand before this one can let go.
+			GearReturning = true;
+		}
+
+		if (ActiveHand == HandNone || ActiveSign != WheelSign || Progress < 1.f)
+		{
+			return;
+		}
+
+		SecondHand = Candidate;
+		SecondSign = WheelSign;
+		SecondProgress = 0.f;
+	}
+
+	// The first hand starts back below EndRad, so on the way to the centre the
+	// second one must be on its old grip by then however fast the wheel spins.
+	const bool SameSide = SecondSign == WheelSign;
+	const float Limit = SameSide ? std::clamp((AbsAngle - EndRad) / (ReleaseRad - EndRad), 0.f, 1.f) : 0.f;
+	const float Target = (SameSide && AbsAngle >= ReleaseRad) ? 1.f : 0.f;
+	if (GearAway && SecondHand == GearHand)
+	{
+		// The hand is on the lever: only its landing grip changes.
+		SecondProgress = Target;
+	}
+	else
+	{
+		const float Step = Dt / SecondRegripTime;
+		SecondProgress += std::clamp(Target - SecondProgress, -Step, Step);
+		SecondProgress = std::min(SecondProgress, Limit);
+	}
+
+	if (Target <= 0.f && SecondProgress <= 0.f)
+	{
+		SecondHand = HandNone;
+		SecondSign = 0;
+		SecondProgress = 0.f;
 	}
 }
 
@@ -3188,6 +3296,20 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		RightLocal += ToTopDirection(RightState.HomeAngle) * OverTravel * Progress;
 	}
 
+	// The second regrip unwinds the passive hand against the wheel turn, back
+	// over the top to its own side of the rim.
+	const float SecondPhase = GetSecondRegripPhase();
+	const float SecondLift = sinf(PI * SecondPhase);
+	const float SecondTravel = -float(SecondSign) * (EndRad + SecondRegripDelay + SecondRegripLead) * SecondPhase;
+	if (SecondHand == HandLeft)
+	{
+		LeftLocal += SecondTravel;
+	}
+	else if (SecondHand == HandRight)
+	{
+		RightLocal += SecondTravel;
+	}
+
 	// How far each hand has actually travelled from its home grip, measured in
 	// the wheel's neutral frame. The regripping hand follows the phase wheel,
 	// so its extra rotation is included; the other hand simply turns with the
@@ -3202,9 +3324,9 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 	// Small passive wrist twist for the hand that stays on the rim (the one
 	// that is not regripping). It starts only after the configured wheel
 	// angle and grows to the full value at full lock.
-	const float TwistScale = GetSteerTwistScale(WheelAngle);
+	const float TwistScale = GetSteerTwistScale(WheelAngle) * (1.f - SecondPhase);
 	const float TwistAngle = -WheelSign * deg2rad(SteerTwist) * TwistScale;
-	const u8 UpperHand = (ActiveHand != HandNone) ? u8(3 - ActiveHand) : u8(3 - GetLowerHand(WheelAngle));
+	const u8 UpperHand = GetUpperHand(WheelAngle);
 	const float LeftTwist = (UpperHand == HandLeft) ? TwistAngle : 0.f;
 	const float RightTwist = (UpperHand == HandRight) ? TwistAngle : 0.f;
 
@@ -3296,10 +3418,15 @@ void CCarDriverHands::SolveArms(const Fmatrix& WheelWorld, const Fmatrix& GearWo
 		}
 	};
 
+	const auto HandLift = [&](u8 Hand)
+	{
+		return (ActiveHand == Hand) ? PathLift : ((SecondHand == Hand) ? SecondLift : 0.f);
+	};
+
 	Fmatrix LeftTarget;
 	Fmatrix RightTarget;
-	BuildTarget(LeftWheel, LeftState, LeftLocal, LeftTwist, LeftSteerTwistAxis, LeftHandOffset, Profile.LeftHandPositionAdd, ActiveHand == HandLeft ? PathLift : 0.f, 0, LeftTarget);
-	BuildTarget(RightWheel, RightState, RightLocal, RightTwist, RightSteerTwistAxis, RightHandOffset, Profile.RightHandPositionAdd, ActiveHand == HandRight ? PathLift : 0.f, 1, RightTarget);
+	BuildTarget(LeftWheel, LeftState, LeftLocal, LeftTwist, LeftSteerTwistAxis, LeftHandOffset, Profile.LeftHandPositionAdd, HandLift(HandLeft), 0, LeftTarget);
+	BuildTarget(RightWheel, RightState, RightLocal, RightTwist, RightSteerTwistAxis, RightHandOffset, Profile.RightHandPositionAdd, HandLift(HandRight), 1, RightTarget);
 
 	if (GearActive && GearOffWheel)
 	{

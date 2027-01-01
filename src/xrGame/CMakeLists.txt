@@ -7,6 +7,7 @@ file(GLOB_RECURSE XGM_SOURCE_ALL_FILES CONFIGURE_DEPENDS
 	"*.cxx"
 	"*.c"
 	"*.h"
+	"Vehicles/Car/Tests/*.inl"
 	"../xrServerEntities/*.*"
 	"../xrGameSpy/gamespy/md5c.c"
 )
@@ -84,6 +85,7 @@ file(GLOB_RECURSE XGM_SOURCE_INV_FILES
 	"Inventory*.*"
 )
 file(GLOB_RECURSE XGM_SOURCE_CAR_FILES "Vehicles/Car/*.*")
+file(GLOB XGM_SOURCE_CAR_TEST_FILES "Vehicles/Car/Tests/*.cpp" "Vehicles/Car/Tests/*.inl")
 file(GLOB_RECURSE XGM_SOURCE_HELICOPTER_FILES "Vehicles/Helicopter/*.*")
 file(GLOB XGM_SOURCE_ALIFE_FILES
 	"../xrServerEntities/alife_*.*"
@@ -140,6 +142,7 @@ source_group("core" FILES ${XGM_SOURCE_ALL_FILES})
 source_group("ui" FILES ${XGM_SOURCE_UI_FILES})
 #source_group("ai" FILES ${XGM_SOURCE_AI_FILES})
 source_group("Vehicles/Car" FILES ${XGM_SOURCE_CAR_FILES})
+source_group("Vehicles/Car/Tests" FILES ${XGM_SOURCE_CAR_TEST_FILES})
 source_group("Vehicles/Helicopter" FILES ${XGM_SOURCE_HELICOPTER_FILES})
 source_group("ai/trader" FILES ${XGM_SOURCE_AI_TRADER_FILES})
 source_group("ai/stalker" FILES ${XGM_SOURCE_AI_STALKER_FILES})
@@ -187,6 +190,9 @@ source_group("ai_brains/monsters" FILES ${XGM_SOURCE_AI_STALKER_AI_Controls} )
 
 # Apply list
 list(APPEND XGM_SRC_FILES ${XGM_SOURCE_ALL_FILES})
+if (NOT IXRAY_UNIT_TEST)
+	list(REMOVE_ITEM XGM_SRC_FILES ${XGM_SOURCE_CAR_TEST_FILES})
+endif()
 
 # Remove unused files
 list(FILTER XGM_SRC_FILES EXCLUDE REGEX "DynamicHeightMap.*")
@@ -206,6 +212,7 @@ if (IXRAY_UNITYBUILD)
 	set_source_files_properties(../xrServerEntities/script_engine_export.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 	set_source_files_properties(CActorAuraPostEffectsBalancer.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 	set_source_files_properties(ImUtils/Viewer/ViewerRenderer.cpp PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
+	set_source_files_properties(${XGM_SOURCE_CAR_TEST_FILES} PROPERTIES SKIP_UNITY_BUILD_INCLUSION ON)
 endif()
 if(MSVC)
     target_compile_options(xrGame PRIVATE /bigobj)

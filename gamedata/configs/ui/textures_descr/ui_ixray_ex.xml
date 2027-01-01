@@ -6,8 +6,12 @@
         <texture id="ui_am_prop_strike" x="230" y="61" width="19" height="19" />
         <texture id="ui_am_prop_wound" x="230" y="80" width="19" height="19" />
         <texture id="ui_car_panel_back" x="0" y="0" width="220" height="120" />
-        <texture id="ui_car_panel_engine" x="0" y="180" width="22" height="22" />
-        <texture id="ui_car_panel_light" x="30" y="180" width="22" height="22" />
+        <texture id="ui_car_panel_engine" x="1" y="178" width="28" height="24" />
+        <texture id="ui_car_panel_light" x="30" y="178" width="28" height="24" />
+        <texture id="ui_car_panel_handbrake" x="59" y="178" width="28" height="24" />
+        <texture id="ui_car_panel_battery" x="87" y="178" width="28" height="24" />
+        <texture id="ui_car_panel_wheels" x="114" y="178" width="28" height="24" />
+        <texture id="ui_car_panel_detector" x="142" y="178" width="28" height="24" />
 		
         <texture id="ui_inGame2_spin_box_button_horz_top_d" x="282" y="0" width="12" height="19" />
         <texture id="ui_inGame2_spin_box_button_horz_top_e" x="282" y="0" width="12" height="19" />

@@ -38,6 +38,12 @@
     <string id="st_car_refuel">
         <text>Faire le plein</text>
     </string>
+    <string id="st_car_replace_battery">
+        <text>Remplacer la batterie</text>
+    </string>
+    <string id="st_car_battery_low">
+        <text>Batterie trop faible pour démarrer</text>
+    </string>
 
     <string id="st_freemp">
         <text>Libre</text>

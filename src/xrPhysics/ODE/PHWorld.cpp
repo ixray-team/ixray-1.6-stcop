@@ -3,6 +3,7 @@
 #include "PHWorld.h"
 #include "tri-colliderknoopc/dTriList.h"
 #include "PhysicsCommon.h"
+#include "../SoftBody.h"
 #include "ExtendedGeom.h"
 #include "dRayMotions.h"
 #include "PHCollideValidator.h"
@@ -323,6 +324,7 @@ void CPHWorld::Create(bool mt, CObjectSpace* os, CObjectList* lo)
 
 void CPHWorld::Destroy()
 {
+	SoftBodies::Shutdown();
 	Msg("* [physics] destroy world %p global %p contact-group %p mesh %p ray %p", this, ph_world, ContactGroup, Mesh.GetGeom(), m_motion_ray);
 	r_spatial.clear();
 

@@ -65,6 +65,7 @@ extern CALifeSimulator* alife();
 #include "../Vehicles/Car/CarVisualInterpolation.h"
 #include "../WeaponAim.h"
 #include "../Level_Bullet_Manager.h"
+#include "../DamagableItem.h"
 #include "../ImUtils/Viewer/ViewerGpuPool.h"
 #include "../ImUtils/Viewer/ViewerSession.h"
 #include "../ImUtils/Viewer/ViewerViewport.h"
@@ -79,7 +80,6 @@ extern CALifeSimulator* alife();
 #include "../script_binder_object_wrapper.h"
 #include "../saved_game_wrapper.h"
 #include "../entity_alive.h"
-#include "../DamagableItem.h"
 #include "../xrNetServer/BaseServer.h"
 #include "../xrServerEntities/xrServer_Objects_ALife_All.h"
 #include "../alife_object_registry.h"
@@ -2838,6 +2838,20 @@ SELFTEST(vehicle_body_dents, true)
 	return ValidateBodyDentsForTest();
 }
 
+bool ValidateCarBatteryForTest();
+
+SELFTEST(vehicle_battery, true)
+{
+	return ValidateCarBatteryForTest();
+}
+
+bool ValidateCarParticlesForTest();
+
+SELFTEST(vehicle_particle_fallbacks, true)
+{
+	return ValidateCarParticlesForTest();
+}
+
 bool ValidateTrackDriveForTest();
 
 SELFTEST(physics_track_drive, true)
@@ -2951,6 +2965,8 @@ SELFTEST(physics_friction_direction, true)
 {
 	return ValidateFrictionDirectionForTest();
 }
+
+#include "../Vehicles/Car/Tests/CarPartSaveTests.inl"
 
 SELFTEST(physics_group_lifetime, true)
 {
@@ -3133,6 +3149,27 @@ SELFTEST(patrol_task_rebind, false)
 	SELFTEST_CHECK(Storage.Revision() > InitialRevision, "path mutations must advance the storage revision");
 	Storage.remove_path(PathName);
 	SELFTEST_CHECK(Task.position().similar(Empty), "final path removal must leave a safe fallback");
+	return true;
+}
+
+SELFTEST(patrol_task_value_lifetime, false)
+{
+	CPatrolPathStorage& Storage = ai().patrol_paths_raw();
+	const shared_str PathName("zz_selftest_task_value");
+	CPatrolPath* Path = new CPatrolPath(PathName);
+	const Fvector Expected = Fvector().set(7.f, 8.f, 9.f);
+	Path->add_vertex(CPatrolPoint(nullptr, nullptr, nullptr, Path, Expected, 0, 0, "point0"), 0);
+	Storage.add_path(PathName, Path);
+	auto Original = xr_make_unique<CALifeSmartTerrainTask>(PathName, 0);
+	auto Retained = xr_make_unique<CALifeSmartTerrainTask>(*Original);
+	Original.reset();
+	SELFTEST_CHECK(Retained->position().similar(Expected), "an owned task copy must remain valid after the original is destroyed");
+	auto SameTask = xr_make_unique<CALifeSmartTerrainTask>(PathName, 0);
+	SELFTEST_CHECK(*Retained == *SameTask, "equivalent tasks must compare by value rather than Lua object address");
+	CALifeSmartTerrainTask OtherTask(PathName, 1u);
+	SELFTEST_CHECK(!(*Retained == OtherTask), "a different destination must be recognized as a changed task");
+	Storage.remove_path(PathName);
+	SELFTEST_CHECK(Retained->position().similar(Fvector().set(0.f, 0.f, 0.f)), "a retained task must tolerate patrol storage removal");
 	return true;
 }
 
@@ -3709,6 +3746,7 @@ SELFTEST(ambient_without_level_name, false)
 	return true;
 }
 
+
 SELFTEST(mesh_buffer_id_independence, true)
 {
 	if (!psDeviceFlags.test(rsR4))
@@ -3717,6 +3755,102 @@ SELFTEST(mesh_buffer_id_independence, true)
 		return true;
 	}
 	SELFTEST_CHECK(::Render != nullptr && ::Render->ValidateMeshBufferBasesForTest(), "vertex and index buffer identifiers must resolve their own pool bases for normal and alternate meshes");
+	return true;
+}
+
+SELFTEST(object_list_destroy_only_update, true)
+{
+	class CObjectUpdateProbe final : public CObject
+	{
+	public:
+		u32& UpdateCount;
+		u32& RelcaseCount;
+		u32& DestroyCount;
+
+		CObjectUpdateProbe(u32& updateCount, u32& relcaseCount, u32& destroyCount) : UpdateCount(updateCount), RelcaseCount(relcaseCount), DestroyCount(destroyCount) {}
+
+		void UpdateCL() override
+		{
+#ifdef DEBUG
+			dbg_update_cl = Device.dwFrame;
+#endif
+			++UpdateCount;
+		}
+		void net_Relcase(CObject*) override { ++RelcaseCount; }
+		void net_Destroy() override
+		{
+			++DestroyCount;
+			CObject::net_Destroy();
+		}
+		bool register_schedule() const override { return false; }
+		bool processing_enabled() override { return true; }
+	};
+
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel() && g_hud != nullptr, "the object-list fixture requires an ordinary primary game");
+	u32 UpdateCount = 0;
+	u32 RelcaseCount = 0;
+	u32 DestroyCount = 0;
+	CObjectList Objects(&Level());
+	auto Object = xr_make_unique<CObjectUpdateProbe>(UpdateCount, RelcaseCount, DestroyCount);
+	SELFTEST_CHECK(Objects.RegisterExternal(*Object), "the update fixture must be registered exactly once");
+	Object->dwFrame_AsCrow = Device.dwFrame;
+	Objects.o_activate(Object.get());
+	Object->setID(0xBAAD);
+	Objects.net_Register(Object.get());
+	Object->dwFrame_UpdateCL = Device.dwFrame - 1;
+	const Flags32 SavedDeviceFlags = psDeviceFlags;
+	psDeviceFlags.set(rsDisableObjectsAsCrows, true);
+	Objects.Update(true);
+	++Device.dwFrame;
+	Object->setDestroy(true);
+	Objects.register_object_to_destroy(Object.get());
+	(void)Object.release();
+	Objects.Update(true, true);
+	psDeviceFlags = SavedDeviceFlags;
+	Msg("* [selftest] object-list counts: update=%u relcase=%u destroy=%u remaining=%u", UpdateCount, RelcaseCount, DestroyCount, Objects.o_count());
+	SELFTEST_CHECK(UpdateCount == 1, "ordinary updates must run once and world removal must not run gameplay UpdateCL again");
+	SELFTEST_CHECK(RelcaseCount == 1, "destroy-only updates must retain ordinary relcase notifications");
+	SELFTEST_CHECK(DestroyCount == 1, "destroy-only updates must run net_Destroy exactly once");
+	SELFTEST_CHECK(Objects.o_count() == 0, "destroy-only updates must empty the destruction queue");
+	return true;
+}
+
+SELFTEST(scheduled_callback_reentrancy, true)
+{
+	SELFTEST_CHECK(g_pGameLevel != nullptr && !g_pGameLevel->IsParallel() && !g_pGameLevel->ProcessingScheduledCallbacks, "the callback fixture requires an idle primary callback queue");
+	auto Scheduled = std::move(Level().scheduled_tasks);
+	auto Pending = std::move(Level().PendingScheduledCallbacks);
+	Level().ClearScheduledCallbacks();
+	int Owner = 0;
+	u32 OuterCalls = 0;
+	u32 NestedCalls = 0;
+	Level().schedule_callback(&Owner, 0, [&]
+	{
+		++OuterCalls;
+		for (u32 Index = 0; Index < 128; ++Index)
+			Level().schedule_callback(&Owner, 0, [&] { ++NestedCalls; });
+	});
+	Level().ProcessScheduledCallbacks();
+	const bool Deferred = OuterCalls == 1 && NestedCalls == 0;
+	Level().ProcessScheduledCallbacks();
+	const bool Completed = NestedCalls == 128;
+	OuterCalls = 0;
+	bool ClearRan = false;
+	Level().schedule_callback(&Owner, 0, [&]
+	{
+		ClearRan = true;
+		Level().ClearScheduledCallbacks();
+	});
+	Level().schedule_callback(&Owner, 0, [&] { ++OuterCalls; });
+	Level().ProcessScheduledCallbacks();
+	const bool ClearedSafely = ClearRan && OuterCalls == 0 && Level().scheduled_tasks.empty() && Level().PendingScheduledCallbacks.empty();
+	Level().ClearScheduledCallbacks();
+	Level().scheduled_tasks = std::move(Scheduled);
+	Level().PendingScheduledCallbacks = std::move(Pending);
+	Msg("* [selftest] callback reentrancy: nested=%u deferred=%d cleared=%d", NestedCalls, Deferred, ClearedSafely);
+	SELFTEST_CHECK(Deferred, "nested callbacks must be deferred rather than invalidating the current callback traversal");
+	SELFTEST_CHECK(Completed, "all deferred callbacks must run on the next callback pass");
+	SELFTEST_CHECK(ClearedSafely, "clearing the queue from an active callback must not destroy the executing function");
 	return true;
 }
 
@@ -4209,71 +4343,6 @@ SELFTEST(spawn_v134_legacy_ids, false)
 	SELFTEST_CHECK(loaded.ID == server.ID, "the 32-bit actor ID must survive version 134 loading");
 	SELFTEST_CHECK(loaded.m_tGraphID == server.m_tGraphID, "the actor graph vertex must not be shifted");
 	SELFTEST_CHECK(adjusted.r_eof(), "the legacy spawn must consume its complete packet: pos=%u size=%u expected=%u", adjusted.r_tell(), u32(adjusted.B.data.size()), legacySizeOffset + adjustedStateSize);
-	return true;
-}
-
-SELFTEST(car_part_max_health_save, false)
-{
-	// The section only provides the base class string; the door and wheel
-	// vectors are filled directly, so any valid spawn section works here.
-	// flSavedData makes STATE_Write call data_save, the path used by the
-	// compressed single-player saves.
-	CSE_ALifeCar source("wpn_ak74");
-	source.ID = 7;
-	source._flags.set(CSE_PHSkeleton::flSavedData, true);
-	source.door_states.resize(1);
-	source.door_states[0].open_state = 1;
-	source.door_states[0].health = 1.5f;
-	source.door_states[0].MaxHealth = 3.f;
-	source.wheel_states.resize(2);
-	source.wheel_states[0].health = 0.75f;
-	source.wheel_states[0].MaxHealth = 2.f;
-	source.wheel_states[1].health = 0.f;
-	source.wheel_states[1].MaxHealth = 0.f;
-
-	NET_Packet current;
-	{
-		SpawnWrite::ScopedVersion version(SPAWN_VERSION);
-		source.Spawn_Write(current, true);
-	}
-	CSE_ALifeCar currentLoaded("wpn_ak74");
-	SELFTEST_CHECK(currentLoaded.Spawn_ReadWithOptions(current, false), "current car spawn must load");
-	SELFTEST_CHECK(current.r_eof(), "current car saved data must be consumed exactly");
-	SELFTEST_CHECK(currentLoaded.door_states.size() == 1 && currentLoaded.door_states[0].open_state == 1, "door state mismatch");
-	SELFTEST_CHECK(currentLoaded.door_states[0].health == 1.5f && currentLoaded.door_states[0].MaxHealth == 3.f, "door health and maximum must round trip");
-	SELFTEST_CHECK(currentLoaded.wheel_states.size() == 2, "wheel count mismatch");
-	SELFTEST_CHECK(currentLoaded.wheel_states[0].health == 0.75f && currentLoaded.wheel_states[0].MaxHealth == 2.f, "wheel health and maximum must round trip");
-	SELFTEST_CHECK(currentLoaded.wheel_states[1].health == 0.f && currentLoaded.wheel_states[1].MaxHealth == 0.f, "an indestructible wheel must keep a zero maximum");
-
-	// Pre-138 saves only contain health. The reader must skip the missing
-	// maximum and leave it unknown (-1) instead of consuming the next field.
-	NET_Packet legacy;
-	{
-		SpawnWrite::ScopedVersion version(SPAWN_VERSION_CAR_PART_MAX_HEALTH - 1);
-		source.Spawn_Write(legacy, true);
-	}
-	CSE_ALifeCar legacyLoaded("wpn_ak74");
-	SELFTEST_CHECK(legacyLoaded.Spawn_ReadWithOptions(legacy, false), "legacy car spawn must load");
-	SELFTEST_CHECK(legacy.r_eof(), "legacy car saved data must be consumed exactly");
-	SELFTEST_CHECK(legacyLoaded.door_states.size() == 1 && legacyLoaded.door_states[0].health == 1.5f, "legacy door health must stay absolute");
-	SELFTEST_CHECK(legacyLoaded.door_states[0].MaxHealth < 0.f, "a legacy save must leave the door maximum unknown");
-	SELFTEST_CHECK(legacyLoaded.wheel_states.size() == 2 && legacyLoaded.wheel_states[0].health == 0.75f, "legacy wheel health must stay absolute");
-	SELFTEST_CHECK(legacyLoaded.wheel_states[0].MaxHealth < 0.f, "a legacy save must leave the wheel maximum unknown");
-
-	// A save without MaxHealth restores the part fully, while a network state
-	// keeps its absolute health.
-	CDamagableHealthItem RestoredPart;
-	RestoredPart.Init(4.f, 3);
-	RestoredPart.RestoreHealth(legacyLoaded.wheel_states[0].health, legacyLoaded.wheel_states[0].MaxHealth, true);
-	SELFTEST_CHECK(RestoredPart.GetHealth() == 4.f, "a legacy save must restore a wheel to full health");
-	RestoredPart.Init(4.f, 3);
-	RestoredPart.RestoreHealth(legacyLoaded.wheel_states[0].health, legacyLoaded.wheel_states[0].MaxHealth, false);
-	SELFTEST_CHECK(RestoredPart.GetHealth() == 0.75f, "a network state must keep absolute health");
-
-	// A save with a stored maximum restores the damage fraction.
-	RestoredPart.Init(4.f, 3);
-	RestoredPart.RestoreHealth(currentLoaded.wheel_states[0].health, currentLoaded.wheel_states[0].MaxHealth, true);
-	SELFTEST_CHECK(RestoredPart.GetHealth() == 1.5f, "a current save must restore the wheel damage fraction");
 	return true;
 }
 

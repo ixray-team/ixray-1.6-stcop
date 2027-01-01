@@ -20,6 +20,8 @@
 
 #include "../xrScripts/script_export_space.h"
 
+struct TScopeLensZoom;
+
 class CEntity;
 class ENGINE_API CMotionDef;
 class CSE_ALifeItemWeapon;
@@ -110,6 +112,9 @@ public:
 	xr_vector<CTacticalFlashLaser*> m_flash_lasers = {};
 	bool					SwitchFlashLasers(bool Torch);
 	PIItem ActiveSightAttachment() const;
+	PIItem m_magnifier = nullptr;
+	bool CanUseMagnifier() const;
+	PIItem ActiveMagnifier() const;
 	void UpdateSight(PIItem PreviousSight);
 	void RefreshSightZoom();
 	void					UpdateBoneAiming(Fvector& HudOffset);
@@ -490,6 +495,19 @@ public:
 	template <typename T>
 	T* ScopeComponent() const
 	{
+		if constexpr (std::is_same_v<T, TScopeLensZoom>)
+		{
+			if (const PIItem Magnifier = ActiveMagnifier())
+			{
+				return Magnifier->object().GetComponent<T>();
+			}
+
+			if (m_magnifier != nullptr && ActiveSightAttachment() == m_magnifier)
+			{
+				return nullptr;
+			}
+		}
+
 		const PIItem Sight = ActiveSightAttachment();
 		const CInventoryItem* Self = this;
 		return Sight && Sight != Self ? Sight->object().GetComponent<T>() : const_cast<CWeapon*>(this)->GetComponent<T>();

@@ -1,4 +1,8 @@
 <header>
+	<car_battery_low x="212" y="50" width="600" height="60" on_top="1">
+		<text font="graffiti22" r="240" g="217" b="182" a="255" color="ui_6" align="c"/>
+	</car_battery_low>
+
 
         <debug_info x="10" y="160" width="1024" height="768" la_text="1" la_alpha="1" complex_mode="1">
             <text font="arial_14" r="225" g="225" b="225" a="255" />

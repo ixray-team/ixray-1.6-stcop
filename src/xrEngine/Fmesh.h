@@ -27,6 +27,7 @@ enum MT {
 	MT_LOD4					=17,
 	MT_LOD0					=19,
 	MT_MESH_LODS			=20,
+	MT_SOFT_BODY			=21,	// mesh with tetrahedra, see OGF_TETMESH
 };
 
 enum OGF_Chuncks {
@@ -60,6 +61,7 @@ enum OGF_Chuncks {
 	// New
 	OGF_SHARED_MATERIAL_SETTINGS,
 	OGF_DEBUG_DATA,
+	OGF_TETMESH,	// u32 vertex count, Fvector vertices, u32 tetrahedron count, 4 x u32 indices
 	
     OGF_forcedword			= 0xFFFFFFFF         
 };							

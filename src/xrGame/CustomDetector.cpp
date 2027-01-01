@@ -2,6 +2,7 @@
 #include "CustomDetector.h"
 #include "Inventory.h"
 #include "Actor.h"
+#include "Level.h"
 
 CCustomDetector::~CCustomDetector()
 {
@@ -71,6 +72,26 @@ void CCustomDetector::shedule_Update(u32 dt)
 	m_artefacts.feel_touch_update(P, AfDetectRadius());
 }
 
+
+bool CCustomDetector::HasDetectedArtefact() const
+{
+	if (!m_bWorking || H_Parent() == nullptr || H_Parent() != Level().CurrentViewEntity())
+	{
+		return false;
+	}
+
+	// The scanner already filters this list by radius, section and detector rank.
+	for (const auto& Entry : m_artefacts.m_ItemInfos)
+	{
+		CArtefact* Artefact = Entry.first;
+		if (Artefact != nullptr && !Artefact->getDestroy() && Artefact->H_Parent() == nullptr &&
+			Artefact->CurrPlace() == eItemPlace::eItemPlaceUndefined)
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 void CCustomDetector::UpdateWork()
 {

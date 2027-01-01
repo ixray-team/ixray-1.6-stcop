@@ -11,6 +11,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [core.md](core.md) | Memory, `FS`, ltx, console, input, sound |
 | [components-viewer.md](components-viewer.md) | Components Viewer: live object components, checks |
 | [rendering.md](rendering.md) | R1/R2/R4 selection, APIs, dynamic and static frames |
+| [sdk-shader-selection.md](sdk-shader-selection.md) | SDK Engine Shader chooser: shaders.xr and XML materials, naming and checks |
 | [transport-cars-ui-3d.md](transport-cars-ui-3d.md) | World-space car 3D UI: text/video on bones, telemetry presets, legacy config mapping, culling and caches |
 | [transport-cars-window-lighting-plan.md](transport-cars-window-lighting-plan.md) | Dynamic R4 car window lighting, headlight coverage and verification |
 | [gameplay.md](gameplay.md) | Level, ALife, Lua, class files |
@@ -22,6 +23,7 @@ Current branch uses separate `xrRender_R1`, `xrRender_R2`, and `xrRender_R4` cli
 | [item-parameters.md](item-parameters.md) | Inventory parameter rows, signs, icon colors |
 | [physics-lcp.md](physics-lcp.md) | ODE direct solver diagnostics and regression test |
 | [physics-flat-contacts.md](physics-flat-contacts.md) | ODE collision switch, flat seams, limits and regression checks |
+| [physics-softbody.md](physics-softbody.md) | XPBD soft body prototype: object parameters, model format, limitations |
 | [physics-abstraction.md](physics-abstraction.md) | Plan to hide ODE behind xrPhysics interfaces for Box3D |
 | [detail-layers-editor.md](detail-layers-editor.md) | In-game vegetation detail masks, brush and previews |
 | [object-placement.md](object-placement.md) | Object placement picker, controls, sample data and checks |

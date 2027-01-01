@@ -38,6 +38,12 @@
     <string id="st_car_refuel">
         <text>Auftanken</text>
     </string>
+    <string id="st_car_replace_battery">
+        <text>Batterie wechseln</text>
+    </string>
+    <string id="st_car_battery_low">
+        <text>Batterie zu schwach zum Starten</text>
+    </string>
 
     <string id="st_freemp">
         <text>Frei</text>

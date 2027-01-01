@@ -48,6 +48,7 @@ void CHudAnimatorBase::StopAnimator()
 {
 	CDofManager::StopAction(DofSource);
 	m_bIsPlaying = false;
+	m_timingOnly = false;
 	m_manager->Parent()->set_inventory_disabled(false);
 	m_manager->Parent()->set_pda_disabled(false);
 	g_player_hud->delete_animator_item();
@@ -80,6 +81,18 @@ float CHudAnimatorBase::GetHudFov() const
 	}
 
 	return m_fHudFov * m_fHudFovFactor;
+}
+
+u32 CHudAnimatorBase::PlayHudMotion(const shared_str& Name, bool Blend)
+{
+	// Keep the whole action hidden even if the player leaves the turret mid-use.
+	m_timingOnly = m_timingOnly || m_manager->Parent()->IsUsingCarTurret();
+	const u32 Duration = g_player_hud->GetAnimator()->anim_play(Name, Blend, m_current_motion_def);
+	if (!m_timingOnly)
+	{
+		CDofManager::StartAction(DofSource, Name, Duration);
+	}
+	return Duration;
 }
 
 bool CHudAnimatorBase::HudAnimationExist(const shared_str& name)
@@ -382,8 +395,7 @@ void CHudStateAnimator::PlayMotion(const shared_str& name, bool blend, u8 state)
 {
 	m_on_animation_end_state = state;
 
-	u32 ret = g_player_hud->GetAnimator()->anim_play(name, blend, m_current_motion_def);
-	CDofManager::StartAction(DofSource, name, ret);
+	const u32 ret = PlayHudMotion(name, blend);
 
 	if (ret > 0)
 	{
@@ -924,6 +936,23 @@ CHudAnimatorManager::~CHudAnimatorManager()
 	m_bRestoreDevice = false;
 }
 
+// Use the ordinary menus on a turret. An already open menu must still be able to close.
+CHudPdaAnimator* CHudAnimatorManager::PdaAnimator()
+{
+	if (m_pda_animator && !m_pda_animator->IsActive() && m_actor->IsUsingCarTurret())
+		return nullptr;
+
+	return m_pda_animator;
+}
+
+CBackpackAnimator* CHudAnimatorManager::BackpackAnimator()
+{
+	if (m_backpack_animator && !m_backpack_animator->IsActive() && m_actor->IsUsingCarTurret())
+		return nullptr;
+
+	return m_backpack_animator;
+}
+
 void CHudAnimatorManager::Update()
 {
 	if (ItemAnimator() != nullptr)
@@ -931,9 +960,9 @@ void CHudAnimatorManager::Update()
 		ItemAnimator()->Update();
 	}
 
-	if (BackpackAnimator() != nullptr)
+	if (auto* Animator = BackpackAnimator())
 	{
-		BackpackAnimator()->Update();
+		Animator->Update();
 	}
 
 	if (HudStateAnimator() != nullptr)
@@ -941,9 +970,9 @@ void CHudAnimatorManager::Update()
 		HudStateAnimator()->Update();
 	}
 
-	if (PdaAnimator() != nullptr)
+	if (auto* Animator = PdaAnimator())
 	{
-		PdaAnimator()->Update();
+		Animator->Update();
 	}
 
 	if (BurnAnimator() != nullptr)
@@ -960,6 +989,11 @@ bool CHudAnimatorManager::IsAnyAnimatorActive()
 	}
 
 	return false;
+}
+
+bool CHudAnimatorManager::HasVisibleAnimator() const
+{
+	return m_current_animator && m_current_animator->IsActive() && !m_current_animator->IsTimingOnly();
 }
 
 bool CHudAnimatorManager::CanSprint()

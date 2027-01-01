@@ -26,6 +26,10 @@ struct ImportEntry
 extern const ImportEntry Kernel32Imports[];
 extern const ImportEntry MsvcrtImports[];
 
+// SRWLOCK: 8 bytes that are zero while the lock is free; the lock is not recursive
+void AcquireExclusive(void* Lock);
+void ReleaseExclusive(void* Lock);
+
 // Implementation of DllName!FunctionName (DllName in lower case), or nullptr
 void* FindImport(const char* DllName, const char* FunctionName);
 

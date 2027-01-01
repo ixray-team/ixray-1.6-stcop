@@ -2,8 +2,68 @@
 #include "ParticlesObject.h"
 #include "../Include/xrRender/RenderVisual.h"
 #include "../Include/xrRender/ParticleCustom.h"
+#include "../Include/xrRender/particles_systems_library_interface.hpp"
 #include "GamePersistent.h"
 #include "../xrEngine/IGame_Level.h"
+#include <cstring>
+
+bool Particles::EffectExists(const char* Name)
+{
+	if (!Name || !Name[0])
+	{
+		return false;
+	}
+	if (g_dedicated_server)
+	{
+		// Headless servers never create particle visuals.
+		return true;
+	}
+	if (!g_pGamePersistent || !g_pGamePersistent->pEnvironment || !g_pGamePersistent->pEnvironment->m_pRender)
+	{
+		return false;
+	}
+
+	PROF_EVENT("Particles.EffectExists");
+	return g_pGamePersistent->pEnvironment->m_pRender->particles_systems_library().HasParticle(Name);
+}
+
+shared_str Particles::ReadEffect(const CInifile& Ini, const char* Section, const char* Key, const char* Default)
+{
+	const char* Names = Ini.read_if_exists<str_c>(Section, Key, "");
+	if (!std::strpbrk(Names, ", \t\r\n"))
+	{
+		// The common single-name case needs no temporary strings.
+		if (EffectExists(Names))
+		{
+			return Names;
+		}
+	}
+	else
+	{
+		for (const xr_string& Item : xr_string(Names).Split(','))
+		{
+			const xr_string Name = Item.Trim();
+			if (EffectExists(Name.c_str()))
+			{
+				return Name.c_str();
+			}
+		}
+	}
+
+	if (EffectExists(Default))
+	{
+		if (Names[0])
+		{
+			Msg("! Particles: [%s] %s: no match for '%.512s', using default '%s'", Section, Key, Names, Default);
+		}
+		return Default;
+	}
+	if (Names[0] || Default)
+	{
+		Msg("! Particles: [%s] %s: no available effect in '%.512s', visual disabled", Section, Key, Names[0] ? Names : Default);
+	}
+	return {};
+}
 
 CParticlesObject::CParticlesObject(const char* p_name, bool bAutoRemove, bool destroy_on_game_load) :
 	m_bAutoRemove(bAutoRemove), m_destroy_on_game_load(destroy_on_game_load)
@@ -14,7 +74,7 @@ CParticlesObject::CParticlesObject(const char* p_name, bool bAutoRemove, bool de
 
 	float time_limit = 1.0f;
 
-	if (!g_dedicated_server && p_name != nullptr && p_name[0] != 0)
+	if (!g_dedicated_server)
 	{
 		// create visual
 		renderable.visual = Render->model_CreateParticles(p_name);

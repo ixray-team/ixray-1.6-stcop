@@ -38,13 +38,41 @@ void CScope::Load(const char* section)
 		}
 		MarkIndex = std::clamp(pSettings->read_if_exists<int>(section, "mark_default", 1), 1, static_cast<int>(MarkTextures.size())) - 1;
 	}
+
+	Magnifier = pSettings->read_if_exists<bool>(section, "magnifier", false);
+	if (Magnifier)
+	{
+		MagnifierIdleUp = pSettings->line_exist(section, "anm_magnifier_idle_up") ? pSettings->r_string(section, "anm_magnifier_idle_up") : "idle_up";
+		MagnifierIdleDown = pSettings->line_exist(section, "anm_magnifier_idle_down") ? pSettings->r_string(section, "anm_magnifier_idle_down") : "idle_down";
+	}
 }
 
 bool CScope::net_Spawn(CSE_Abstract* DC)
 {
 	const bool Result = inherited::net_Spawn(DC);
 	SetMark(MarkIndex);
+	if (Magnifier)
+	{
+		SetMagnifier(MagnifierUp);
+	}
 	return Result;
+}
+
+void CScope::SetMagnifier(bool Up)
+{
+	MagnifierUp = Up;
+	const shared_str& Motion = Up ? MagnifierIdleUp : MagnifierIdleDown;
+	PlayHudModelMotion(m_hud_model, Motion, false, 1.0f);
+	for (SHudMirror& Mirror : m_hud_mirrors)
+	{
+		PlayHudModelMotion(Mirror.model, Motion, false, 1.0f);
+	}
+	PlayHudModelMotion(PKinematics(Visual()), Motion, false, 1.0f);
+}
+
+shared_str CScope::HudMotionFor(const shared_str& Name) const
+{
+	return Magnifier ? (MagnifierUp ? MagnifierIdleUp : MagnifierIdleDown) : Name;
 }
 
 void CScope::SetMark(int Index)
@@ -83,6 +111,11 @@ void CScope::save(NET_Packet& output_packet)
 	{
 		output_packet.w_s32(MarkIndex);
 	}
+
+	if (Magnifier)
+	{
+		output_packet.w_u8(MagnifierUp ? 1 : 0);
+	}
 }
 
 void CScope::load(IReader& input_packet)
@@ -103,6 +136,11 @@ void CScope::load(IReader& input_packet)
 	if (!MarkTextures.empty())
 	{
 		SetMark(input_packet.r_s32());
+	}
+
+	if (Magnifier)
+	{
+		SetMagnifier(input_packet.r_u8() != 0);
 	}
 }
 
@@ -128,6 +166,18 @@ void CScope::Serialize(ISaveObject& Object)
 			if (!Object.IsSave())
 			{
 				SetMark(MarkIndex);
+			}
+		}
+	}
+
+	if (Magnifier)
+	{
+		BEGIN_CHUNK(Object, "CScopeMagnifier")
+		{
+			Object << MagnifierUp;
+			if (!Object.IsSave())
+			{
+				SetMagnifier(MagnifierUp);
 			}
 		}
 	}

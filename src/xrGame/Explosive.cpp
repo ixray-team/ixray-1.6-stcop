@@ -109,7 +109,7 @@ void CExplosive::Load(CInifile const *ini,const char* section)
 	fWallmarkSize		= ini->r_float(section,"wm_size");
 	R_ASSERT			(fWallmarkSize>0);
 
-	m_sExplodeParticles = ini->r_string(section,"explode_particles");
+	m_sExplodeParticles = Particles::ReadEffect(*ini, section, "explode_particles");
 
 	m_LightColor = ini->r_fcolor(section, "light_color");
 	m_fLightRange = ini->r_float(section,"light_range");
@@ -319,7 +319,6 @@ void CExplosive::Explode()
 	cast_game_object()->processing_activate();
 
 	Fvector& pos = m_vExplodePos;
-	Fvector& dir = m_vExplodeDir;
 #ifdef DEBUG
 	if(ph_dbg_draw_mask.test(phDbgDrawExplosions))
 	{
@@ -348,23 +347,31 @@ void CExplosive::Explode()
 
 	m_wallmark_manager.PlaceWallmarks		(pos);
 
-	Fvector									vel;
-	CGameObject* GO = cast_game_object();
-	if(GO && GO->cast_physics_shell_holder())
-		GO->cast_physics_shell_holder()->PHGetLinearVell(vel);
+	if (m_sExplodeParticles)
+	{
+		Fvector Velocity;
+		Velocity.set(0.f, 0.f, 0.f);
+		CGameObject* Object = cast_game_object();
+		if (Object && Object->cast_physics_shell_holder())
+		{
+			Object->cast_physics_shell_holder()->PHGetLinearVell(Velocity);
+		}
 
-	Fmatrix explode_matrix;
-	explode_matrix.identity();
-	explode_matrix.j.set(dir);
-	Fvector::generate_orthonormal_basis(explode_matrix.j, explode_matrix.i, explode_matrix.k);
-	explode_matrix.c.set(pos);
+		Fmatrix Transform;
+		Transform.identity();
+		Transform.j.set(m_vExplodeDir);
+		Fvector::generate_orthonormal_basis(Transform.j, Transform.i, Transform.k);
+		Transform.c.set(pos);
 
-	auto pStaticPG = Particles::Details::Create(*m_sExplodeParticles,!m_bDynamicParticles);
-	if (m_bDynamicParticles)
-		m_pExpParticle = pStaticPG;
-
-	pStaticPG->UpdateParent(explode_matrix,vel);
-	pStaticPG->Play(false);
+		auto Particle = m_bDynamicParticles ? Particles::Details::Create(*m_sExplodeParticles, false) :
+			Particles::Details::CreateOneShot(*m_sExplodeParticles);
+		if (m_bDynamicParticles)
+		{
+			m_pExpParticle = Particle;
+		}
+		Particle->UpdateParent(Transform, Velocity);
+		Particle->Play(false);
+	}
 
 	//включаем подсветку от взрыва
 	StartLight();
@@ -513,7 +520,7 @@ void CExplosive::UpdateCL()
 		}
 		else if (m_bIsGasExplosive)
 		{
-			if (m_uLastParticlesUpdateTime < Device.dwTimeGlobal)
+			if (m_sExplodeParticles && m_uLastParticlesUpdateTime < Device.dwTimeGlobal)
 			{
 				m_uLastParticlesUpdateTime = Device.dwTimeGlobal + m_uParticlesUpdateTime;
 

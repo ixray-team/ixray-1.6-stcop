@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "Vehicles/Car/Car.h"
+#include "Actor.h"
 #include "../xrPhysics/IPHWorld.h"
 
 extern bool rs_car_god;
@@ -110,6 +111,13 @@ void CCar::StartEngine()
 		b_starting = false;
 	}
 
+	// Cranking spends power even when fuel or engine condition prevents ignition.
+	if (!Battery.TryStart())
+	{
+		NotifyBatteryLow();
+		return;
+	}
+
 	const bool HasFuel = m_fuel >= EPS;
 	bool StartSuccessful = HasFuel;
 	if (StartSuccessful && OwnerActor())
@@ -173,7 +181,7 @@ void CCar::RestoreEngineAndLights(bool EngineOn, bool LightsOn)
 		StopEngine();
 	}
 
-	if (LightsOn != m_lights.IsOn())
+	if ((LightsOn && HasElectricalPower()) != m_lights.IsOn())
 		m_lights.SwitchHeadLights();
 
 	SyncServerRuntimeState();
@@ -316,8 +324,10 @@ void CCar::UpdatePower()
 	{
 		const auto UpdateAutomaticTransmission = [this](bool AllowUpshift, bool AllowDownshift)
 		{
-			if (OwnerActor() == nullptr || !IsDriverSeat() || !rs_car_auto_transmission || b_auto_transmission_stop ||
-				!mb_traction || m_gear_ratious.empty() || IsTransmissionSwitching())
+			const CActor* Driver = OwnerActor();
+			if (!Driver || !IsDriverSeat() || !rs_car_auto_transmission || b_auto_transmission_stop ||
+				!mb_traction || m_gear_ratious.empty() || IsTransmissionSwitching() ||
+				Driver->HasVehicleHudAnimation() || PersonalWeaponActive())
 			{
 				return;
 			}

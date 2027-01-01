@@ -39,13 +39,19 @@ std::array<void*, sizeof...(Index)> MakeTraps(std::index_sequence<Index...>)
 
 const std::array<void*, TrapCount> Traps = MakeTraps(std::make_index_sequence<TrapCount>());
 
+bool StartsWith(const char* Text, const char* Prefix)
+{
+	return strncmp(Text, Prefix, strlen(Prefix)) == 0;
+}
+
+// The DLL from System32 imports API sets (api-ms-win-*), the one from the Windows SDK kernel32.dll
 const Win32::ImportEntry* FindTable(const char* DllName)
 {
-	if (strcmp(DllName, "kernel32.dll") == 0)
+	if (strcmp(DllName, "kernel32.dll") == 0 || StartsWith(DllName, "api-ms-win-core-"))
 	{
 		return Win32::Kernel32Imports;
 	}
-	if (strcmp(DllName, "msvcrt.dll") == 0)
+	if (strcmp(DllName, "msvcrt.dll") == 0 || StartsWith(DllName, "api-ms-win-crt-") || strcmp(DllName, "msvcp_win.dll") == 0)
 	{
 		return Win32::MsvcrtImports;
 	}
@@ -55,6 +61,12 @@ const Win32::ImportEntry* FindTable(const char* DllName)
 
 void* Win32::FindImport(const char* DllName, const char* FunctionName)
 {
+	// api-ms-win-crt-private exports the public CRT functions once more with this prefix
+	if (StartsWith(FunctionName, "_o_"))
+	{
+		FunctionName += 3;
+	}
+
 	for (const ImportEntry* Entry = FindTable(DllName); Entry != nullptr && Entry->Name != nullptr; ++Entry)
 	{
 		if (strcmp(Entry->Name, FunctionName) == 0)

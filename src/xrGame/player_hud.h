@@ -533,6 +533,11 @@ struct script_layer
 		return anim->IsPlaying();
 	}
 
+	bool IsOutTransition() const
+	{
+		return state == EBlendLayers::eAimEnd || state == EBlendLayers::eSafemodeOut || state == EBlendLayers::eWatchesOut;
+	}
+
 	void Stop(bool bForce)
 	{
 		if (bForce)

@@ -38,6 +38,12 @@
     <string id="st_car_refuel">
         <text>Zatankuj</text>
     </string>
+    <string id="st_car_replace_battery">
+        <text>Wymieñ akumulator</text>
+    </string>
+    <string id="st_car_battery_low">
+        <text>Za ma³o energii do uruchomienia silnika</text>
+    </string>
 
     <string id="st_freemp">
         <text>Wolny</text>
