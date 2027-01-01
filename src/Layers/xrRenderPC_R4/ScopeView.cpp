@@ -32,6 +32,26 @@ float CScopeResolution::Update(float TargetMs, float FrameMs)
 	return Scale;
 }
 
+static void ClipProject(Fmatrix& Project, const Fplane& Plane)
+{
+	Fmatrix Inverse;
+	Inverse.invert44(Project);
+
+	const Fvector4 Clip{Plane.n.x, Plane.n.y, Plane.n.z, Plane.d};
+	const float ClipX = Inverse._11 * Clip.x + Inverse._12 * Clip.y + Inverse._13 * Clip.z + Inverse._14 * Clip.w;
+	const float ClipY = Inverse._21 * Clip.x + Inverse._22 * Clip.y + Inverse._23 * Clip.z + Inverse._24 * Clip.w;
+
+	const Fvector4 FarCorner{ClipX < 0.0f ? -1.0f : 1.0f, ClipY < 0.0f ? -1.0f : 1.0f, 1.0f, 1.0f};
+	Fvector4 Corner;
+	Inverse.transform(Corner, FarCorner);
+
+	const float Scale = 1.0f / (Clip.x * Corner.x + Clip.y * Corner.y + Clip.z * Corner.z + Clip.w * Corner.w);
+	Project._13 = Clip.x * Scale;
+	Project._23 = Clip.y * Scale;
+	Project._33 = Clip.z * Scale;
+	Project._43 = Clip.w * Scale;
+}
+
 bool CScopeView::Prepare()
 {
 	if (!Device.ScopeView.IsViewRequested(Device.dwFrame) || !psDeviceFlags.test(rsDrawDynamic))
@@ -39,7 +59,7 @@ bool CScopeView::Prepare()
 		return false;
 	}
 
-	const std::optional<SScopeLensRect> LensRect = Lens.Project();
+	const xr_optional<SScopeLensRect> LensRect = Lens.Project();
 	if (LensRect.has_value() && LensRect->IsEmpty())
 	{
 		return false;
@@ -53,7 +73,14 @@ bool CScopeView::Prepare()
 	Device.ScopeView.PublishViewProjection(Camera.GetViewProjection(), Device.dwFrame);
 
 	const float HudClip = Device.ScopeView.GetHudClip();
-	HudNear = HudClip > 0.0f ? Lens.Depth().value_or(-HudClip) + HudClip : 0.0f;
+	if (HudClip <= 0.0f)
+	{
+		HudNear = 0.0f;
+	}
+	else if (float Depth; Lens.Depth(Depth))
+	{
+		HudNear = Depth + HudClip;
+	}
 	if (HudNear > 0.0f)
 	{
 		Fmatrix Project = Camera.GetProject();
@@ -66,6 +93,10 @@ bool CScopeView::Prepare()
 		Fmatrix Scale;
 		Scale.scale(Ratio, Ratio, 1.0f);
 		HudProject.mul(Project, Scale);
+		if (Fplane Plane; Lens.ClipPlane(HudClip, Plane) && Plane.d < 0.0f)
+		{
+			ClipProject(HudProject, Plane);
+		}
 		HudSortedProject.mul(Camera.GetProject(), Scale);
 		HudInverseProject.invert44(HudProject);
 	}

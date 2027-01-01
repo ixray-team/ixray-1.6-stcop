@@ -24,7 +24,7 @@ namespace ScopeCameraMath
 	}
 }
 
-void CScopeCamera::Build(float RequestedFOV, const std::optional<SScopeLensRect>& Lens, float RasterScale)
+void CScopeCamera::Build(float RequestedFOV, const xr_optional<SScopeLensRect>& Lens, float RasterScale)
 {
 	const float MainFOV = Device.fFOV;
 	FOV = std::clamp(RequestedFOV, ScopeCameraSettings::MinFOV, MainFOV);
@@ -41,10 +41,16 @@ void CScopeCamera::Build(float RequestedFOV, const std::optional<SScopeLensRect>
 		const float Offset = std::sqrt(_sqr(Lens->Center.x / Width) + _sqr(Lens->Center.y / Height));
 		const float Weight = std::min(ps_r4_scope_eye_box, ScopeCameraSettings::MaxEyeShift / std::max(Offset, EPS_L));
 		EyeShift.set(Lens->Center.x * Weight, Lens->Center.y * Weight);
+	}
+
+	if (Lens)
+	{
+		Fvector2 AimShift;
+		AimShift.set(Lens->Center.x - Lens->Aim.x * Zoom, Lens->Center.y - Lens->Aim.y * Zoom);
 		for (int Row = 0; Row < 4; ++Row)
 		{
-			LensProject.m[Row][0] += EyeShift.x * LensProject.m[Row][3];
-			LensProject.m[Row][1] += EyeShift.y * LensProject.m[Row][3];
+			LensProject.m[Row][0] += AimShift.x * LensProject.m[Row][3];
+			LensProject.m[Row][1] += AimShift.y * LensProject.m[Row][3];
 		}
 	}
 

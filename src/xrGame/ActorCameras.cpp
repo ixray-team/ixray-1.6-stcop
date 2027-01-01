@@ -453,11 +453,14 @@ void CActor::UpdateLensFOV(CWeapon* wpn)
 		return;
 	}
 
-	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * (1.0f - ReloadOut);
+	const float Weight = wpn->GetAimFactor() * (1.0f - wpn->GetAltAimFactor()) * wpn->GetLensFactor();
 	const bool PiP = cam_active == eacFirstEye && wpn->UseScopePictureInPicture() && !Level().Cameras().GetCamEffector(cefDemo) &&
 					 wpn->HudItemData() != nullptr && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2 | HUD_DRAW_RT2);
-	Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), PiP ? g_fov : wpn->GetLensFOV(), Weight));
-	if (PiP && Weight > EPS_S)
+	if (!PiP)
+	{
+		Cameras().SetCameraFov(_lerp(Cameras().Rig().GetNaturalFov(), wpn->GetLensFOV(), Weight * (1.0f - ReloadOut)));
+	}
+	else if (Weight > EPS_S)
 	{
 		Device.ScopeView.RequestView(wpn->GetLensFOV(), Weight, wpn->GetLensHudClip(), Device.dwFrame);
 	}

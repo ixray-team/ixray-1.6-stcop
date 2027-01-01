@@ -72,7 +72,7 @@ void CScopeLens::Capture(R_dsgraph::mapHUD_T& LensNodes)
 	}
 }
 
-std::optional<SScopeLensRect> CScopeLens::Project() const
+xr_optional<SScopeLensRect> CScopeLens::Project() const
 {
 	const Fmatrix* HudTransform = Device.ScopeView.GetHudTransform(Device.dwFrame);
 	if (CaptureFrame == 0 || Device.dwFrame - CaptureFrame > ScopeLensBounds::MaxAge || HudTransform == nullptr)
@@ -116,29 +116,65 @@ std::optional<SScopeLensRect> CScopeLens::Project() const
 	LensToClip.transform(Clip, Point);
 	Rect.Center.set(Clip.x / Clip.w, Clip.y / Clip.w);
 
+	Fmatrix LensToView;
+	LensToView.mul_43(Device.mView_hud, *HudTransform);
+	Fvector Axis;
+	LensToView.transform_dir(Axis, Fvector().set(0.0f, 0.0f, 1.0f));
+	Fvector4 AimClip;
+	Device.mProject.transform(AimClip, Fvector4().set(Axis.x, Axis.y, Axis.z, 0.0f));
+	if (AimClip.w > EPS_S)
+	{
+		Rect.Aim.set(AimClip.x / AimClip.w, AimClip.y / AimClip.w);
+	}
+	else
+	{
+		Rect.Aim = Rect.Center;
+	}
+
 	Rect.Min.set(std::max(Rect.Min.x, -1.0f), std::max(Rect.Min.y, -1.0f));
 	Rect.Max.set(std::min(Rect.Max.x, 1.0f), std::min(Rect.Max.y, 1.0f));
 	return Rect;
 }
 
-std::optional<float> CScopeLens::Depth() const
+bool CScopeLens::Depth(float& Result) const
 {
 	const Fmatrix* HudTransform = Device.ScopeView.GetHudTransform(Device.dwFrame);
-	if (CaptureFrame == 0 || Device.dwFrame - CaptureFrame > ScopeLensBounds::MaxAge || HudTransform == nullptr)
+	if (CaptureFrame == 0 || HudTransform == nullptr)
 	{
-		return std::nullopt;
+		return false;
 	}
 
 	Fmatrix LensToView;
 	LensToView.mul_43(Device.mView_hud, *HudTransform);
 
-	float Result = 0.0f;
-	for (int Index = 0; Index < 8; ++Index)
+	Fvector Center;
+	Bounds.getcenter(Center);
+	LensToView.transform_tiny(Center);
+	Result = std::max(Center.z, 0.0f);
+	return true;
+}
+
+bool CScopeLens::ClipPlane(float Offset, Fplane& Plane) const
+{
+	const Fmatrix* HudTransform = Device.ScopeView.GetHudTransform(Device.dwFrame);
+	if (CaptureFrame == 0 || HudTransform == nullptr)
 	{
-		Fvector Corner;
-		Bounds.getpoint(Index, Corner);
-		LensToView.transform_tiny(Corner);
-		Result = std::max(Result, Corner.z);
+		return false;
 	}
-	return Result;
+
+	Fmatrix LensToView;
+	LensToView.mul_43(Device.mView_hud, *HudTransform);
+
+	Fvector Center;
+	Bounds.getcenter(Center);
+	LensToView.transform_tiny(Center);
+
+	Fvector Normal;
+	LensToView.transform_dir(Normal, Fvector().set(0.0f, 0.0f, 1.0f));
+
+	Fvector Point;
+	Point.mad(Center, Normal.normalize(), Offset);
+
+	Plane.build(Point, Normal);
+	return true;
 }

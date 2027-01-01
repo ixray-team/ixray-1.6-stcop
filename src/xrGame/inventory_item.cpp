@@ -724,6 +724,7 @@ IKinematics* CInventoryItem::HudModel()
 	if (!m_hud_model && ItemDesc().m_attach_hud_visual.size())
 	{
 		m_hud_model = PKinematics(::Render->model_Create(ItemDesc().m_attach_hud_visual.c_str()));
+		PlayHudModelMotion(m_hud_model, HudMotionFor("idle"), false, 1.0f);
 	}
 
 	return m_hud_model;
@@ -805,6 +806,7 @@ void CInventoryItem::RenderHud(const Fmatrix& xform, IKinematics* model)
 			if (!mirror.model)
 			{
 				mirror.model = PKinematics(::Render->model_Create(child->ItemDesc().m_attach_hud_visual.c_str()));
+				PlayHudModelMotion(mirror.model, child->HudMotionFor("idle"), false, 1.0f);
 			}
 
 			HudAttachHistory::Track(mirror.model, model->LL_GetTransform(mirror.bone).c, mirror.BonePrev, mirror.BonePrevValid);
@@ -905,7 +907,7 @@ void CInventoryItem::AddAttachmentShapes(CPhysicsElement* element, const Fmatrix
 	}
 }
 
-static void PlayHudModelMotion(IKinematics* model, const shared_str& name, bool mix, float speed)
+void CInventoryItem::PlayHudModelMotion(IKinematics* model, const shared_str& name, bool mix, float speed)
 {
 	IKinematicsAnimated* ka = model ? model->dcast_PKinematicsAnimated() : nullptr;
 	if (!ka)
@@ -942,10 +944,11 @@ void CInventoryItem::PlayHudMotion(const shared_str& name, bool mix, float speed
 			continue;
 		}
 
-		PlayHudModelMotion(child->HudModel(), name, mix, speed);
+		const shared_str ChildMotion = child->HudMotionFor(name);
+		PlayHudModelMotion(child->HudModel(), ChildMotion, mix, speed);
 		for (SHudMirror& mirror : child->m_hud_mirrors)
 		{
-			PlayHudModelMotion(mirror.model, name, mix, speed);
+			PlayHudModelMotion(mirror.model, ChildMotion, mix, speed);
 		}
 
 		child->PlayHudMotion(name, mix, speed);

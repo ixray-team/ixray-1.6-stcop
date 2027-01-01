@@ -27,8 +27,15 @@ public:
 	virtual CScope* cast_addon_scope() override {return this;}
 
 	void SetMark(int Index);
+	void SetMagnifier(bool Up);
+	virtual shared_str HudMotionFor(const shared_str& Name) const override;
 
 	xr_vector<shared_str> MarkTextures;
 	int MarkIndex = 0;
+
+	bool Magnifier = false;
+	bool MagnifierUp = false;
+	shared_str MagnifierIdleUp;
+	shared_str MagnifierIdleDown;
 	
 };
