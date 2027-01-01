@@ -79,6 +79,10 @@ fi
 
 # A bundled library with its own RUNPATH ignores RPATH of xrEngine
 export LD_LIBRARY_PATH="$PWD/bin:$PWD/bin/runtime-libs${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Resolve C++ RTTI against the bundled runtime before libsteam_api.so.
+if [ -r bin/runtime-libs/libc++abi.so.1 ] && [ -r bin/runtime-libs/libc++.so.1 ]; then
+	export LD_PRELOAD="libc++abi.so.1:libc++.so.1${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
 exec ./bin/xrEngine "$@"
 """
 
