@@ -2,7 +2,7 @@
 #include "../xrCore/FormatParsers/XML/xrXMLParser.h"
 #include <cstdio>
 
-namespace
+namespace XmlSnapshot
 {
 	bool ReadDocument(const xr_string& Directory, const char* Filename, xr_string& Content)
 	{
@@ -51,7 +51,7 @@ int main(int Count, char** Args)
 	bool Success = true;
 	for (int Index = 1; Index < Count; ++Index)
 	{
-		Success &= Snapshot(Args[Index]);
+		Success &= XmlSnapshot::Snapshot(Args[Index]);
 	}
 	CXml::InvalidateCache();
 	Core._destroy();

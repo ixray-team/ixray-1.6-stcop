@@ -65,6 +65,14 @@ Before committing or rewording, check [commit style](doc/commit-style.md) and it
 | Physics | `PHWorld.*`, `PHShell.*` |
 | Files, ltx, DLTX, addons | `LocatorAPI.*`, `xr_ini.*`, `xrAddons.*` |
 
+## Quick tests
+
+When the user requests tests, check [quick tests](docs/engine/quick-tests.md) first. Use the narrowest relevant check and keep the explicit build and launch rules above.
+
+- Use `tests/validators/contracts.py` on changed Lua callbacks, LTX parents and XML override targets. Use `tests/lua/runner.py` with the existing LuaJIT library for standalone Lua cases.
+- Use existing `TestIniSnapshot` and `TestXmlSnapshot` binaries for engine parsing and cache checks. Use `tests/integration/autotest_report.py` to evaluate existing scenario logs.
+- The `test_*.py` files exercise the tools on fixtures. Report which game inputs were actually checked.
+
 ## Autotest
 
 `xrEngine.exe -autotest … -autotest_cmd <cmds>`. `-autotest_cmd` must be last. Flags, exit code, and the renderer selection and motion-vector shader option: [docs/engine/lifecycle.md](docs/engine/lifecycle.md).

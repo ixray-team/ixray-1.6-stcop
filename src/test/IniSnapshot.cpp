@@ -2,7 +2,7 @@
 #include "../xrCore/xr_ini.h"
 #include <cstdio>
 
-namespace
+namespace IniSnapshot
 {
 	bool Snapshot(const char* File)
 	{
@@ -40,7 +40,7 @@ int main(int Count, char** Args)
 	bool Success = true;
 	for (int Index = 1; Index < Count; ++Index)
 	{
-		Success &= Snapshot(Args[Index]);
+		Success &= IniSnapshot::Snapshot(Args[Index]);
 	}
 	Core._destroy();
 	return Success ? 0 : 1;
