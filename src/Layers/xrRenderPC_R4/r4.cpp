@@ -144,7 +144,7 @@ static class cl_invP : public RHIShaderConstant::Setup
 	{
 		if (Device.dwFrame != marker)
 		{
-			result.invert44(Device.mProject_saved);
+			result.invert44(SceneDepth::Projection(Device.mProject_saved));
 			marker = Device.dwFrame;
 		}
 
@@ -161,7 +161,7 @@ static class cl_invP_hud : public RHIShaderConstant::Setup
 	{
 		if (Device.dwFrame != marker)
 		{
-			result.invert44(Device.mProject_hud);	// result.row[2].mul(50.0f);
+			result.invert44(SceneDepth::Projection(Device.mProject_hud));
 			marker = Device.dwFrame;
 		}
 
@@ -1288,6 +1288,12 @@ HRESULT	CRender::shader_compile(
 		def_it++;
 	}
 	sh_name[len] = '0' + char(RFeatureLevel >= D3D_FEATURE_LEVEL_11_0); ++len;
+
+	if (SceneDepth::Reversed())
+	{
+		defines[def_it++] = { "IXR_REVERSED_Z", "1" };
+		sh_name[len++] = 'R';
+	}
 
 	// finish
 	defines[def_it].Name = 0;

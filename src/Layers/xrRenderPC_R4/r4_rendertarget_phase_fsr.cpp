@@ -13,6 +13,10 @@ void CRenderTarget::init_fsr()
 	initParams.maxRenderSize.height = (u32)RCache.get_height();
 
 	initParams.device = RDevice;
+	if (SceneDepth::Reversed())
+	{
+		initParams.flags |= FFX_FSR3UPSCALER_ENABLE_DEPTH_INVERTED;
+	}
 
 	g_Fsr3Wrapper.Create(initParams);
 }
@@ -31,7 +35,11 @@ bool CRenderTarget::phase_fsr()
 
 	fsr3Params.unresolvedColorResource = (ID3D11Resource*)rt_Generic_0->pSurface->GetRawTexture();
 	fsr3Params.motionvectorResource = (ID3D11Resource*)rt_Velocity->pSurface->GetRawTexture();
-	fsr3Params.depthbufferResource = (ID3D11Resource*)rt_Position->pSurface->GetRawTexture();
+	fsr3Params.depthbufferResource = GetUpscalerDepth();
+	if (!fsr3Params.depthbufferResource)
+	{
+		return false;
+	}
 
 	fsr3Params.reactiveMapResource = nullptr;
 	fsr3Params.transparencyAndCompositionResource = nullptr;
@@ -55,6 +63,19 @@ bool CRenderTarget::phase_fsr()
 
 	fsr3Params.farPlane = g_pGamePersistent->Environment().CurrentEnv->far_plane;
 	fsr3Params.nearPlane = Device.fViewportNear;
+	if (SceneDepth::Reversed())
+	{
+		// FSR reconstructs view Z from a single projection. The world viewport stores
+		// d = A + B / z, with the top 2% reserved for HUD. Solve for d = 1 and d = 0.
+		const Fmatrix Projection = SceneDepth::Projection(Device.mProject_saved);
+		const float A = Projection._33 * SceneDepth::HudBoundary;
+		const float B = Projection._43 * SceneDepth::HudBoundary;
+		if (A < 0.f && B > 0.f)
+		{
+			fsr3Params.nearPlane = B / (1.f - A);
+			fsr3Params.farPlane = -B / A;
+		}
+	}
 	fsr3Params.fovH = deg2rad(Device.fFOV);
 
 	return g_Fsr3Wrapper.Draw(fsr3Params);

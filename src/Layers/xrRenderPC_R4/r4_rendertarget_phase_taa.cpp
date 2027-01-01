@@ -42,12 +42,23 @@ void CRenderTarget::phase_mblur()
 	}
 }
 
+ID3D11Texture2D* CRenderTarget::GetUpscalerDepth() const
+{
+	const auto& Depth = SceneDepth::Reversed() ? UpscalerDepth : rt_Position;
+	if (!Depth || !Depth->pSurface || (SceneDepth::Reversed() && !Depth->pRT))
+	{
+		return nullptr;
+	}
+	return static_cast<ID3D11Texture2D*>(Depth->pSurface->GetRawTexture());
+}
+
 void CRenderTarget::phase_depth_upscale()
 {
-	u_setrt(rt_upscaled_depth, nullptr, nullptr, nullptr);
-	Fmatrix invVP_old; invVP_old.invert44(Device.mFullTransform_old);
+	u_setrt(rt_upscaled_depth, UpscalerDepth, nullptr, nullptr);
+	Fmatrix invVP_old;
+	invVP_old.invert44(SceneDepth::Reversed() ? RCache.xforms.m_vp_old : Device.mFullTransform_old);
 
-	RCache.set_Element(s_taa->E[2]);
+	RCache.set_Element(s_taa->E[UpscalerDepth ? 3 : 2]);
 	RCache.set_Geometry(FSTriangleGeom);
 
 	RCache.set_c("m_invVP_old", invVP_old);

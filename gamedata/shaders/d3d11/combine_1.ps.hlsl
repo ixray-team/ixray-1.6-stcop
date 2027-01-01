@@ -46,7 +46,7 @@ float4 main(PSInputFullscreen I) : SV_Target
 		(
 			reflect(O.View, O.Normal), 
 		#ifdef USE_VIEW_REFLECTIONS
-			O.Depth > 0.02 ? O.Hemi : 1.0f,
+			!SceneIsHud(O.Depth) ? O.Hemi : 1.0f,
 		#else
 			O.Hemi,
 		#endif

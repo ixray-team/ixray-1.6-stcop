@@ -4,8 +4,12 @@
 
 void CRenderTarget::init_dlss()
 {
-	DLSSWrapper::ContextParameters initParams;
+	DLSSWrapper::ContextParameters initParams = {};
 	initParams.device = RDevice;
+	if (SceneDepth::Reversed())
+	{
+		initParams.flags |= NVSDK_NGX_DLSS_Feature_Flags_DepthInverted;
+	}
 
 	initParams.displaySize = { 
 		(int)RCache.get_target_width(),
@@ -29,7 +33,11 @@ bool CRenderTarget::phase_dlss()
 
 	dlssParams.unresolvedColorResource = (ID3D11Texture2D*)rt_Generic_0->pSurface->GetRawTexture();
 	dlssParams.motionvectorResource = (ID3D11Texture2D*)rt_Velocity->pSurface->GetRawTexture();
-	dlssParams.depthbufferResource = (ID3D11Texture2D*)rt_Position->pSurface->GetRawTexture();
+	dlssParams.depthbufferResource = GetUpscalerDepth();
+	if (!dlssParams.depthbufferResource)
+	{
+		return false;
+	}
 
 	dlssParams.exposureResource = nullptr;
 	dlssParams.reactiveMapResource = nullptr;

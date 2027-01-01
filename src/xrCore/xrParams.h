@@ -1,6 +1,6 @@
 #pragma once
 
-enum ECoreParams
+enum ECoreParams : u32
 {
 	// Core
 	auto_load_arch = 1 << 0,
@@ -32,6 +32,7 @@ enum ECoreParams
 	autotest_gbuffer_mrt = 1 << 22, // Force MRT G-buffer updates during Autotest
 	no_occq    = 1 << 23, // Отключить очередь окклюзии
 	nodistort  = 1 << 24, // Отключить искажения
+	r4_forward_z = 1u << 31, // Use conventional scene depth on R4
 
 	// Game
 	use_callstack = 1 << 25, // Включить вывод callstack при ошибках LUA

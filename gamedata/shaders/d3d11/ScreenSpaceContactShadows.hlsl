@@ -17,8 +17,8 @@ float RayTraceContactShadow(float2 TexCoord, float3 Point, float3 LightDir)
 	float4 StartProj = mul(m_P_hud, float4(Point, 1.0f)); StartProj.xyz /= StartProj.w;
 	float4 EndProj = mul(m_P_hud, float4(Point - LightDir, 1.0f)); EndProj.xyz /= EndProj.w;
 	
-	StartProj.xy = StartProj.xy * float2(0.5f, -0.5f) + 0.5f; StartProj.z *= 0.02f;
-	EndProj.xy = EndProj.xy * float2(0.5f, -0.5f) + 0.5f; EndProj.z *= 0.02f;
+	StartProj.xy = StartProj.xy * float2(0.5f, -0.5f) + 0.5f; StartProj.z = HudViewportDepth(StartProj.z);
+	EndProj.xy = EndProj.xy * float2(0.5f, -0.5f) + 0.5f; EndProj.z = HudViewportDepth(EndProj.z);
 	
 	LightDir = EndProj.xyz - StartProj.xyz;
 	StartProj.xy = TexCoord.xy;
@@ -36,7 +36,7 @@ float RayTraceContactShadow(float2 TexCoord, float3 Point, float3 LightDir)
 		StartProj.xyz += LightDir * float(0.8f + 0.4f * Hash(StartProj.xyz));
 		float HitDepth = s_position.SampleLevel(smp_nofilter, StartProj.xy, 0).x;
 		
-		if (HitDepth <= StartProj.z)
+		if (!SceneCloser(StartProj.z, HitDepth))
 		{
 			ContactShadow += 0.2f;
 			if (ContactShadow >= 1.0f)

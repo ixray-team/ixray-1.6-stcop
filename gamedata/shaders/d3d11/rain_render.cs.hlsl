@@ -114,7 +114,7 @@ bool ApplyRain(uint2 DTid, out IXRayGbufferPack O)
 	IXRayMaterial M = (IXRayMaterial)NULL;
 	M.Depth = s_position[DTid].x;
 	
-	if(M.Depth > 0.9999f)
+	if (SceneIsSky(M.Depth))
 	{
 		return false;
 	}
@@ -189,7 +189,7 @@ bool ApplyRain(uint2 DTid, out IXRayGbufferPack O)
 
     float2 IsDir = normalize(float2(fIsZ, fIsX));
 
-    float WeaponAttenuation = M.Depth > 0.02f ? 1.0f : 0.0f;
+    float WeaponAttenuation = !SceneIsHud(M.Depth) ? 1.0f : 0.0f;
     float ApplyNormalCoeff = s * WeaponAttenuation;
 
     float3 water = waterSplash * fIsUp;

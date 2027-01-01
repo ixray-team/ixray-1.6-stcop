@@ -432,7 +432,8 @@ void dxRenderDeviceRender::Begin()
 void dxRenderDeviceRender::Clear()
 {
 #ifndef _EDITOR
-	GRHI->ClearDepthStencil(GRHI->GetDepthStencilView(), ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, 1.f, 0);
+	auto* Depth = GRHI->GetDepthStencilView();
+	GRHI->ClearDepthStencil(Depth, ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, Depth == RDepth ? SceneDepth::FarDepth() : 1.f, 0);
 
 	if (psDeviceFlags.test(rsClearBB))
 	{
@@ -553,14 +554,14 @@ void dxRenderDeviceRender::SetCacheXform(Fmatrix &mView, Fmatrix &mProject)
 {
 #ifndef _EDITOR
 	RCache.set_xform_view(mView);
-	RCache.set_xform_project(mProject);
+	RCache.set_xform_project(SceneDepth::Projection(mProject));
 #endif
 }
 
 void dxRenderDeviceRender::SetCacheXformOld(Fmatrix &mView, Fmatrix &mProject)
 {
 	RCache.set_xform_view_old(mView);
-	RCache.set_xform_project_old(mProject);
+	RCache.set_xform_project_old(SceneDepth::Projection(mProject));
 }
 
 bool dxRenderDeviceRender::HWSupportsShaderYUV2RGB()

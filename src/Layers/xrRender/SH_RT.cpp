@@ -55,6 +55,16 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 			UsageDepth = true;
 			break;
 		}
+#ifdef USE_DX11
+		case ERHI_FORMAT::R32G8X24_TYPELESS:
+		case ERHI_FORMAT::D32_FLOAT_S8X24_UINT:
+		case ERHI_FORMAT::R32_FLOAT_X8X24_TYPELESS:
+		{
+			fmt = ERHI_FORMAT::R32G8X24_TYPELESS;
+			UsageDepth = true;
+			break;
+		}
+#endif
 		case ERHI_FORMAT::D16_UNORM:
 		{
 			fmt = ERHI_FORMAT::R16_TYPELESS;
@@ -157,6 +167,9 @@ void CRT::create(const char* Name, u32 w, u32 h, ERHI_FORMAT f, u32 SampleCount,
 		{
 		case ERHI_FORMAT::R24G8_TYPELESS:
 			ViewDesc.Format = ERHI_FORMAT::D24_UNORM_S8_UINT;
+			break;
+		case ERHI_FORMAT::R32G8X24_TYPELESS:
+			ViewDesc.Format = ERHI_FORMAT::D32_FLOAT_S8X24_UINT;
 			break;
 		case ERHI_FORMAT::R32_TYPELESS:
 			ViewDesc.Format = ERHI_FORMAT::D32_FLOAT;

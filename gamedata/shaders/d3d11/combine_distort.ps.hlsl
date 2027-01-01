@@ -12,9 +12,9 @@ float3 main(PSInputFullscreen I) : SV_Target
 #ifdef SIMPLE_DISTORTION_FIX
     float depth = s_position.SampleLevel(smp_nofilter, I.texcoord, 0).x;
 #else
-	#define depth 0.02f
+	float depth = SceneHudBoundary;
 #endif
-    center = depth_x < depth ? I.texcoord : center;
+    center = SceneCloser(depth_x, depth) ? I.texcoord : center;
 	float4 Color = s_image.SampleLevel(smp_rtlinear, center, 0);
 	
 #ifdef ALLOW_WBOIT_TRANSPARENCY

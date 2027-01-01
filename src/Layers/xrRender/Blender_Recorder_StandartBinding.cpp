@@ -373,7 +373,7 @@ static cl_eye_N		binder_eye_N;
 class cl_hud_project : public RHIShaderConstant::Setup {
 	virtual void setup(RHIShaderConstant* C)
 	{
-		RCache.set_c (C, Device.mProject_hud);
+		RCache.set_c(C, SceneDepth::Projection(Device.mProject_hud));
 	}
 };
 static cl_hud_project binder_hud_project;

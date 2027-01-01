@@ -29,8 +29,12 @@ float DOFFactor(float depth)
 
 float sampleDepth(float2 center)
 {
-    float P = 1.0f - s_position.SampleLevel(smp_rtlinear, center, 0).x;
+    float P = SceneHistoryDepth(s_position.SampleLevel(smp_rtlinear, center, 0).x);
+#ifdef IXR_REVERSED_Z
+    return P == SceneFarDepth ? dof_params.w : (m_P._34 * rcp(WorldProjectionDepth(P) - m_P._33));
+#else
     return P > 0.9999f ? dof_params.w : (m_P._34 * rcp(P - m_P._33));
+#endif
 }
 
 #define MAXCOF 7.h

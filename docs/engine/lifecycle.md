@@ -41,6 +41,8 @@ Stages 1вЂ“5 are in `src/xrEngine/x_ray.cpp`. Stages between them are in `CA
 
 Stage 4 order: `InitSound1` (`-nosound`) в†’ `execUserScript` (`default_controls`, config file) в†’ `InitSound2` в†’ `-start` / `-load` в†’ `CFontManager` в†’ `Device.InitRenderDevice(Engine.External.GetAPI())` (creates `GRHI`; D3D11 for R4, D3D9 otherwise) в†’ `Device.Create`.
 
+R4 uses Reversed-Z for scene depth by default. It checks D32F/S8 support at device creation and falls back to conventional D24/S8 depth if needed. Start with `-r4_forward_z` to force conventional depth for comparison. Shadow maps keep their own depth convention.
+
 Stage 5:
 
 ```text

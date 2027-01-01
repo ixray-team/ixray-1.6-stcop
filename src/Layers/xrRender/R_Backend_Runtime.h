@@ -6,6 +6,7 @@
 #include "SH_Matrix.h"
 #include "SH_Constant.h"
 #include "SH_RT.h"
+#include "SceneDepth.h"
 
 #ifdef USE_DX11
 #include "../xrRenderDX10/dx10R_Backend_Runtime.h"

@@ -22,7 +22,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	float3 ReflectPoint = GbufferGetPointRealUnjitter(TexCoord, O.Depth);
 	float3 ViewVec = normalize(ReflectPoint);
 	
-	if(O.Depth >= 1.0f)
+	if (O.Depth == SceneFarDepth)
 	{
 		Point.xyz = ViewVec * fog_params.z;
 		Point.w = EPS_S;
@@ -72,19 +72,18 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	
 	Point.xyz = StartPoint + Reflection * fog_params.z;	
 	
-	bool isHUDRender = O.Depth < 0.02f;
+	bool isHUDRender = SceneIsHud(O.Depth);
 
 	StartPoint += !isHUDRender ? O.Normal * 0.025f : 0.0f;
-	float4 SSLR = FastViewReflectionsSSR(StartPoint, Reflection, isHUDRender);
-	
-	float4 EndProj = mul(O.Depth < 0.02f ? m_P_hud : m_P, float4(SSLR.xyz, 1.0f));
-	EndProj.xy = EndProj.xy * rcp(EndProj.w) * float2(0.5f, -0.5f) + 0.5f;
-	
-	EndProj.xy += s_velocity.SampleLevel(smp_rtlinear, EndProj.xy, 0).xy * float2(-0.5f, 0.5f);
-	SSLR *= GetBorderAtten(EndProj.xy);
-	
-	Final = s_image.SampleLevel(smp_rtlinear, EndProj.xy, 0.0);
-	
+	float2 HitUV;
+	float4 SSLR = FastViewReflectionsSSR(StartPoint, Reflection, isHUDRender, HitUV);
+	if (SSLR.w > 0.0f)
+	{
+		HitUV += s_velocity.SampleLevel(smp_rtlinear, HitUV, 0).xy * float2(-0.5f, 0.5f);
+		SSLR.w *= GetBorderAtten(HitUV);
+		Final = s_image.SampleLevel(smp_rtlinear, HitUV, 0.0f);
+	}
+
 	if(!isHUDRender)
 	{
 #ifdef USE_OFFSCREEN_REFLECTIONS

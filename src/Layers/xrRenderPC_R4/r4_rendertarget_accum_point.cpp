@@ -36,7 +36,7 @@ void CRenderTarget::accum_point		(light* L)
 	// Xforms
 	RCache.set_xform_world			(L->m_xform);
 	RCache.set_xform_view			(Device.mView);
-	RCache.set_xform_project		(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 	enable_scissor					(L);
 	enable_dbt_bounds				(L);
 

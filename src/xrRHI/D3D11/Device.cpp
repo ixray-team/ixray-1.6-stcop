@@ -355,7 +355,7 @@ bool InternalDevice11::UpdateBuffersD3D11()
 	HalfTarget.x = descDepth.Width;
 	HalfTarget.y = descDepth.Height;
 
-	descDepth.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+	descDepth.Format = ReversedSceneDepth ? DXGI_FORMAT_R32G8X24_TYPELESS : DXGI_FORMAT_D24_UNORM_S8_UINT;
 	descDepth.BindFlags = D3D11_BIND_DEPTH_STENCIL;
 	R = DX11Device->CreateTexture2D(&descDepth, nullptr, &pDepthStencil);
 	R_CHK(R);
@@ -368,11 +368,17 @@ bool InternalDevice11::UpdateBuffersD3D11()
 	//	Create Depth/stencil view
 	ID3D11DepthStencilView* Dsv = nullptr;
 	D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc = {};
-	depthStencilViewDesc.Format = descDepth.Format;
+	depthStencilViewDesc.Format = ReversedSceneDepth ? DXGI_FORMAT_D32_FLOAT_S8X24_UINT : descDepth.Format;
 	depthStencilViewDesc.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
 	depthStencilViewDesc.Texture2D.MipSlice = 0;
 	R = DX11Device->CreateDepthStencilView(pDepthStencil, &depthStencilViewDesc, (ID3D11DepthStencilView**)&Dsv);
 	R_CHK(R);
+
+	if (!Dsv)
+	{
+		pDepthStencil->Release();
+		return false;
+	}
 
 	RenderDSV = new DX11DepthStencilView(Dsv, new DX11Surface(pDepthStencil));
 	RenderRTV = new DX11RenderTargetView(RawSRV, new DX11Surface(((ID3D11Texture2D*)RenderTexture)));
@@ -579,6 +585,27 @@ bool InternalDevice11::CreateD3D11()
 				infoQueue->Release();
 			}
 		}
+	}
+
+	// Select the depth convention once, before creating buffers and compiling shaders.
+	if (!Core.ParamsData.test(ECoreParams::r4_forward_z))
+	{
+		const auto Supports = [this](DXGI_FORMAT Format, UINT Required)
+		{
+			UINT Flags = 0;
+			return SUCCEEDED(DX11Device->CheckFormatSupport(Format, &Flags)) && (Flags & Required) == Required;
+		};
+
+		// TAA and depth upscaling gather neighbouring samples from the scene depth copy.
+		constexpr UINT DepthReads = D3D11_FORMAT_SUPPORT_SHADER_LOAD | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE | D3D11_FORMAT_SUPPORT_SHADER_GATHER;
+		ReversedSceneDepth = Supports(DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_FORMAT_SUPPORT_TEXTURE2D) &&
+			Supports(DXGI_FORMAT_D32_FLOAT_S8X24_UINT, D3D11_FORMAT_SUPPORT_DEPTH_STENCIL) &&
+			Supports(DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS, DepthReads);
+		Msg(ReversedSceneDepth ? "* R4: Reversed-Z enabled (D32F/S8)" : "! R4: D32F/S8 unavailable, using forward depth");
+	}
+	else
+	{
+		Msg("* R4: Forward-Z requested (-r4_forward_z)");
 	}
 
 	if (!UpdateBuffersD3D11())

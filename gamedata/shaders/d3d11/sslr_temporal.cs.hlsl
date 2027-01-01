@@ -43,7 +43,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	
 	float4 SSLR4 = s_image.SampleLevel(smp_nofilter, I.texcoord, 0);
 	
-	if(O.Depth >= 1.0f)
+	if (O.Depth == SceneFarDepth)
 	{
 		u_sslr[DTid.xy] = float4(SSLR4.xyz, O.Depth);
 		return;
@@ -86,7 +86,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	float4 PrevSpecularUV = mul(m_VP_old, float4(mul(m_invV, float4(ReflectPoint, 1.0f)).xyz, 1.0f));
 	
 	PrevSpecularUV.xy = PrevSpecularUV.xy / PrevSpecularUV.w * float2(0.5f, -0.5f) + 0.5f;	
-	PrevSpecularUV.xy = (O.Roughness > 0.1f || O.Depth < 0.02f) ? PrevDiffuseUV.xy : PrevSpecularUV.xy;
+	PrevSpecularUV.xy = (O.Roughness > 0.1f || SceneIsHud(O.Depth)) ? PrevDiffuseUV.xy : PrevSpecularUV.xy;
 	
     float3 SSLR_OldSpecular = s_refl.SampleLevel(smp_rtlinear, PrevSpecularUV.xy, 0.0f).xyz;
 	SSLR_OldDiffyse.xyz = lerp(SSLR_OldDiffyse.xyz, SSLR_OldSpecular, GetBorderAtten(PrevSpecularUV));
@@ -96,6 +96,10 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 	SSLR_OldDiffyse.xyz = lerp(SSLR_OldDiffyse.xyz, SSLRMain.xyz, SpecularFactor);
 
 	float DepthClamp = 1.0f - saturate(50.0f * abs(SSLR_OldDiffyse.w - O.Depth));
+	if (SSLR_OldDiffyse.w == SceneFarDepth || SceneIsHud(SSLR_OldDiffyse.w) != SceneIsHud(O.Depth))
+	{
+		DepthClamp = 0.0f;
+	}
 	SSLRMain.xyz = lerp(SSLRMain.xyz, SSLR_OldDiffyse.xyz, DepthClamp * 0.98f);
 	
 	u_sslr[DTid.xy] = SSLRMain;

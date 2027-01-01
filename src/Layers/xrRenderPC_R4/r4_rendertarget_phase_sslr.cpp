@@ -262,7 +262,7 @@ void CRender::render_reflections()
 			r_dsgraph_render_graph(0);
 		}
 
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 		RCache.set_xform_view(Device.mView);
 
 		is_render_cubemap = false;

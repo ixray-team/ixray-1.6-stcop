@@ -26,7 +26,7 @@ float4 main(PSInput s) : SV_Target
 	float2 f = s.hpos2d.xy / s.hpos2d.w * float2(.5,-.5) + .5;
 
 	float u = s_position.SampleLevel(smp_nofilter,f,0.).x;
-	u = min(u,s.hpos.z);
+	u = SceneCloser(u, s.hpos.z) ? u : s.hpos.z;
     
 	float3 h = GbufferGetPointRealUnjitter(f,u),e = mul(m_invV,float4(h,1.)).xyz;
 

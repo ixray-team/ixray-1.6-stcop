@@ -1433,7 +1433,7 @@ void R_dsgraph_structure::r_dsgraph_render_scope()
 
 	RImplementation.Target->u_setrt(NULL, NULL, RDepth);
 
-	CHudInitializer initalizer(true);
+	CHudInitializer initalizer(true, SceneDepth::Reversed());
 	RenderMap(mapHUDScopeMask);
 #else
 	ScopeSceneRequired = mapHUDScopeMask.size() > 0;

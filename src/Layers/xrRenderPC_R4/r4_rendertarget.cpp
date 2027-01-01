@@ -68,6 +68,19 @@ static RHIInputElementDesc InputDecl[] =
 	{ "POSITION", 0, ERHI_FORMAT::R32G32B32A32_FLOAT,	0, 0, ERHI_INPUT_CLASSIFICATION::VERTEX_DATA, 0 }
 };
 
+namespace
+{
+	void BindDepthTarget(IRHIDepthStencilView* Depth)
+	{
+		const bool EnterScene = SceneDepth::Reversed() && Depth && Depth == RDepth && GRHI->GetDepthStencilView() != Depth;
+		GRHI->SetDepthStencilView(Depth);
+		if (EnterScene)
+		{
+			RImplementation.rmNormal();
+		}
+	}
+}
+
 void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, const ref_rt& _4, IRHIDepthStencilView* zb)
 {
 	VERIFY(_1 || zb);
@@ -88,7 +101,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3
 	RCache.set_RT(_2 ? _2->pRT : NULL, 1);
 	RCache.set_RT(_3 ? _3->pRT : NULL, 2);
 	RCache.set_RT(_4 ? _4->pRT : NULL, 3);
-	GRHI->SetDepthStencilView(zb);
+	BindDepthTarget(zb);
 }
 
 void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, IRHIDepthStencilView* zb)
@@ -111,7 +124,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, const ref_rt& _3
 	if (_3) RCache.set_RT(_3->pRT, 2); else RCache.set_RT(nullptr, 2);
 	RCache.set_RT(nullptr, 3);
 
-	GRHI->SetDepthStencilView(zb);
+	BindDepthTarget(zb);
 }
 
 void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, IRHIDepthStencilView* zb)
@@ -134,7 +147,7 @@ void CRenderTarget::u_setrt(const ref_rt& _1, const ref_rt& _2, IRHIDepthStencil
 	RCache.set_RT(nullptr, 2);
 	RCache.set_RT(nullptr, 3);
 
-	GRHI->SetDepthStencilView(zb);
+	BindDepthTarget(zb);
 }
 
 void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTargetView* _2, IRHIRenderTargetView* _3, IRHIDepthStencilView* zb)
@@ -147,7 +160,7 @@ void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTa
 	RCache.set_RT(_3, 2);
 	RCache.set_RT(nullptr, 3);
 
-	GRHI->SetDepthStencilView(zb);
+	BindDepthTarget(zb);
 }
 
 void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTargetView* _2, IRHIRenderTargetView* _3, IRHIRenderTargetView* _4, IRHIDepthStencilView* zb)
@@ -160,7 +173,7 @@ void CRenderTarget::u_setrt(u32 W, u32 H, IRHIRenderTargetView* _1, IRHIRenderTa
 	RCache.set_RT(_3, 2);
 	RCache.set_RT(_4, 3);
 
-	GRHI->SetDepthStencilView(zb);
+	BindDepthTarget(zb);
 }
 
 void	CRenderTarget::u_stencil_optimize	(eStencilOptimizeMode eSOM)
@@ -612,6 +625,11 @@ CRenderTarget::CRenderTarget()
 
 	rt_upscaled_depth.create(r2_RT_upscaled_depth, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16_FLOAT);
 	rt_upscaled_depth_old.create(r2_RT_upscaled_depth_old, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16_FLOAT);
+	if (SceneDepth::Reversed() && ps_r_scale_mode > 1)
+	{
+		// Vendor APIs receive a texture, not the depth-only SRV of the D32F/S8 resource.
+		UpscalerDepth.create("$user$upscaler_depth", s_dwWidth, s_dwHeight, ERHI_FORMAT::R32_FLOAT);
+	}
 
 	init_fsr();
 	if (ps_r_scale_mode == 2)
@@ -1074,9 +1092,9 @@ void CRenderTarget::CreateFSTriangle()
 	FVF::TL verts[3];
 	constexpr u32 color = color_rgba(0, 0, 0, 255);
 
-	verts[0].set(-1.0, 1.0, 1.0, 1.0, color, 0.0, 0.0);
-	verts[1].set(3.0, 1.0, 1.0, 1.0, color, 2.0, 0.0);
-	verts[2].set(-1.0, -3.0, 1.0, 1.0, color, 0.0, 2.0);
+	verts[0].set(-1.0, 1.0, SceneDepth::FarDepth(), 1.0, color, 0.0, 0.0);
+	verts[1].set(3.0, 1.0, SceneDepth::FarDepth(), 1.0, color, 2.0, 0.0);
+	verts[2].set(-1.0, -3.0, SceneDepth::FarDepth(), 1.0, color, 0.0, 2.0);
 
 	static constexpr u16 indices[3] = { 0, 1, 2 };
 

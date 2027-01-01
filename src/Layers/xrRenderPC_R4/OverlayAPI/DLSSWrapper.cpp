@@ -258,7 +258,7 @@ void DLSSWrapper::Resize(const ContextParameters& Parameters)
 	DLSSCreateParams.Feature.InTargetHeight = Parameters.displaySize.y;
 
 	DLSSCreateParams.Feature.InPerfQualityValue = PerfQualityValue;
-	DLSSCreateParams.InFeatureCreateFlags = 0;
+	DLSSCreateParams.InFeatureCreateFlags = Parameters.flags;
 
 	DLSSCreateParams.InFeatureCreateFlags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
 	DLSSCreateParams.InFeatureCreateFlags |= NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;

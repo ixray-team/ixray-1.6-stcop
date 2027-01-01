@@ -26,6 +26,7 @@ public:
 	IRHIRenderTargetView* RenderRTV = nullptr;
 	void* RenderSRV = nullptr;
 	IRHIDepthStencilView* RenderDSV = nullptr;
+	bool ReversedSceneDepth = false;
 	IRHIRenderTargetView* RenderTexture = nullptr;
 	IRHIRenderTargetView* SwapChainRTV = nullptr;
 

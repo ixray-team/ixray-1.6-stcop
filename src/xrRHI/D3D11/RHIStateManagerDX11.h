@@ -58,6 +58,7 @@ private:
 
 	bool bRSNeedApply;
 	bool bDSSNeedApply;
+	bool AppliedReversedDepth = false;
 	bool bBSNeedApply;
 
 	bool bRSChanged;

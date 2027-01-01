@@ -151,7 +151,7 @@ uint main(PSInputFullscreen I) : SV_Target
 	float zbuffer = s_position.SampleLevel(smp_nofilter, I.texcoord.xy, 0.0f).x;
 
 	//Early exit
-	if(zbuffer == 1.0)
+	if (zbuffer == SceneFarDepth)
 		return asuint(f32tof16(1000.0)) | (asuint(f32tof16(1.0)) << 16);
 
 	//Sample blue noise texture

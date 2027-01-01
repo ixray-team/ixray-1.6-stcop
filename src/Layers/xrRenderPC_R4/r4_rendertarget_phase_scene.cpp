@@ -32,7 +32,7 @@ void CRenderTarget::phase_scene_prepare()
 	GPU_EVENT(phase_scene_prepare);
 
 	GRHI->ClearTarget(rt_Normal->pRT, ERTColor::Gray);
-	GRHI->ClearDepthStencil(RDepth, ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, 1.0f, 0L);
+	GRHI->ClearDepthStencil(RDepth, ERHI_CLEAR_TARGET::DEPTH | ERHI_CLEAR_TARGET::STENCIL, SceneDepth::FarDepth(), 0L);
 
 	//	Igor: for volumetric lights
 	m_bHasActiveVolumetric = false;

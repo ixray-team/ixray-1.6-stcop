@@ -219,7 +219,7 @@ void CDetailManager::hw_Render(light*L)
 	{
 		PROF_EVENT("Still")
 		RCache.set_c(&*hwc_s_consts, scale, scale, scale, 1.f);
-		RCache.set_c(&*hwc_s_xform, RDEVICE.mFullTransform);
+		RCache.set_c(&*hwc_s_xform, SceneDepth::Reversed() ? RCache.xforms.m_vp : RDEVICE.mFullTransform);
 		if (CPU::ID().hasFeature(CPUFeature::AVX))
 		{
 			if (L)

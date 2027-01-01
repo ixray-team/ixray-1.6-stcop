@@ -177,7 +177,7 @@ float4 main(PSInputFullscreen I) : SV_Target
 	float3 mean = (float3)0.0;
 
 	int2 depth_offset = int2(0, 0);
-	float depth_closest = 1.0;
+	float depth_closest = SceneFarDepth;
 
 	[unroll]
 	for (int i = 0; i < 9; i++)
@@ -187,8 +187,7 @@ float4 main(PSInputFullscreen I) : SV_Target
 
 		float sampled_depth = d_3x3[i];
 
-		//Find closest depth. Sign and initial value should be changed for reverse-z
-		if(sampled_depth < depth_closest)
+		if (SceneCloser(sampled_depth, depth_closest))
 		{
 			depth_closest = sampled_depth;
 			depth_offset = offset_3x3[i];

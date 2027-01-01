@@ -71,7 +71,7 @@ void CRenderTarget::accum_spot(light* L, bool UseShadow)
 		// setup xform
 		RCache.set_xform_world(L->m_xform);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 		bIntersect = enable_scissor(L);
 		enable_dbt_bounds(L);
 
@@ -239,7 +239,7 @@ void CRenderTarget::accum_volumetric(light* L)
 		// setup xform
 		RCache.set_xform_world(L->m_xform);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 		bIntersect = enable_scissor(L);
 	}
 
@@ -347,12 +347,22 @@ void CRenderTarget::accum_volumetric(light* L)
 			Fmatrix PlaneTransform;
 			PlaneTransform.transpose(Device.mInvFullTransform);
 
-			for(int i = 0; i < 6; ++i) {
-				Fvector4& ClipPlane = *(Fvector4*)&ClipFrustum.planes[i].n.x;
-				Fvector4	TransformedPlane;
+			const bool Reversed = SceneDepth::Reversed();
+			for (int Index = 0; Index < 6; ++Index)
+			{
+				const auto& Plane = ClipFrustum.planes[Index];
+				Fvector4 ClipPlane;
+				ClipPlane.set(Plane.n.x, Plane.n.y, Plane.n.z, Plane.d);
+				Fvector4 TransformedPlane;
 				PlaneTransform.transform(TransformedPlane, ClipPlane);
+				if (Reversed)
+				{
+					// The CPU inverse is forward-Z. Substitute z = w - z in the clip plane equation.
+					TransformedPlane.w += TransformedPlane.z;
+					TransformedPlane.z = -TransformedPlane.z;
+				}
 				TransformedPlane.mul(-1.0f);
-				RCache.set_ca(strFrustumClipPlane, i, TransformedPlane);
+				RCache.set_ca(strFrustumClipPlane, Index, TransformedPlane);
 			}
 		}
 
@@ -386,7 +396,7 @@ void CRenderTarget::accum_volumetric_lv(light* L)
 	L->xform_calc();
 	RCache.set_xform_world(L->m_xform);
 	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 
 	//Shadow xform (+texture adjustment matrix)
 	Fmatrix m_Shadow, m_Lmap;

@@ -14,7 +14,7 @@ float3 gbuf_unpack_position(float2 uv)
 {
 	float4 Point = float4
 	(
-		uv,	s_position.SampleLevel(smp_rtlinear, uv, 0).x, 1.0f
+		uv, WorldProjectionDepth(s_position.SampleLevel(smp_rtlinear, uv, 0).x), 1.0f
 	);
 	
 	Point.x = Point.x * 2.0f - 1.0f;
@@ -65,7 +65,7 @@ float BinaryRefinementHUD(inout float3 EndProj, float3 Reflect)
 		HitDepth = s_position.SampleLevel(smp_nofilter, EndProj.xy, 0).x;
 		
 		Reflect *= 0.5f;
-		EndProj += EndProj.z > HitDepth ? -Reflect : Reflect;
+		EndProj += SceneCloser(HitDepth, EndProj.z) ? -Reflect : Reflect;
 	}
 	
 	HitDepth = s_position.SampleLevel(smp_nofilter, EndProj.xy, 0).x;
@@ -141,8 +141,14 @@ float4 FastViewReflections(float3 Point, float3 Reflect)
 	return float4(SamplePoint, MaxLen);
 }
 
-float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
+bool IsWorldReflectionHit(float Depth)
 {
+	return !SceneIsHud(Depth) && SceneCloser(Depth, SceneFarDepth);
+}
+
+float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud, out float2 HitUV)
+{
+	HitUV = 0.0f;
 	float4 StartProj, EndProj;
 	float3 ReflectBase = Reflect;
 	
@@ -154,13 +160,15 @@ float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
 		StartProj = mul(m_P_hud, float4(Point, 1.0f)); StartProj.xyz /= StartProj.w;
 		EndProj = mul(m_P_hud, float4(Point + Reflect * Point.z, 1.0f)); EndProj.xyz /= EndProj.w;
 		
-		StartProj.z *= 0.02f;
-		EndProj.z *= 0.02f;
+		StartProj.z = HudViewportDepth(StartProj.z);
+		EndProj.z = HudViewportDepth(EndProj.z);
 	} 
 	else 
 	{
 		StartProj = mul(m_P, float4(Point, 1.0f)); StartProj.xyz /= StartProj.w;
 		EndProj = mul(m_P, float4(Point + Reflect * Point.z, 1.0f)); EndProj.xyz /= EndProj.w;
+		StartProj.z = WorldViewportDepth(StartProj.z);
+		EndProj.z = WorldViewportDepth(EndProj.z);
 	}
 	
 	Reflect = EndProj.xyz - StartProj.xyz;
@@ -176,9 +184,8 @@ float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
 	Step *= 0.1f;
 	float StepScale = 1.21f;
 	
-	float Delta = 0.0f;
-	float OldDelta = 0.0f;
-	
+	bool WasBehind = false;
+
 	[loop]
 	for(uint i = 0; i < SSLR_STEPS; ++i)
 	{
@@ -190,21 +197,27 @@ float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
 		EndProj.xyz = StartProj.xyz + Reflect * L;
 		
 		float HitDepth = s_position.SampleLevel(smp_nofilter, EndProj.xy, 0).x;		
-		Delta = EndProj.z - HitDepth;
+		bool Behind = SceneCloser(HitDepth, EndProj.z);
 		
 		if(!GetBorderAtten(EndProj.xy))
 		{
 			return 0.0f;
 		}
 		
-		if (Delta > 0 && OldDelta <= 0 && (is_hud || HitDepth > 0.02f))
+		if (Behind && !WasBehind && (is_hud || IsWorldReflectionHit(HitDepth)))
 		{
 			float3 JReflect = Reflect * JStep * 0.5f;
 			EndProj.xyz -= JReflect;
 			
 			HitDepth = BinaryRefinementHUD(EndProj.xyz, JReflect);
 			
-		 	Fade = is_hud || abs(HitDepth - EndProj.z) * rcp(max(EndProj.z, HitDepth)) < 0.01f;
+			// Keep the original thickness tolerance as reversed depth approaches zero.
+#ifdef IXR_REVERSED_Z
+			float Scale = 1.0f - min(EndProj.z, HitDepth);
+#else
+			float Scale = max(EndProj.z, HitDepth);
+#endif
+			Fade = is_hud || abs(HitDepth - EndProj.z) < 0.01f * Scale;
 			EndProj.z = HitDepth;
 			
 #ifdef SSLR_SLOW_BREAK
@@ -213,17 +226,17 @@ float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
 			break;
 		}
 #ifdef USE_OFFSCREEN_REFLECTIONS
-		else if(!is_hud && HitDepth < 0.02f)
+		else if (!is_hud && SceneIsHud(HitDepth))
 		{
 			return 0.0f;
 		}
 #endif
-		OldDelta = Delta;
+		WasBehind = Behind;
 	}
 	
 	if(is_hud)
 	{
-		Fade = Fade && EndProj.z < 0.02f;
+		Fade = Fade && SceneIsHud(EndProj.z);
 	
 #ifdef USE_BASE_HUD_REFLECTIONS
 		if(!Fade && ReflectBase.z > 0.0f) 
@@ -233,17 +246,24 @@ float4 FastViewReflectionsSSR(float3 Point, float3 Reflect, bool is_hud)
 			EndProj.xy = saturate(EndProj.xy);
 			
 			EndProj.z = s_position.SampleLevel(smp_nofilter, EndProj.xy, 0).x;
-			Fade = GetBorderAtten(EndProj.xy) && EndProj.z > 0.02f && EndProj.z < 1.0f;
+			Fade = GetBorderAtten(EndProj.xy) && IsWorldReflectionHit(EndProj.z);
 		}
 #endif
 	}
 	else
 	{
-		Fade = Fade && EndProj.z < 1.0f && EndProj.z > 0.02f;
+		Fade = Fade && IsWorldReflectionHit(EndProj.z);
 	}
 	
-	float3 ReflPoint = GbufferGetPointRealUnjitter(EndProj.xy, EndProj.z);
-	return float4(ReflPoint, Fade);
+	if (!Fade)
+	{
+		return 0.0f;
+	}
+
+	// A HUD ray can fall back to a world hit. Use the actual hit coordinates
+	// instead of projecting that point again with the source camera.
+	HitUV = EndProj.xy;
+	return float4(GbufferGetPointRealUnjitter(HitUV, EndProj.z), 1.0f);
 }
 
 float4 ScreenSpaceLocalReflections(float3 Point, float3 Reflect)
@@ -279,8 +299,8 @@ float4 ScreenSpaceLocalReflections(float3 Point, float3 Reflect)
     DeltaL = length(HitPos) - length(Point);
     Fade *= step(-0.4f, DeltaL);
 #else
-	float4 HitPos = FastViewReflectionsSSR(Point, Reflect, false);
-	float2 ReflUV = gbuf_unpack_uv(HitPos.xyz);
+	float2 ReflUV;
+	float4 HitPos = FastViewReflectionsSSR(Point, Reflect, false, ReflUV);
 	
 	float Fade = HitPos.w;
 #endif

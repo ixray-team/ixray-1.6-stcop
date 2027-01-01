@@ -55,7 +55,7 @@ float4 main(PSInput I) : SV_Target
     float max_density = sun_shafts_intensity.x;
     float density = max_density / RAY_SAMPLES;
 
-    if(O.Depth > 0.9999f) 
+    if (SceneIsSky(O.Depth))
 	{
 		depth = 0.0f;
         res = max_density;

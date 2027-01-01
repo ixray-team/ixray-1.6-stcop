@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../../xrRHI/D3D11/MemoryStats.h"
 #include "SpotLightRecording.h"
+#include "../../xrRHI/D3D11/DepthComparison.h"
 #include "SpotShadowDetails.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/du_cone.h"
@@ -329,6 +330,10 @@ bool CreateVolumeStates(ID3D11Device& NativeDevice, Pass& Material)
 	};
 	auto CreateStencil = [&](u8 Read, u8 Write, D3D11_STENCIL_OP DepthFail, Native<ID3D11DepthStencilState>& State) {
 		auto Desc = Material.Depth;
+		if (SceneDepth::Reversed())
+		{
+			Desc.DepthFunc = RHI::ReverseDepthComparison(Desc.DepthFunc);
+		}
 		Desc.StencilEnable = TRUE;
 		Desc.StencilReadMask = Read;
 		Desc.StencilWriteMask = Write;
@@ -535,11 +540,11 @@ public:
 		Pages.clear();
 		ReadyPages.store(0, std::memory_order_relaxed);
 		FrameNumber = Device.dwFrame;
-		Viewport = {0.f, 0.f, float(Target.get_width()), float(Target.get_height()), 0.f, 1.f};
+		Viewport = {0.f, 0.f, float(Target.get_width()), float(Target.get_height()), 0.f, SceneDepth::Reversed() ? SceneDepth::HudBoundary : 1.f};
 		View = Device.mView;
-		Projection = Device.mProject;
-		ProjectionUnjittered = Device.mProject_saved;
-		HudProjection = Device.mProject_hud;
+		Projection = SceneDepth::Projection(Device.mProject);
+		ProjectionUnjittered = SceneDepth::Projection(Device.mProject_saved);
+		HudProjection = SceneDepth::Projection(Device.mProject_hud);
 		Jitter = {ps_r_taa_jitter.x, ps_r_taa_jitter.y, ps_r_taa_jitter.z, float(Device.dwFrame)};
 		const float Offset = 0.5f + 0.5f / float(Renderer.o.smapsize);
 		CookieAdjust = {
@@ -676,7 +681,7 @@ public:
 		Job.Commands.reset();
 		// Immediate light accumulation returns from the shadow view to the camera view.
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 		Target.dwLightMarkerID += 2 * u32(Job.Draws.size());
 		Renderer.stats.l_visible += u32(Job.Draws.size());
 		for (const auto& Draw : Job.Draws)

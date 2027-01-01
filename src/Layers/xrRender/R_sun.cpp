@@ -475,7 +475,7 @@ void CRender::render_sun_cascades()
 	RCache.set_Constants(nullptr);
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 
 	viewport.Width = (float)RCache.get_width();
 	viewport.Height = (float)RCache.get_height();
@@ -918,7 +918,7 @@ void CRender::render_sun_cascade(u32 cascade_ind)
 		// Restore XForms
 		RCache.set_xform_world(Fidentity);
 		RCache.set_xform_view(Device.mView);
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 	}
 #endif
 }

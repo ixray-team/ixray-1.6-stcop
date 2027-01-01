@@ -106,7 +106,7 @@ public:
 	ref_rt						rt_Generic;
 	ref_rt						rt_Back_Buffer;
 	ref_rt						rt_Back_Buffer_AA;
-	ref_rt						rt_Position;		// 64bit,	fat	(x,y,z,?)				(eye-space)
+	ref_rt						rt_Position;		// Copy of scene device depth, including the HUD viewport transform
 	ref_rt						rt_Normal;			// 64bit,	fat	(x,y,z,hemi)			(eye-space)
 	ref_rt						rt_Color;			// 64/32bit,fat	(r,g,b,specular-gloss)	(or decompressed MET-8-8-8-8)
 	ref_rt						rt_Surface;
@@ -135,6 +135,8 @@ public:
 
 	ref_rt						rt_upscaled_depth;
 	ref_rt						rt_upscaled_depth_old;
+	ref_rt						UpscalerDepth;
+	ID3D11Texture2D*			GetUpscalerDepth() const;
 
 	ref_rtc						rt_Reflection;
 	ref_rtc						rt_Reflection_temp;

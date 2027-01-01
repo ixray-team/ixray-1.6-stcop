@@ -1,4 +1,5 @@
 #include "RHIStateManagerDX11.h"
+#include "DepthComparison.h"
 
 RHIStateManagerDX11::RHIStateManagerDX11(ID3D11DeviceContext* InContext) :
 	StateCache(static_cast<ID3D11Device*>(GRHI->DevicePtr->RawDevice))
@@ -136,13 +137,36 @@ void RHIStateManagerDX11::Apply()
 		bRSChanged = false;
 	}
 
-	if (bDSSNeedApply || bDSSChanged)
+	const bool ReverseDepth = GRHI->DevicePtr->ReversedSceneDepth && GRHI->StateManager == this &&
+		GRHI->DevicePtr->RenderDSV && GRHI->GetDepthStencilView() == GRHI->DevicePtr->RenderDSV;
+	if (bDSSNeedApply || bDSSChanged || AppliedReversedDepth != ReverseDepth)
 	{
 		if (bDSSChanged)
 		{
 			DepthStencilState = StateCache.GetDepthStencilState(DSDesc);
 		}
-		Context->OMSetDepthStencilState(DepthStencilState, StencilRef);
+		// Keep the logical state unchanged when a pass switches between scene and shadow targets.
+		auto* State = DepthStencilState;
+		if (ReverseDepth)
+		{
+			D3D11_DEPTH_STENCIL_DESC Desc = DSDesc;
+			if (State)
+			{
+				State->GetDesc(&Desc);
+			}
+			else
+			{
+				// OMSetDepthStencilState(nullptr, ...) selects the D3D11 defaults.
+				Desc.DepthEnable = TRUE;
+				Desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ALL;
+				Desc.DepthFunc = D3D11_COMPARISON_LESS;
+				Desc.StencilEnable = FALSE;
+			}
+			Desc.DepthFunc = RHI::ReverseDepthComparison(Desc.DepthFunc);
+			State = StateCache.GetDepthStencilState(Desc);
+		}
+		Context->OMSetDepthStencilState(State, StencilRef);
+		AppliedReversedDepth = ReverseDepth;
 		bDSSNeedApply = false;
 		bDSSChanged = false;
 	}

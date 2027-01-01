@@ -43,7 +43,11 @@ void main(p_bumped_new I,
 	
 #ifndef DISABLE_MOTION_VECTORS
 	#ifdef USE_CLIP_NEAR_PLANE
-		clip(I.hpos_curr.z - I.hpos_curr.w * 0.02f);
+		#ifdef IXR_REVERSED_Z
+			clip(I.hpos_curr.w * SceneHudBoundary - I.hpos_curr.z);
+		#else
+			clip(I.hpos_curr.z - I.hpos_curr.w * SceneHudBoundary);
+		#endif
 	#endif
 #endif
 

@@ -782,6 +782,12 @@ void CRender::RenderUI(Fcolor* color)
 			Background();
 		}
 
+		// Inventory models have a separate, forward-Z D16 target and a custom camera.
+		if (SceneDepth::Reversed())
+		{
+			RCache.set_xform_project(Device.mProject);
+		}
+
 		const bool SavedUI = val_bUI;
 		set_UI(true);
 		r_dsgraph_render_ui();
@@ -933,6 +939,12 @@ void CRender::Render()
 	GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 	RCache.set_Stencil(false);
 
+	if (SceneDepth::Reversed())
+	{
+		// Restore both camera transforms after item UI and offscreen rendering.
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
+		RCache.set_xform_project_old(SceneDepth::Projection(Device.mProject_old));
+	}
 	g_pGamePersistent->Environment().RenderSky();
 
 	RCache.set_xform_world(Fidentity);
@@ -1172,7 +1184,7 @@ void CRender::Render()
 		Target->phase_accumulator();
 
 		// Render emissive geometry, stencil - write 0x0 at pixel pos
-		RCache.set_xform_project(Device.mProject);
+		RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 		RCache.set_xform_view(Device.mView);
 
 		// Stencil - write 0x1 at pixel pos - 

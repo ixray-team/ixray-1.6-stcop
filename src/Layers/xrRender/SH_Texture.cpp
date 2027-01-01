@@ -90,6 +90,9 @@ void CTexture::surface_set(IRHISurface* surf)
 
 			switch (pSurface->GetFormat())
 			{
+			case ERHI_FORMAT::R32G8X24_TYPELESS:
+				ViewDesc.Format = ERHI_FORMAT::R32_FLOAT_X8X24_TYPELESS;
+				break;
 			case ERHI_FORMAT::R24G8_TYPELESS:
 				ViewDesc.Format = ERHI_FORMAT::R24_UNORM_X8_TYPELESS;
 				break;

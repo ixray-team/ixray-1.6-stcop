@@ -6,10 +6,7 @@
 #define OCCLUDED_PIXEL_RAYVALUE float4(1, 0, 0, 100000)
 #define NEARCLIPPED_PIXEL_RAYPOS float3(0, -1, 0)
 
-//	Z for skybox is zero, so patch this in shader
-#define Z_EPSILON 0.00001
-//	Value for skybox depth
-#define Z_MAX 100000
+#include "scene_depth.hlsli"
 
 #pragma warning(disable : 4000)
 
@@ -59,6 +56,21 @@ cbuffer FluidRenderConfig
     float maxGridDim;
     float gridScaleFactor = 1.0;
     float4 eyeOnGrid; //	float3
+}
+
+float FluidSceneViewDepth(float2 Position)
+{
+    float2 UV = Position / float2(RTWidth, RTHeight);
+    float Depth = sceneDepthTex.SampleLevel(samPointClamp, UV, 0).x;
+    if (Depth == SceneFarDepth)
+    {
+        return ZFar;
+    }
+    if (SceneIsHud(Depth))
+    {
+        return ZNear;
+    }
+    return DepthUnpack.x / (WorldProjectionDepth(Depth) - DepthUnpack.y);
 }
 
 // static	float		edgeThreshold = 0.2;

@@ -2,8 +2,7 @@
 
 void main(PS_INPUT_RAYDATA_BACK input, out float4 output : SV_Target)
 {
-    float sceneZ = sceneDepthTex.SampleLevel(samLinearClamp, float2(input.pos.x / RTWidth, input.pos.y / RTHeight), 0).x;
-	sceneZ = DepthUnpack.x * rcp(sceneZ - DepthUnpack.y);
+    float sceneZ = FluidSceneViewDepth(input.pos.xy);
 
     // This value will only remain if no fragments get blended on top in the next pass (front-faces)
     // which would happen if the front faces of the box get clipped by the near plane of the camera

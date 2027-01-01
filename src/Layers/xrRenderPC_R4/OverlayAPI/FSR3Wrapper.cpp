@@ -156,7 +156,7 @@ bool Fsr3Wrapper::Create(ContextParameters params)
 	ContextDesc.maxUpscaleSize = params.displaySize;
 	ContextDesc.fpMessage = fsr3_message;
 
-	ContextDesc.flags = 0;
+	ContextDesc.flags = params.flags;
 
 #ifdef DEBUG
 	ContextDesc.flags |= FFX_FSR3UPSCALER_ENABLE_DEBUG_CHECKING;

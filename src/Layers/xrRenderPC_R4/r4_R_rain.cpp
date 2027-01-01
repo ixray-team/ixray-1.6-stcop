@@ -210,7 +210,7 @@ void CRender::render_rain(SubspaceCapture::Graph& Graph)
 	// Restore XForms
 	RCache.set_xform_world(Fidentity);
 	RCache.set_xform_view(Device.mView);
-	RCache.set_xform_project(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 
 	// Accumulate
 	{

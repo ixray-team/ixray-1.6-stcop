@@ -301,6 +301,12 @@ void CRenderTarget::phase_combine()
 	u_setrt(get_width(), get_height(), 0, 0, 0, 0);
 	RImplementation.rmNormal();
 
+	if (UpscalerDepth)
+	{
+		// Unbind the depth MRT before the SDK creates and binds its own SRV.
+		GRHI->ApplyRenderTargetChange();
+	}
+
 	switch(ps_r_scale_mode)
 	{
 		case 4:

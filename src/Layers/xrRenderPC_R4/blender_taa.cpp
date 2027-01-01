@@ -35,18 +35,23 @@ void CBlender_taa::Compile(CBlender_Compile& C)
             C.r_End();
             break;
         }
-        case 2:
-        {
-            C.r_Pass("stub_fullscreen_triangle", "upscale_depth", false, false, false);
+		case 2:
+		case 3:
+		{
+			if (C.iElement == 3 && !SceneDepth::Reversed())
+			{
+				break;
+			}
+			C.r_Pass("stub_fullscreen_triangle", C.iElement == 3 ? "upscale_depth_sdk" : "upscale_depth", false, false, false);
 
-            C.r_dx10Texture("s_image", r2_RT_upscaled_depth_old);
-            C.r_dx10Texture("s_velocity", r2_RT_velocity);
-            C.r_dx10Texture("s_position", r2_RT_P);
+			C.r_dx10Texture("s_image", r2_RT_upscaled_depth_old);
+			C.r_dx10Texture("s_velocity", r2_RT_velocity);
+			C.r_dx10Texture("s_position", r2_RT_P);
 
-            C.r_dx10Sampler("smp_rtlinear");
-            C.r_dx10Sampler("smp_nofilter");
-            C.r_End();
-            break;
-        }
+			C.r_dx10Sampler("smp_rtlinear");
+			C.r_dx10Sampler("smp_nofilter");
+			C.r_End();
+			break;
+		}
     }
 }

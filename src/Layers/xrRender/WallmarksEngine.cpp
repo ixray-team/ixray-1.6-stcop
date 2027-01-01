@@ -470,7 +470,7 @@ void CWallmarksEngine::Render()
 	float	_43					= Device.mProject._43;
 	Device.mProject._43			-= ps_r__WallmarkSHIFT; 
 	RCache.set_xform_world		(Fidentity);
-	RCache.set_xform_project	(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 
 	Fmatrix	mSavedView			= Device.mView;
 	Fvector	mViewPos			;
@@ -565,5 +565,5 @@ void CWallmarksEngine::Render()
 	Device.mView				= mSavedView;
 	Device.mProject._43			= _43;
 	RCache.set_xform_view		(Device.mView);
-	RCache.set_xform_project	(Device.mProject);
+	RCache.set_xform_project(SceneDepth::Projection(Device.mProject));
 }

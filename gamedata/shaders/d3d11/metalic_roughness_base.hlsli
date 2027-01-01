@@ -2,6 +2,7 @@
 #define metalic_roughness_base_h_ixray_included
 
 #include "common.hlsli"
+#include "scene_depth.hlsli"
 #define PI 3.141592653589793f
 
 struct IXRayMaterial
@@ -272,7 +273,7 @@ inline float4 GbufferGetPoint(in float2 HPos)
 	float4 Point = float4
 	(
 		HPos * pos_decompression_params2.zw,
-		s_position.Load(int3(HPos, 0)).x,
+		WorldProjectionDepth(s_position.Load(int3(HPos, 0)).x),
 		1.0f
 	);
 	
@@ -292,13 +293,14 @@ inline float3 GbufferGetPointRealUnjitter(in float2 TexCoord, in float Depth)
 	Point.x = Point.x * 2.0f - 1.0f;
 	Point.y = 1.0f - Point.y * 2.0f;
 	
-	if(Point.z < 0.02f)
+	if (SceneIsHud(Point.z))
 	{
-		Point.z *= 50.0f;
+		Point.z = HudProjectionDepth(Point.z);
 		Point = mul(m_invP_hud, Point);
 	}
 	else
 	{
+		Point.z = WorldProjectionDepth(Point.z);
 		Point = mul(m_invP, Point);
 	}
 	
@@ -320,13 +322,14 @@ inline float3 GbufferGetPointRealJitter(in float2 TexCoord, in float Depth)
 	
 	Point.xy -= m_taa_jitter.xy;
 	
-	if(Point.z < 0.02f)
+	if (SceneIsHud(Point.z))
 	{
-		Point.z *= 50.0f;
+		Point.z = HudProjectionDepth(Point.z);
 		Point = mul(m_invP_hud, Point);
 	}
 	else
 	{
+		Point.z = WorldProjectionDepth(Point.z);
 		Point = mul(m_invP, Point);
 	}
 	
@@ -351,15 +354,16 @@ inline void GbufferUnpackDepth(in uint2 HPos, inout IXRayGbuffer O)
 	
 	Point.xy -= m_taa_jitter.xy;
 	
+	Point.z = WorldProjectionDepth(O.Depth);
 	float4 Proj = mul(m_invP, Point);
 	O.Point = Proj.xyz / Proj.w;
 	
-	Point.z *= 50.0f;
+	Point.z = HudProjectionDepth(O.Depth);
 	
 	Proj = mul(m_invP_hud, Point);	
 	O.PointHud = Proj.xyz / Proj.w;
 
-    O.PointReal = O.Depth < 0.02f ? O.PointHud : O.Point;
+    O.PointReal = SceneIsHud(O.Depth) ? O.PointHud : O.Point;
 	
 	O.ViewDist = length(O.PointReal);
 	O.View = O.PointReal * rcp(O.ViewDist);

@@ -177,6 +177,11 @@ void CRender::rmNear()
 {
 	IRender_Target* T = getTarget();
 	RHIViewport VP = { 0, 0, (float)T->get_width(), (float)T->get_height(), 0, 0.02f };
+	if (SceneDepth::Reversed() && GRHI->GetDepthStencilView() == RDepth)
+	{
+		VP.MinDepth = SceneDepth::HudBoundary;
+		VP.MaxDepth = 1.f;
+	}
 	GRHI->SetViewport(VP);
 }
 
@@ -184,6 +189,11 @@ void CRender::rmFar()
 {
 	IRender_Target* T = getTarget();
 	RHIViewport VP = { 0, 0, (float)T->get_width(),(float)T->get_height(), 0.99999f, 1.f };
+	if (SceneDepth::Reversed() && GRHI->GetDepthStencilView() == RDepth)
+	{
+		VP.MinDepth = 0.f;
+		VP.MaxDepth = 0.00001f;
+	}
 	GRHI->SetViewport(VP);
 }
 
@@ -191,6 +201,10 @@ void CRender::rmNormal()
 {
 	IRender_Target* T = getTarget();
 	RHIViewport VP = { 0, 0, (float)T->get_width(), (float)T->get_height(), 0, 1.f };
+	if (SceneDepth::Reversed() && GRHI->GetDepthStencilView() == RDepth)
+	{
+		VP.MaxDepth = SceneDepth::HudBoundary;
+	}
 	GRHI->SetViewport(VP);
 }
 

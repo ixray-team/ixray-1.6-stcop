@@ -5,8 +5,14 @@ uniform float4 mblur_params;
 
 inline void SampleImage(inout float4 Final, in float2 SampleUV, in float CenterDepth)
 {
-	float SampleWeight = s_position.SampleLevel(smp_rtlinear, SampleUV, 0).x;
-	SampleWeight = saturate(1.0f - 8.0f * abs(SampleWeight - CenterDepth) * rcp(max(SampleWeight, CenterDepth)));
+	float SampleDepth = s_position.SampleLevel(smp_rtlinear, SampleUV, 0).x;
+	// Keep the original forward-depth weight without losing precision in the difference.
+#ifdef IXR_REVERSED_Z
+	float Scale = 1.0f - min(SampleDepth, CenterDepth);
+#else
+	float Scale = max(SampleDepth, CenterDepth);
+#endif
+	float SampleWeight = saturate(1.0f - 8.0f * abs(SampleDepth - CenterDepth) / max(Scale, EPS_S));
  	SampleWeight *= GetBorderAtten(SampleUV);
 	
 	float3 Color = s_image.SampleLevel(smp_rtlinear, SampleUV, 0).xyz;

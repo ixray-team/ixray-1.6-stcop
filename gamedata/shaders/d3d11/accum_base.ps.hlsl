@@ -96,7 +96,7 @@ float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
 
     #ifdef USE_HUD_SHADOWS
 		[branch]
-		if (O.Depth < 0.02f && dot(Lightmap.xyz, Light.xyz) > EPS_S)
+		if (SceneIsHud(O.Depth) && dot(Lightmap.xyz, Light.xyz) > EPS_S)
 		{
 			Lightmap *= RayTraceContactShadow(I.tc.xy / I.tc.w, O.PointHud, LightDirection);
 		}
@@ -106,12 +106,12 @@ float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
 #ifdef USE_SMAP
     PS = mul(m_shadow, float4(O.Point.xyz, 1.0f));
     #ifdef USE_LMAP
-        if (O.Depth > 0.02f && IsInsideSpotShadow(PS))
+        if (!SceneIsHud(O.Depth) && IsInsideSpotShadow(PS))
         {
             Lightmap *= s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz;
         }
     #else
-        Lightmap *= O.Depth > 0.02f ? s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz : 1.0f;
+        Lightmap *= !SceneIsHud(O.Depth) ? s_mask.SampleLevel(smp_rtlinear, PS.xy / PS.w, 0.0f).xyz : 1.0f;
     #endif
 #endif
 

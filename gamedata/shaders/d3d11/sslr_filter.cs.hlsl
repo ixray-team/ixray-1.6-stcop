@@ -65,9 +65,9 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
     IXRayGbuffer O = (IXRayGbuffer)NULL;
     GbufferUnpack((uint2)I.hpos.xy, O);
 
-	float isHUDRender = O.Depth < 0.02f ? 1.0f : 0.0f;
+	float isHUDRender = SceneIsHud(O.Depth) ? 1.0f : 0.0f;
 	
-	if(O.Depth >= 1.0f)
+	if (O.Depth == SceneFarDepth)
 	{
 		float4 FinalColor = s_image.SampleLevel(smp_nofilter, I.texcoord, 0.0f);
 		FinalColor.w = O.ViewDist;
@@ -105,7 +105,7 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 #ifndef USE_LEGACY_LIGHT
 		//LVutner: it just works.
 		float D = DistributionGGX(NdotH, O.Roughness);
-		float SampleWeight = max(D * NdotH * SSLR.w, 1e-5);
+		float SampleWeight = max(D * NdotH * SSLR.w, EPS);
 #else
 		float SampleWeight = rcp(NdotH + EPS);
 #endif
@@ -119,9 +119,17 @@ void main(uint2 DTid : SV_DispatchThreadID, uint2 Gid : SV_GroupID, uint GI : SV
 		FinalWeight += SampleWeight;
 	}
 
-	FinalColor *= rcp(FinalWeight);
+	if (FinalWeight > 0.0f)
+	{
+		FinalColor *= rcp(FinalWeight);
+	}
+	else
+	{
+		// All taps can belong to the other camera at thin HUD silhouettes.
+		FinalColor = float4(s_image.Load(int3(DTid, 0)).xyz, 0.0f);
+	}
+	
 	FinalColor.xyz = saturate(FinalColor.xyz);
-
 	FinalColor.w += O.ViewDist;
 
 	u_sslr_temp[DTid.xy] = FinalColor;

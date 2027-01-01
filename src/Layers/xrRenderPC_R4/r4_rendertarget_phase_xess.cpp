@@ -17,7 +17,7 @@ void CRenderTarget::init_xess()
     initParams.qualitySetting = XESS_QUALITY_SETTING_QUALITY;
 
     // Флаги инициализации (можно добавить XESS_INIT_FLAG_HIGH_RES_MV и другие при необходимости)
-    initParams.initFlags = XESS_INIT_FLAG_NONE;
+	initParams.initFlags = SceneDepth::Reversed() ? XESS_INIT_FLAG_INVERTED_DEPTH : XESS_INIT_FLAG_NONE;
 
     initParams.device = RDevice;
 
@@ -36,7 +36,11 @@ bool CRenderTarget::phase_xess()
     // Устанавливаем входные ресурсы
     xessParams.pColorTexture = (ID3D11Resource*)rt_Generic_0->pSurface->GetRawTexture();
     xessParams.pVelocityTexture = (ID3D11Resource*)rt_Velocity->pSurface->GetRawTexture();
-    xessParams.pDepthTexture = (ID3D11Resource*)rt_Position->pSurface->GetRawTexture();
+	xessParams.pDepthTexture = GetUpscalerDepth();
+	if (!xessParams.pDepthTexture)
+	{
+		return false;
+	}
 
     // Опциональные ресурсы (можно оставить nullptr)
     xessParams.pExposureScaleTexture = nullptr;

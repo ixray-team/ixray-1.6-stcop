@@ -58,7 +58,7 @@ float4 main(PSInput I) : SV_Target
     Light += SimpleTranslucency(Ldynamic_color.xyz, Ldynamic_dir.xyz, O.Normal) * O.SSS * O.Color;
 	
 #ifdef USE_HUD_SHADOWS
-	if (O.Depth < 0.02f && dot(Shadow.xxx, Light.xyz) > EPS)
+	if (SceneIsHud(O.Depth) && dot(Shadow.xxx, Light.xyz) > EPS)
 	{
 		Light *= RayTraceContactShadow(I.texcoord, O.PointHud, Ldynamic_dir.xyz);
 	}

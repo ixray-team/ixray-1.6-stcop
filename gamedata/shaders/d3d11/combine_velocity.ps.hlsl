@@ -11,9 +11,12 @@ struct PSInput
 float2 main(PSInput I) : SV_Target
 {
 	float Depth = s_position.Load(uint3(I.hpos.xy, 0)).x;
-	clip(0.9999f - Depth);
+	if (SceneIsSky(Depth))
+	{
+		discard;
+	}
 	
-	if(Depth < 0.02f)
+	if (SceneIsHud(Depth))
 	{
 		return 0.0f;
 	}
