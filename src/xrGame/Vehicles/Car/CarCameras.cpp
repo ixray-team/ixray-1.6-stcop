@@ -217,13 +217,13 @@ void CCar::ApplyDriverModelVisibility(bool FirstPerson, bool FreshPose)
 	const bool Gunner = IsGunnerActive();
 	const bool HideWholeModel = FirstPerson && (DriverHideFirstPerson || Gunner);
 	const bool VisibleInCabin = FirstPerson && !HideWholeModel;
-	// A drawn personal weapon or PDA is a first-person HUD item. Hide the
+	// Weapons, the PDA and item animations supply their own hands. Hide the
 	// head, arms and torso like the weapon HUD does on foot, including on the
 	// passenger seat, so the seated model does not peek through the weapon or
 	// show its own chest when the player looks down.
 	// Use the target view passed by the caller: active_camera still points at
 	// the previous view while this runs during a camera switch.
-	const bool HandsHud = FirstPerson && Driver->IsMyCamera() && (PersonalWeaponPoseWanted() || Driver->HasPdaHud());
+	const bool HandsHud = FirstPerson && Driver->IsMyCamera() && (PersonalWeaponPoseWanted() || Driver->HasVehicleHudAnimation());
 	Driver->SetVehicleAnimationsEnabled(!VisibleInCabin || m_driver_first_person_animations, FreshPose);
 	const bool HideBones = VisibleInCabin && (DriverHideHeadArmsFirstPerson || HandsHud);
 	SetDriverBonesVisible(Driver, !HideBones, IsDriverSeat() || HandsHud, HideBones && HandsHud);
@@ -251,7 +251,7 @@ void CCar::UpdateDriverBoneHidePositions()
 	if (FirstPersonLegsActive())
 		return;
 
-	const bool HandsHud = HasPersonalWeaponHud() || (OwnerActor() && OwnerActor()->HasPdaHud());
+	const bool HandsHud = HasPersonalWeaponHud() || (OwnerActor() && OwnerActor()->HasVehicleHudAnimation());
 	if (!HasFirstCam() || DriverHideFirstPerson || (!DriverHideHeadArmsFirstPerson && !HandsHud))
 		return;
 
@@ -538,12 +538,12 @@ void CCar::UpdateFifthCameraPose()
 float CCar::UpdateCameraAimFov(float Delta, float BaseFov)
 {
 	CActor* Actor = OwnerActor();
-	const bool Pda = Actor && Actor->HasPdaHud();
-	if (Pda || PersonalWeaponPoseWanted())
+	const bool HudAnimation = Actor && Actor->HasVehicleHudAnimation();
+	if (HudAnimation || PersonalWeaponPoseWanted())
 	{
 		m_camera_aim_held = false;
 		m_camera_aim_factor = 0.f;
-		PIItem Item = !Pda && Actor ? Actor->inventory().ActiveItem() : nullptr;
+		PIItem Item = !HudAnimation && Actor ? Actor->inventory().ActiveItem() : nullptr;
 		CWeapon* Weapon = Item ? Item->cast_weapon() : nullptr;
 		if (Weapon && BaseFov > EPS && psHUD_Flags.is(HUD_WEAPON | HUD_WEAPON_RT | HUD_WEAPON_RT2) &&
 			!(Weapon->ZoomTexture() && Weapon->IsRotatingToZoom()))

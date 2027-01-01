@@ -594,7 +594,7 @@ public:
 	// sent, because inventory block counters are reference counted.
 	u16	AppliedWeaponMask = 0;
 	bool	LastWeaponPose = false;
-	bool LastPdaHud = false;
+	bool LastHudAnimation = false;
 	bool SurgeProtection = false;
 	// Last turret selected by the weapon hotkey. u16(-1) means none yet.
 	u16	LastTurretIndex = u16(-1);
@@ -2370,8 +2370,8 @@ public:
 	bool					PersonalWeaponAllowed		() const;
 	bool					PersonalWeaponActive		() const;
 	bool DriverControlsRestricted() const;
-	bool PersonalWeaponBlocksDriverAction(int Action) const;
-	void UpdatePersonalWeaponDriverControls();
+	bool DriverActionBlocked(int Action) const;
+	void UpdateDriverControlRestrictions();
 	bool					AllowsPersonalWeaponAim		() const { return PersonalWeaponAim; }
 	bool					UsesBulletMesh() const { return BulletVisualCollision; }
 	bool DamageBulletGlass(u32 Pane, float Power);

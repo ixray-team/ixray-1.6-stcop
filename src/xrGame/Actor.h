@@ -455,7 +455,8 @@ private:
 	s32						GetShotRndSeed			() const { return m_ShotRndSeed;	};
 
 	CHudAnimatorManager*	HudAnimator() const { return m_hud_animator; }
-	bool HasPdaHud() const;
+	bool IsUsingCarTurret() const;
+	bool HasVehicleHudAnimation() const;
 	void					StartAnimator			(const shared_str& section);
 
 public:

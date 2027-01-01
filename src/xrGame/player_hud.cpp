@@ -3760,6 +3760,13 @@ u32 animator_item::anim_play(const shared_str& anm_name_b, bool bMixIn, const CM
 	const motion_descr& M = anm->m_animations[rnd_idx];
 	float speed = anm->m_anim_speed;
 
+	if (m_animator->IsTimingOnly())
+	{
+		// Preserve the selected motion's marks and duration without playing hands, item or camera.
+		IsPlaying = false;
+		return m_parent->motion_length(M.mid, md, speed, m_parent->GetModel());
+	}
+
 	u32 ret = m_parent->anim_play(0, M.mid, bMixIn, md, speed, nullptr);
 	
 	if (m_item)

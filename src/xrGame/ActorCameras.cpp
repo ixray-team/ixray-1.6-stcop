@@ -483,6 +483,7 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 	// A dashboard detector has HUD data but does not own the hand HUD FOV.
 	CCustomDevice* pDevice = GetDevice();
 	attachable_hud_item* HudItem = g_player_hud != nullptr ? g_player_hud->attached_item(0) : nullptr;
+	const bool AnimatorVisible = HudAnimator() && HudAnimator()->HasVisibleAnimator();
 
 	if (HudItem && pDevice && pDevice->HudItemData())
 	{
@@ -503,12 +504,12 @@ void CActor::UpdateHudFov(bool FirstPersonView)
 		BareHudFovWeight = 1.0f;
 		return;
 	}
-	else if (HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive())
+	else if (AnimatorVisible)
 	{
 		psHUD_FOV = HudAnimator()->GetHudFov();
 	}
 
-	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || HudAnimator() != nullptr && HudAnimator()->IsAnyAnimatorActive();
+	const bool HudVisible = HudItem || pDevice && pDevice->HudItemData() || AnimatorVisible;
 	const float BlendTime = g_player_hud != nullptr ? g_player_hud->GetBareBlend() : 0.0f;
 	if (!HudVisible || BlendTime <= 0.0f)
 	{

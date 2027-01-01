@@ -2124,8 +2124,16 @@ void CCar::UpdateDriverHands()
 {
 	PROF_EVENT("Car.UpdateDriverHands");
 	CActor* Driver = OwnerActor();
+	const bool HudAnimation = Driver && Driver->HasVehicleHudAnimation();
+	if (HudAnimation != LastHudAnimation)
+	{
+		LastHudAnimation = HudAnimation;
+		UpdateDriverControlRestrictions();
+		ApplyDriverModelVisibility(HasFirstCam());
+	}
+
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
-		PersonalWeaponActive() || Driver->HasPdaHud())
+		PersonalWeaponActive() || HudAnimation)
 	{
 		DriverHands.Hide();
 		return;
@@ -2157,7 +2165,7 @@ void CCar::RenderDriverHands()
 {
 	CActor* Driver = OwnerActor();
 	if (Driver == nullptr || !IsDriverSeat() || !Driver->IsMyCamera() || !HUDView() || IsGunnerActive() ||
-		PersonalWeaponActive() || Driver->HasPdaHud())
+		PersonalWeaponActive() || Driver->HasVehicleHudAnimation())
 	{
 		return;
 	}
@@ -2429,7 +2437,7 @@ void CCar::UpdateEx			(float fov)
 	}
 	UpdateGunnerState();
 	ApplyWeaponPolicy();
-	UpdatePersonalWeaponDriverControls();
+	UpdateDriverControlRestrictions();
 
 	// The seated full-body pose changes when a personal weapon is drawn or
 	// holstered. Rebuild the seat animation only on that transition.
@@ -2443,17 +2451,6 @@ void CCar::UpdateEx			(float fov)
 		}
 	}
 
-	const bool PdaHud = OwnerActor() && OwnerActor()->HasPdaHud();
-	if (PdaHud != LastPdaHud)
-	{
-		LastPdaHud = PdaHud;
-		if (PdaHud && IsDriverSeat())
-		{
-			ReleaseInput();
-		}
-		ApplyDriverModelVisibility(HasFirstCam());
-	}
-
 	UpdateDriverFirstPersonEscape();
 	if (!IsGunnerActive())
 		UpdateSteerAnimation();
@@ -2461,7 +2458,6 @@ void CCar::UpdateEx			(float fov)
 	{
 		OwnerActor()->UpdateVehicleWeaponTorso(*this);
 	}
-	UpdateDriverHands();
 	UpdateDriverLegs();
 	UpdateDetectorTransform();
 	if (active_camera->tag == EctFiveCam && OwnerActor() && OwnerActor()->IsMyCamera())
@@ -3405,6 +3401,7 @@ void CCar::detach_Actor()
 	ResetCabinSound();
 	ReleaseWeaponPolicy();
 	LastWeaponPose = false;
+	LastHudAnimation = false;
 	LastTurretIndex = u16(-1);
 	CHolderCustom::detach_Actor();
 	PPhysicsShell()->remove_ObjectContactCallback(ActorObstacleCallback);
@@ -3446,6 +3443,7 @@ bool CCar::attach_Actor(CGameObject* actor)
 	m_gunner_turret = nullptr;
 	AppliedWeaponMask = 0;
 	LastWeaponPose = false;
+	LastHudAnimation = false;
 	LastTurretIndex = u16(-1);
 	if(CPHDestroyable::Destroyed()) return false;
 	CHolderCustom::attach_Actor(actor);

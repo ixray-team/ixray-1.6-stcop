@@ -38,6 +38,36 @@ static int CarInputAction(int cmd)
 	return get_binded_action(cmd);
 }
 
+namespace
+{
+	bool IsPedalAction(int Action)
+	{
+		return Action == kFWD || Action == kBACK || Action == kBRAKE;
+	}
+
+	bool HandleCarDevicePress(CActor* Driver, int Key, int Action)
+	{
+		if (!Driver)
+		{
+			return false;
+		}
+
+		if (Action == kCLEARGASMASK)
+		{
+			Driver->ClearMask();
+			return true;
+		}
+
+		// Night vision belongs to the radial menu group. Never override a driving key.
+		if (Action == kNIGHT_VISION || (Action == kNOTBINDED && is_binded(kNIGHT_VISION, Key)))
+		{
+			Driver->SwitchNightVision();
+			return true;
+		}
+		return false;
+	}
+}
+
 static bool IsActionKeyHeld(EGameActions Action)
 {
 	if (pInput == nullptr)
@@ -63,10 +93,12 @@ static bool IsActionKeyHeld(EGameActions Action)
 
 bool CCar::DriverControlsRestricted() const
 {
-	return PersonalWeaponRestrictDriverControls && IsDriverSeat() && PersonalWeaponPoseWanted();
+	const CActor* Driver = OwnerActor();
+	return IsDriverSeat() && Driver && (Driver->HasVehicleHudAnimation() ||
+		(PersonalWeaponRestrictDriverControls && PersonalWeaponPoseWanted()));
 }
 
-bool CCar::PersonalWeaponBlocksDriverAction(int Action) const
+bool CCar::DriverActionBlocked(int Action) const
 {
 	if (!DriverControlsRestricted())
 	{
@@ -90,7 +122,7 @@ bool CCar::PersonalWeaponBlocksDriverAction(int Action) const
 	}
 }
 
-void CCar::UpdatePersonalWeaponDriverControls()
+void CCar::UpdateDriverControlRestrictions()
 {
 	const bool Restricted = DriverControlsRestricted();
 	if (Restricted && !DriverControlsWereRestricted)
@@ -120,7 +152,7 @@ void	CCar::OnMouseMove(int dx, int dy)
 	if (!IsMyCar() && !g_dedicated_server)					return;
 	if(active_camera->tag == EctSecondCam || active_camera->tag == EctThridCam)
 		m_camera_last_mmove_time = Device.dwTimeGlobal;
-	auto CWPB = OwnerActor() && OwnerActor()->HasPdaHud() ? m_car_weapons.end() : m_car_weapons.begin();
+	auto CWPB = OwnerActor() && OwnerActor()->HasVehicleHudAnimation() ? m_car_weapons.end() : m_car_weapons.begin();
 	for(;CWPB!=m_car_weapons.end();++CWPB)
 	{
 		if((*CWPB)->IsActive())
@@ -191,7 +223,7 @@ void CCar::ZoomCamera(int cmd, float step, ECarZoomMode mode)
 
 void CCar::OnMouseWheel(int direction)
 {
-	if ((!IsMyCar() && !g_dedicated_server) || (OwnerActor() && OwnerActor()->HasPdaHud()))
+	if ((!IsMyCar() && !g_dedicated_server) || (OwnerActor() && OwnerActor()->HasVehicleHudAnimation()))
 	{
 		return;
 	}
@@ -213,12 +245,12 @@ void CCar::OnMouseWheel(int direction)
 void CCar::OnKeyboardPress(int cmd)
 {
 	if (!IsMyCar() && !g_dedicated_server)								return;
-	UpdatePersonalWeaponDriverControls();
-	if (PersonalWeaponBlocksDriverAction(CarInputAction(cmd)))
-	{
-		return;
-	}
-	if (OwnerActor() && OwnerActor()->HasPdaHud() && CarInputAction(cmd) != kDETECTOR)
+	UpdateDriverControlRestrictions();
+	const int InputAction = CarInputAction(cmd);
+	CActor* Driver = OwnerActor();
+	if (DriverActionBlocked(InputAction) ||
+		(Driver && Driver->HasVehicleHudAnimation() && !IsPedalAction(InputAction) && InputAction != kDETECTOR) ||
+		HandleCarDevicePress(Driver, cmd, InputAction))
 	{
 		return;
 	}
@@ -227,7 +259,7 @@ void CCar::OnKeyboardPress(int cmd)
 	// itself is driven only from the driver seat.
 	if (!IsDriverSeat())
 	{
-		switch (CarInputAction(cmd))
+		switch (InputAction)
 		{
 			case kENGINE:
 			case kBRAKE:
@@ -247,7 +279,7 @@ void CCar::OnKeyboardPress(int cmd)
 		}
 	}
 
-	switch (CarInputAction(cmd))	
+	switch (InputAction)
 	{
 		case kCAM_1:	OnCameraChange(EctFirstCam);	break;
 		case kCAM_2:	OnCameraChange(EctSecondCam);	break;
@@ -294,10 +326,9 @@ void CCar::OnKeyboardPress(int cmd)
 			// again leaves the seat for a turret; without a turret the normal
 			// inventory action holsters the weapon. With no personal weapon in
 			// that slot the key keeps selecting the mounted turret.
-			const int Action = CarInputAction(cmd);
-			if (!HandlePersonalWeaponHotkey(Action) && Action <= kWPN_6)
+			if (!HandlePersonalWeaponHotkey(InputAction) && InputAction <= kWPN_6)
 			{
-				SelectTurret(Action - kWPN_1);
+				SelectTurret(InputAction - kWPN_1);
 			}
 		}break;
 		case kWPN_FIRE:
@@ -321,7 +352,7 @@ void CCar::OnKeyboardPress(int cmd)
 			return;
 
 
-	switch (CarInputAction(cmd))	
+	switch (InputAction)
 	{
 		case kENGINE:			SwitchEngine();							break;
 		case kBRAKE:			PressBreaks();							break;
@@ -347,7 +378,6 @@ void CCar::OnKeyboardPress(int cmd)
 			if(OwnerActor() && m_torch_usage)
 				OwnerActor()->UseTorch();
 		}break;
-		case kNIGHT_VISION: Actor()->SwitchNightVision();break;
 		case kDETECTOR:			ToggleDetectorInCar();					break;
 		case kUSE:		            				 break;
 	};
@@ -406,14 +436,14 @@ void	CCar::OnKeyboardHold(int cmd)
 	{
 		return;
 	}
-	UpdatePersonalWeaponDriverControls();
-	if (PersonalWeaponBlocksDriverAction(CarInputAction(cmd)))
+	UpdateDriverControlRestrictions();
+	const int Action = CarInputAction(cmd);
+	if (DriverActionBlocked(Action))
 	{
 		return;
 	}
-	if (OwnerActor() && OwnerActor()->HasPdaHud())
+	if (!IsPedalAction(Action) && OwnerActor() && OwnerActor()->HasVehicleHudAnimation())
 	{
-		const auto Action = CarInputAction(cmd);
 		if (active_camera->tag != EctFiveCam && (Action == kUP || Action == kDOWN || Action == kLEFT || Action == kRIGHT))
 		{
 			active_camera->Move(Action);
@@ -423,7 +453,7 @@ void	CCar::OnKeyboardHold(int cmd)
 
 	if (!IsDriverSeat())
 	{
-		switch (CarInputAction(cmd))
+		switch (Action)
 		{
 			case kBOOST:
 			case kSIGNAL:
@@ -450,7 +480,6 @@ void	CCar::OnKeyboardHold(int cmd)
 		m_steer_boost = 0.f;
 	}
 	float steer_boost = 0.f;
-	const int Action = CarInputAction(cmd);
 	const bool LeftHeld = IsActionKeyHeld(kL_STRAFE);
 	const bool RightHeld = IsActionKeyHeld(kR_STRAFE);
 	const bool SteerInputConflict = LeftHeld && RightHeld;
@@ -887,14 +916,14 @@ Fvector CCar::CurrentVel()
 }
 void CCar::OnGamepadAxisMove(int id, Fvector2 value)
 {
-	if (!IsMyCar() || (id != 1 && OwnerActor() && OwnerActor()->HasPdaHud()))
+	if (!IsMyCar() || (id == 0 && OwnerActor() && OwnerActor()->HasVehicleHudAnimation()))
 	{
 		return;
 	}
 
 	if (id == 0)
 	{
-		UpdatePersonalWeaponDriverControls();
+		UpdateDriverControlRestrictions();
 		if (DriverControlsRestricted())
 		{
 			return;
@@ -976,17 +1005,17 @@ void CCar::OnGamepadKeyPress(int id)
 {
 	if (!IsMyCar() && !g_dedicated_server)
 		return;
-	UpdatePersonalWeaponDriverControls();
-	if (PersonalWeaponBlocksDriverAction(CarInputAction(id)))
-	{
-		return;
-	}
-	if (OwnerActor() && OwnerActor()->HasPdaHud())
+	UpdateDriverControlRestrictions();
+	const int InputAction = CarInputAction(id);
+	CActor* Driver = OwnerActor();
+	if (DriverActionBlocked(InputAction) ||
+		(Driver && Driver->HasVehicleHudAnimation() && !(IsDriverSeat() && IsPedalAction(InputAction))) ||
+		HandleCarDevicePress(Driver, id, InputAction))
 	{
 		return;
 	}
 
-	switch (CarInputAction(id))
+	switch (InputAction)
 	{
 	case kENGINE:			SwitchEngine();		break;
 	case kBRAKE:			PressBreaks();		break;

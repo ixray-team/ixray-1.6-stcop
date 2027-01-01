@@ -162,8 +162,7 @@ void CHudItemAnimator::PlayMotion()
 {
 	g_player_hud->create_animator_item(this, m_section);
 
-	u32 ret = g_player_hud->GetAnimator()->anim_play("anm_show", m_bBlend, m_current_motion_def);
-	CDofManager::StartAction(DofSource, "anm_show", ret);
+	const u32 ret = PlayHudMotion("anm_show", m_bBlend);
 
 	m_bNeedActivated = false;
 	m_bIsPlaying = true;
@@ -474,6 +473,12 @@ void CBurnAnimator::Update()
 		}
 	}
 
+	if (IsTimingOnly())
+	{
+		UpdateAnimation();
+		return;
+	}
+
 	if (m_pFlameParticles->m_bPlaying)
 	{
 		Fmatrix pos;
@@ -489,6 +494,8 @@ void CBurnAnimator::Update()
 void CBurnAnimator::StartFlameParticle()
 {
 	m_pFlameParticles->Stop(false);
+	if (IsTimingOnly() || m_manager->Parent()->IsUsingCarTurret())
+		return;
 
 	Fmatrix pos;
 	pos.set(get_ParticlesXFORM());
@@ -514,8 +521,7 @@ void CBurnAnimator::PlayAnimBurn()
 {
 	g_player_hud->create_animator_item(this, m_section);
 
-	u32 ret = g_player_hud->GetAnimator()->anim_play("anm_show", false, m_current_motion_def);
-	CDofManager::StartAction(DofSource, "anm_show", ret);
+	const u32 ret = PlayHudMotion("anm_show", false);
 
 	m_bNeedActivated = false;
 	m_bIsPlaying = true;
