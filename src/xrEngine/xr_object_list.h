@@ -60,7 +60,7 @@ public:
 	void						Destroy				( CObject*		O		);
 
 	void						SingleUpdate		( CObject*		O		);
-	void						Update				( bool bForce );
+	void						Update				( bool bForce, bool DestroyOnly = false );
 
 	void						net_Register		( CObject*		O		);
 	void						net_Unregister		( CObject*		O		);

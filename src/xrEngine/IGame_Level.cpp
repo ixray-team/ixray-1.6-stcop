@@ -438,6 +438,32 @@ void	IGame_Level::OnRender		( )
 }
 
 
+void IGame_Level::ProcessScheduledCallbacks()
+{
+	if (ProcessingScheduledCallbacks)
+		return;
+	struct SScheduledCallbackScope
+	{
+		bool& Processing;
+		const bool Previous;
+		explicit SScheduledCallbackScope(bool& processing) : Processing(processing), Previous(processing) { Processing = true; }
+		~SScheduledCallbackScope() { Processing = Previous; }
+	} Scope(ProcessingScheduledCallbacks);
+	for (size_t Index = 0; Index < scheduled_tasks.size();)
+	{
+		if (SessionTimeMs() < scheduled_tasks[Index].execution_time)
+		{
+			++Index;
+			continue;
+		}
+		std::function<void()> Task = std::move(scheduled_tasks[Index].task);
+		scheduled_tasks.erase(scheduled_tasks.begin() + Index);
+		Task();
+	}
+	scheduled_tasks.insert(scheduled_tasks.end(), std::make_move_iterator(PendingScheduledCallbacks.begin()), std::make_move_iterator(PendingScheduledCallbacks.end()));
+	PendingScheduledCallbacks.clear();
+}
+
 void IGame_Level::OnFrame()
 {
 	PROF_EVENT("IGame_Level::OnFrame");
@@ -449,15 +475,7 @@ void IGame_Level::OnFrame()
 		IAnimNotifyHandler::Get().Update();
 	}
 
-	std::erase_if(scheduled_tasks, [&](const ScheduledCallbackItem& item)
-	{
-		if (SessionTimeMs() >= item.execution_time)
-		{
-			item.task();
-			return true;
-		}
-		return false;
-	});
+	ProcessScheduledCallbacks();
 
 	UpdateCollisionStreaming();
 	Objects.Update(LevelDesc.Parallel);

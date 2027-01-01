@@ -289,10 +289,12 @@ void CObject::net_Destroy()
 {
 	VERIFY(getDestroy());
 
-	std::erase_if(OwningLevel().scheduled_tasks, [&](const IGame_Level::ScheduledCallbackItem& item)
+	auto MatchesObject = [this](const IGame_Level::ScheduledCallbackItem& item)
 	{
 		return item.item_ptr == this;
-	});
+	};
+	std::erase_if(OwningLevel().scheduled_tasks, MatchesObject);
+	std::erase_if(OwningLevel().PendingScheduledCallbacks, MatchesObject);
 
 	PositionStack.clear();
 	xr_delete(collidable.model);

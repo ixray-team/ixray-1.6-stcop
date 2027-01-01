@@ -91,12 +91,21 @@ public:
 	};
 
 	xr_vector<ScheduledCallbackItem> scheduled_tasks;
+	xr_vector<ScheduledCallbackItem> PendingScheduledCallbacks;
+	bool ProcessingScheduledCallbacks = false;
 
 	u32 SessionTimeMs() const { return IsParallel() ? Device.TimerAsync_MMT() : Device.dwTimeGlobal; }
 
 	ICF void schedule_callback(void* object_ptr, u32 cb_time, const std::function<void()>& func)
 	{
-		scheduled_tasks.emplace_back(object_ptr, SessionTimeMs() + cb_time, func);
+		auto& Tasks = ProcessingScheduledCallbacks ? PendingScheduledCallbacks : scheduled_tasks;
+		Tasks.emplace_back(object_ptr, SessionTimeMs() + cb_time, func);
+	}
+	void ProcessScheduledCallbacks();
+	void ClearScheduledCallbacks()
+	{
+		scheduled_tasks.clear();
+		PendingScheduledCallbacks.clear();
 	}
 
 	SLevelServices Services;

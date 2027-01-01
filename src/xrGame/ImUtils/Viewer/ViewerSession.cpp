@@ -1796,7 +1796,7 @@ void CViewerSession::HandleStop(bool cancelRequests)
 	{
 		SpawnTestPending = false;
 		PendingArmWeaponId = u16(-1);
-		SessionLevel->scheduled_tasks.clear();
+		SessionLevel->ClearScheduledCallbacks();
 		for (u32 key = 0; key < std::size(CapturedKeys); ++key)
 		{
 			if (CapturedKeys[key])

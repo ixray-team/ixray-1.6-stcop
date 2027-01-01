@@ -189,7 +189,7 @@ void CObjectList::clear_crow_vec(Objects& o)
 	o.resize(0);
 }
 
-void CObjectList::Update		(bool bForce)
+void CObjectList::Update		(bool bForce, bool DestroyOnly)
 {
 	PROF_EVENT("CObjectList::Update");
 	if ( !Device.Paused() || bForce )
@@ -250,9 +250,12 @@ void CObjectList::Update		(bool bForce)
 				elem->IAmNotACrowAnyMore();
 				elem->dwFrame_AsCrow = u32(-1);
 			}
-			for (auto elem : objects_iteration)
+			if (!DestroyOnly)
 			{
-				SingleUpdate(elem);
+				for (auto elem : objects_iteration)
+				{
+					SingleUpdate(elem);
+				}
 			}
 
 			Device.Statistic->UpdateClient.End		();

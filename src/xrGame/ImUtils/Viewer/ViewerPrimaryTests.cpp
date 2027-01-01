@@ -283,6 +283,108 @@ namespace ViewerPrimaryTestDetail
 		if (Autotest::Active())
 			Autotest::Complete(found && populated && captured && capturedScene);
 	}
+
+	struct SQuickloadTestState
+	{
+		CLevel* Level = nullptr;
+		const CObject* PreviousActor = nullptr;
+		const CALifeSimulator* PreviousAlife = nullptr;
+		ALife::_OBJECT_ID HelicopterId = ALife::INVALID_OBJECT_ID;
+		xr_string SaveName;
+		u32 StartedAt = 0;
+		bool LoadRequested = false;
+		bool TransitionObserved = false;
+	};
+
+	void FinishQuickloadTest(const xr_shared_ptr<SQuickloadTestState>& state, bool passed)
+	{
+		Msg("* [quickload-regression] helicopter-spawned=%d load-requested=%d transition-observed=%d actor-restored=%d -> %s",
+			state->HelicopterId != ALife::INVALID_OBJECT_ID, state->LoadRequested, state->TransitionObserved, passed, passed ? "PASS" : "FAIL");
+		if (Autotest::Active())
+			Autotest::Complete(passed);
+	}
+
+	void TickQuickloadTest(const xr_shared_ptr<SQuickloadTestState>& state)
+	{
+		CLevel& level = *state->Level;
+		if (!state->LoadRequested)
+		{
+			CObject* object = level.Objects.net_Find(state->HelicopterId);
+			if (object != nullptr && object->cast_helicopter() != nullptr && object->processing_enabled())
+			{
+				state->LoadRequested = true;
+				string256 command;
+				xr_sprintf(command, "load %s", state->SaveName.c_str());
+				Console->Execute(command);
+			}
+		}
+		else
+		{
+			if (level.IsWorldTeardown() || level.CurrentControlEntity() == nullptr || g_actor == nullptr || load_screen_renderer.IsActive() || loading_save_timer_started)
+				state->TransitionObserved = true;
+			CObject* actor = level.CurrentControlEntity();
+			CActor* liveActor = actor != nullptr ? actor->cast_actor() : nullptr;
+			const bool replacedWorld = actor != state->PreviousActor || ai().get_alife() != state->PreviousAlife;
+			if (state->TransitionObserved && replacedWorld && level.bReady && !level.IsWorldTeardown() && liveActor != nullptr)
+			{
+				const bool passed = g_pGameLevel == &level && g_actor == liveActor && level.CurrentEntity() == liveActor && level.Objects.net_Find(actor->ID()) == actor && liveActor->g_Alive() && !actor->getDestroy();
+				FinishQuickloadTest(state, passed);
+				return;
+			}
+		}
+		if (Device.TimerAsync() - state->StartedAt >= 60000)
+		{
+			FinishQuickloadTest(state, false);
+			return;
+		}
+		level.schedule_callback(&level, 100, [state] { TickQuickloadTest(state); });
+	}
+
+	void StartQuickloadTest(const char* saveName)
+	{
+		if (!EngineExternal().ShadowOfChernobylMode() || !CSavedGameWrapper::saved_game_exist(saveName))
+		{
+			Msg("! [quickload-regression] a valid SoC save is required: '%s'", saveName);
+			if (Autotest::Active())
+				Autotest::Complete(false);
+			return;
+		}
+		CLevel* level = static_cast<CLevel*>(g_pGameLevel);
+		Fvector position = g_actor->Position();
+		position.x += 5.f;
+		position.y += 5.f;
+		CSE_Abstract* entity = level->spawn_item("helicopter", position, ai().level_graph().vertex_id(position), ALife::INVALID_OBJECT_ID, true);
+		if (CSE_ALifeHelicopter* helicopter = entity != nullptr ? smart_cast<CSE_ALifeHelicopter*>(entity) : nullptr; helicopter != nullptr)
+		{
+			helicopter->startup_animation = "idle";
+			if (helicopter->engine_sound.size() == 0)
+				helicopter->engine_sound = pSettings->r_string("helicopter", "broken_snd");
+		}
+		const ClientID clientId = level->GetClientID();
+		if (entity == nullptr || clientId.value() == 0 || level->RemoteServerEndpoint() == nullptr || level->RemoteServerEndpoint()->game == nullptr)
+		{
+			if (entity != nullptr)
+				F_entity_Destroy(entity);
+			if (Autotest::Active())
+				Autotest::Complete(false);
+			return;
+		}
+		CSE_Abstract* spawned = level->RemoteServerEndpoint()->game->spawn_end(entity, clientId);
+		if (spawned == nullptr)
+		{
+			if (Autotest::Active())
+				Autotest::Complete(false);
+			return;
+		}
+		auto state = xr_make_shared<SQuickloadTestState>();
+		state->Level = level;
+		state->PreviousActor = g_actor;
+		state->PreviousAlife = ai().get_alife();
+		state->HelicopterId = spawned->ID;
+		state->SaveName = saveName;
+		state->StartedAt = Device.TimerAsync();
+		level->schedule_callback(level, 500, [state] { TickQuickloadTest(state); });
+	}
 }
 
 void ImUtils::Viewer::CViewerSession::PrimaryTestNow(const char* args)
@@ -290,11 +392,21 @@ void ImUtils::Viewer::CViewerSession::PrimaryTestNow(const char* args)
 	string64 operation = {};
 	if (args == nullptr || sscanf(args, "%63s", operation) != 1)
 	{
-		Msg("! viewer_primary_test <dialogue_prepare|dialogue_start|dialogue_stop|tutorial_start|tutorial_stop|quest_start|quest_complete|quest_status|anomaly_prepare|anomaly_enter|anomaly_status|anomaly_leave>");
+		Msg("! viewer_primary_test <dialogue_prepare|dialogue_start|dialogue_stop|tutorial_start|tutorial_stop|quest_start|quest_complete|quest_status|anomaly_prepare|anomaly_enter|anomaly_status|anomaly_leave|quickload_helicopter>");
 		return;
 	}
 	if (!ViewerPrimaryTestDetail::Ready())
 		return;
+
+	if (0 == _stricmp(operation, "quickload_helicopter"))
+	{
+		const char* saveName = strchr(args, ' ');
+		saveName = saveName != nullptr ? saveName + 1 : "regression_cordon";
+		while (*saveName == ' ')
+			++saveName;
+		ViewerPrimaryTestDetail::StartQuickloadTest(*saveName != 0 ? saveName : "regression_cordon");
+		return;
+	}
 
 	if (0 == _stricmp(operation, "hud_spawn"))
 	{

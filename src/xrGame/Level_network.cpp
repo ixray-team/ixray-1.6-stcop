@@ -90,7 +90,7 @@ void CLevel::remove_objects	(bool PreserveTeardown)
 			psDeviceFlags.set		(rsDisableObjectsAsCrows,true);
 			ClientReceive			();
 			ProcessGameEvents		();
-			Objects.Update			(false);
+			Objects.Update			(false, true);
 			#ifdef DEBUG
 			Msg						("Update objects list...");
 			#endif // #ifdef DEBUG
