@@ -7,6 +7,151 @@
 
 bool ValidateCarDashboardForTest()
 {
+	using EGauge = CCarDashboard::EGauge;
+	// GAZ-24 scales, plus the optional offsets for the other needles.
+	char Config[] =
+		"[needles]\n"
+		"speedometer_offset = -3.4\ntachometer_offset = 7\n"
+		"fuel_angle = 66\nfuel_offset = -31\n"
+		"temp_angle = 45\ntemp_offset = -50\n"
+		"pressure_max_angle = 96\npressure_idle_angle = 17\npressure_factor = 1.3\npressure_offset = -50\n"
+		"battery_angle = 48\nbattery_offset = 13\ngauge_offset = 9\n"
+		"tire_pressure_offset = -8\nbrakes_pressure_offset = 6\nbrakes_pressure_apply_offset = -4\n"
+		"[ammeter]\nbattery_angle = -5\nbattery_factor = 1\nbattery_offset = 13\n"
+		"[voltmeter]\nbattery_angle = -5\nbattery_factor = 1\nbattery_offset = 13\nbattery_voltmeter = true\n";
+	IReader Reader(Config, sizeof(Config) - 1);
+	CInifile Ini(&Reader, nullptr);
+	CCarDashboard Needles;
+	for (const EGauge Type : {EGauge::Speedometer, EGauge::Tachometer, EGauge::Fuel, EGauge::Temperature,
+			 EGauge::Pressure, EGauge::Battery, EGauge::Generic, EGauge::TirePressure, EGauge::BrakesPressure, EGauge::BrakesPressureApply})
+	{
+		Needles.ReadConfig(Type, Ini, "needles");
+		Needles.Poses[size_t(Type)].Active = true;
+	}
+	const auto AtAngle = [&Needles](EGauge Type, float Degrees)
+	{
+		const auto& Pose = Needles.Poses[size_t(Type)];
+		Fmatrix Expected;
+		Expected.rotateZ(-deg2rad(Degrees));
+		return Pose.Valid && Pose.Transform.i.similar(Expected.i) && Pose.Transform.j.similar(Expected.j);
+	};
+	Needles.Telemetry.HasDriveWheels = true;
+	Needles.Telemetry.FuelRatio = 0.5f;
+	Needles.Update(1, 0.f);
+	if (!AtAngle(EGauge::Speedometer, -3.4f) || !AtAngle(EGauge::Tachometer, 7.f) ||
+		!AtAngle(EGauge::Fuel, -31.f) || !AtAngle(EGauge::Temperature, -50.f) || !AtAngle(EGauge::Pressure, -50.f) ||
+		!AtAngle(EGauge::Battery, 13.f) || !AtAngle(EGauge::Generic, 9.f) || !AtAngle(EGauge::TirePressure, -8.f) ||
+		!AtAngle(EGauge::BrakesPressure, 6.f) || !AtAngle(EGauge::BrakesPressureApply, -4.f))
+	{
+		Msg("! [selftest] dashboard offsets missing from the first engine-off pose");
+		return false;
+	}
+	Needles.Telemetry.EngineOn = true;
+	Needles.Update(2, 3600.f);
+	if (!AtAngle(EGauge::Fuel, 2.f) || !AtAngle(EGauge::Temperature, -5.f) ||
+		!AtAngle(EGauge::Pressure, -33.f) || !AtAngle(EGauge::Battery, 61.f))
+	{
+		Msg("! [selftest] dashboard deflections must start at the calibrated zero");
+		return false;
+	}
+	Needles.Telemetry.EngineGaugeScale = 10.f;
+	Needles.Telemetry.FuelRatio = 1.f;
+	Needles.Update(3, 60.f);
+	if (!AtAngle(EGauge::Pressure, 46.f) || !AtAngle(EGauge::Fuel, 35.f))
+	{
+		Msg("! [selftest] dashboard offsets changed the pressure limit or fuel sweep");
+		return false;
+	}
+	Needles.Telemetry.EngineOn = false;
+	Needles.Update(4, 60.f);
+	if (!AtAngle(EGauge::Fuel, -31.f) || !AtAngle(EGauge::Temperature, -50.f) ||
+		!AtAngle(EGauge::Pressure, -50.f) || !AtAngle(EGauge::Battery, 13.f))
+	{
+		Msg("! [selftest] dashboard lost its calibrated zero after shutdown");
+		return false;
+	}
+	Needles.Telemetry.HasDriver = true;
+	Needles.Telemetry.BatteryCharge = 0.5f;
+	Needles.Telemetry.LightsOn = true;
+	Needles.Telemetry.BatteryCurrentRatio = -0.5f;
+	Needles.Update(5, 0.1f);
+	if (!(Needles.Battery.Current < 0.f && Needles.Battery.Current > -deg2rad(24.f)))
+	{
+		Msg("! [selftest] headlights must smoothly reverse the battery needle");
+		return false;
+	}
+	Needles.Update(6, 60.f);
+	if (!AtAngle(EGauge::Battery, -11.f))
+	{
+		Msg("! [selftest] battery discharge reversed the offset instead of the deflection");
+		return false;
+	}
+	Needles.Telemetry.LightsOn = false;
+	Needles.Telemetry.BatteryCurrentRatio = 0.f;
+	Needles.Update(7, 60.f);
+	if (!AtAngle(EGauge::Battery, 13.f))
+	{
+		Msg("! [selftest] battery needle did not return to zero with the driver seated");
+		return false;
+	}
+
+	// Check both modes on the same GAZ-24 scale, including the default without battery_voltmeter.
+	const auto CheckBattery = [&Ini](float Charge, bool Running, bool Lights, bool Starting, float Current,
+		float AmmeterDegrees, float VoltmeterDegrees)
+	{
+		CCarDashboard Gauge;
+		Gauge.Telemetry.MinRpm = 10.f;
+		Gauge.Telemetry.MaxRpm = 90.f;
+		Gauge.Telemetry.Rpm = 50.f;
+		Gauge.Telemetry.EngineOn = Running;
+		Gauge.Telemetry.LightsOn = Lights;
+		Gauge.Telemetry.Starting = Starting;
+		Gauge.Telemetry.BatteryCharge = Charge;
+		Gauge.Telemetry.BatteryCurrentRatio = Current;
+		Gauge.DeltaSeconds = 60.f;
+		for (const bool Voltmeter : {true, false})
+		{
+			Gauge.ReadConfig(EGauge::Battery, Ini, Voltmeter ? "voltmeter" : "ammeter");
+			const float Expected = Voltmeter ? VoltmeterDegrees : AmmeterDegrees;
+			Fmatrix Pose, ExpectedPose;
+			ExpectedPose.rotateZ(-deg2rad(13.f + Expected));
+			if (!Gauge.Evaluate(EGauge::Battery, Pose) || !Pose.i.similar(ExpectedPose.i) || !Pose.j.similar(ExpectedPose.j))
+			{
+				return false;
+			}
+		}
+		if (Charge < 0.f && Running)
+		{
+			// Returning from half revs to idle must cover over half the 7.5 to 5 degree drop in 250 ms.
+			Gauge.Telemetry.Rpm = Gauge.Telemetry.MinRpm;
+			Gauge.DeltaSeconds = 0.25f;
+			Fmatrix Pose;
+			if (!Gauge.Evaluate(EGauge::Battery, Pose) || !(Gauge.Battery.Current > deg2rad(5.f) && Gauge.Battery.Current < deg2rad(6.25f)))
+			{
+				return false;
+			}
+		}
+		return true;
+	};
+	if (!CheckBattery(-1.f, false, true, false, 0.f, 0.f, 0.f) ||
+		!CheckBattery(-1.f, true, false, false, 0.f, -7.5f, -7.5f) ||
+		!CheckBattery(0.7f, false, false, false, 0.f, 0.f, 0.f) ||
+		!CheckBattery(0.7f, false, true, false, -0.4f, 4.f, -3.5f) ||
+		!CheckBattery(0.2f, false, true, false, -0.4f, 4.f, -1.f) ||
+		!CheckBattery(0.68f, false, false, true, 0.f, 10.f, -1.19f) ||
+		!CheckBattery(0.68f, true, false, true, 0.f, 10.f, -1.19f) ||
+		!CheckBattery(0.7f, true, false, false, 0.5f, -2.2f, -5.25f) ||
+		!CheckBattery(0.7f, true, true, false, 0.1f, -0.44f, -3.85f) ||
+		!CheckBattery(0.7f, true, true, false, 0.6f, -2.64f, -5.6f) ||
+		!CheckBattery(0.7f, true, true, false, -0.2f, 2.f, -3.5f) ||
+		!CheckBattery(0.7f, true, false, false, 1.f, -4.4f, -7.f) ||
+		!CheckBattery(0.f, true, false, false, 1.f, -10.f, 0.f) ||
+		!CheckBattery(1.f, true, false, false, 1.f, -2.f, -10.f))
+	{
+		Msg("! [selftest] battery gauge disagrees with starter, charge or generator");
+		return false;
+	}
+
 	// Exercise the real instrument evaluation, including its signed bone pose.
 	const auto CheckTirePressure = [](float MinAngle, float MaxAngle, size_t Intact, size_t Total, bool EngineOn, float Expected)
 	{
@@ -87,7 +232,6 @@ bool ValidateCarDashboardForTest()
 	}
 
 	CCarDashboard Dashboard;
-	using EGauge = CCarDashboard::EGauge;
 	for (const EGauge Type : {EGauge::Speedometer, EGauge::Tachometer, EGauge::Fan, EGauge::Gear})
 	{
 		Dashboard.Poses[size_t(Type)].Active = true;

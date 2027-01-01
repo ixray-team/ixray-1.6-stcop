@@ -21,6 +21,10 @@ struct SCarTelemetry
 	float TransmissionSwitchDelay = 0.f;
 	size_t Gear = 0;
 	bool EngineOn = false;
+	float BatteryCharge = -1.f;
+	float BatteryCurrentRatio = 0.f;
+	bool Starting = false;
+	bool LightsOn = false;
 	bool Drive = false;
 	bool TransmissionSwitching = false;
 	bool Brakes = false;
@@ -107,10 +111,11 @@ private:
 	{
 		float Factor = 1.f;
 		float MinRpm = 0.f;
+		float Offset = 0.f;
 		float Current = 0.f;
 	};
 
-	struct SFuel
+	struct SNeedle
 	{
 		float Angle = 0.f;
 		float Offset = 0.f;
@@ -122,7 +127,6 @@ private:
 		float Angle = 0.f;
 		float Offset = 0.f;
 		float Current = 0.f;
-		float OffsetCurrent = 0.f;
 		float Value = 0.f;
 	};
 
@@ -134,8 +138,10 @@ private:
 
 	struct SBattery
 	{
+		bool Voltmeter = false;
 		float Factor = 0.f;
 		float Angle = 0.f;
+		float Offset = 0.f;
 		float Current = 0.f;
 	};
 
@@ -143,6 +149,7 @@ private:
 	{
 		float MinAngle = 0.f;
 		float MaxAngle = 0.f;
+		float Offset = 0.f;
 		float Current = 0.f;
 	};
 
@@ -176,9 +183,11 @@ private:
 	{
 		float PressureFactor = 0.f;
 		float PressureMaxAngle = 0.f;
+		float PressureOffset = 0.f;
 		float PressureCurrent = 0.f;
 		float Pressure = 0.f;
 		float ApplyAngle = 0.f;
+		float ApplyOffset = 0.f;
 		float ApplyCurrent = 0.f;
 	};
 
@@ -235,9 +244,9 @@ private:
 	SCarTelemetry Telemetry;
 	SSpeedometer Speedometer;
 	STachometer Tachometer;
-	SFuel Fuel;
+	SNeedle Fuel;
 	STemperature Temperature;
-	SAngleGauge Generic;
+	SNeedle Generic;
 	STirePressure TirePressure;
 	SAngleGauge Blower;
 	SBattery Battery;

@@ -1817,6 +1817,10 @@ void CCar::UpdateDashboardTelemetry()
 	Telemetry.TransmissionSwitchDelay = m_transmission_switch_delay;
 	Telemetry.Gear = m_current_transmission_num;
 	Telemetry.EngineOn = b_engine_on;
+	Telemetry.BatteryCharge = Battery.GetDisplayCharge();
+	Telemetry.Starting = b_starting;
+	Telemetry.LightsOn = Battery.Enabled() && HasElectricalPower() && m_lights.HasLoad();
+	Telemetry.BatteryCurrentRatio = Battery.GetCurrentRatio(b_engine_on, b_starting, BatteryRpmFraction(), Telemetry.LightsOn);
 	Telemetry.Drive = e_state_drive == drive;
 	Telemetry.TransmissionSwitching = IsTransmissionSwitching();
 	// The brake flag alone is not enough: the burnout state sets it even on an
