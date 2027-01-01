@@ -40,8 +40,17 @@ void CPSLibrary::OnCreate()
 	{
 		Load2();
 	}
-	// Preserve the enumeration order used by editors. Only sort the lookup index.
-	ParticleNames = m_all_ps;
+	// Editor enumeration also includes animation curves. Only effects and groups can be spawned.
+	ParticleNames.clear();
+	ParticleNames.reserve(m_PEDs.size() + m_PGDs.size());
+	for (const auto* Effect : m_PEDs)
+	{
+		ParticleNames.push_back(Effect->m_Name);
+	}
+	for (const auto* Group : m_PGDs)
+	{
+		ParticleNames.push_back(Group->m_Name);
+	}
 	std::sort(ParticleNames.begin(), ParticleNames.end(), [](const shared_str& A, const shared_str& B)
 	{
 		return xr_strcmp(A, B) < 0;
@@ -51,9 +60,17 @@ void CPSLibrary::OnCreate()
  
 bool CPSLibrary::HasParticle(const char* Name) const
 {
-	if (ParticleNames.size() != m_all_ps.size())
+	if (!Name || !Name[0])
 	{
-		return particles_systems::library_interface::HasParticle(Name);
+		return false;
+	}
+	if (Device.IsEditorMode() || ParticleNames.size() != m_PEDs.size() + m_PGDs.size())
+	{
+		const auto Matches = [Name](const auto* Entry)
+		{
+			return xr_strcmp(Entry->m_Name, Name) == 0;
+		};
+		return std::any_of(m_PEDs.begin(), m_PEDs.end(), Matches) || std::any_of(m_PGDs.begin(), m_PGDs.end(), Matches);
 	}
 	const auto It = std::lower_bound(ParticleNames.begin(), ParticleNames.end(), Name, [](const shared_str& Effect, const char* Key)
 	{

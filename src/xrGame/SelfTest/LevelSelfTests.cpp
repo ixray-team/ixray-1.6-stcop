@@ -170,6 +170,13 @@ SELFTEST(vehicle_battery, true)
 	return ValidateCarBatteryForTest();
 }
 
+bool ValidateCarParticlesForTest();
+
+SELFTEST(vehicle_particle_fallbacks, true)
+{
+	return ValidateCarParticlesForTest();
+}
+
 bool ValidateBodyDentsForTest();
 
 SELFTEST(vehicle_body_dents, true)

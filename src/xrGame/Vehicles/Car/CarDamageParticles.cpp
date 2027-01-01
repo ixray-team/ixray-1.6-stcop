@@ -7,6 +7,7 @@
 #include "alife_space.h"
 #include "Hit.h"
 #include "PHDestroyable.h"
+#include "ParticlesObject.h"
 #include "Vehicles/Car/Car.h"
 #include "../Include/xrRender/Kinematics.h"
 #include "../xrPhysics/IPHWorld.h"
@@ -38,29 +39,26 @@ void read_bones(IKinematics *K, const char* S , xr_vector<u16>& bones)
 		bones.push_back					(bone_id);
 	}
 }
-void CCarDamageParticles::Init(CCar *car)
+void CCarDamageParticles::Init(CCar* Car)
 {
-	m_playing1 = false;
-	m_playing2 = false;
-	m_playing3 = false;
-	IKinematics *K=PKinematics(car->Visual());
-	CInifile	*ini=K->LL_UserData();
-	if(ini->section_exist("damage_particles"))
+	Clear();
+	IKinematics* Model = PKinematics(Car->Visual());
+	const CInifile* Ini = Model->LL_UserData();
+	constexpr const char* Section = "damage_particles";
+	if (!Ini || !Ini->section_exist(Section))
 	{
-		m_car_damage_particles1=ini->r_string("damage_particles","car_damage_particles1");
-		m_car_damage_particles2=ini->r_string("damage_particles","car_damage_particles2");
-		m_wheels_damage_particles1=ini->r_string("damage_particles","wheels_damage_particles1");
-		m_wheels_damage_particles2=ini->r_string("damage_particles","wheels_damage_particles2");
-
-		read_bones(K,ini->r_string("damage_particles","particle_bones1"),bones1);
-		read_bones(K,ini->r_string("damage_particles","particle_bones2"),bones2);
-
-		// The zero-health fire effect is optional for custom car packs.
-		if (ini->line_exist("damage_particles", "car_damage_particles3"))
-			m_car_damage_particles3 = ini->r_string("damage_particles", "car_damage_particles3");
-		if (ini->line_exist("damage_particles", "particle_bones3"))
-			read_bones(K, ini->r_string("damage_particles", "particle_bones3"), bones3);
+		return;
 	}
+
+	m_car_damage_particles1 = Particles::ReadEffect(*Ini, Section, "car_damage_particles1");
+	m_car_damage_particles2 = Particles::ReadEffect(*Ini, Section, "car_damage_particles2");
+	m_car_damage_particles3 = Particles::ReadEffect(*Ini, Section, "car_damage_particles3");
+	m_wheels_damage_particles1 = Particles::ReadEffect(*Ini, Section, "wheels_damage_particles1");
+	m_wheels_damage_particles2 = Particles::ReadEffect(*Ini, Section, "wheels_damage_particles2");
+
+	read_bones(Model, Ini->read_if_exists<str_c>(Section, "particle_bones1", ""), bones1);
+	read_bones(Model, Ini->read_if_exists<str_c>(Section, "particle_bones2", ""), bones2);
+	read_bones(Model, Ini->read_if_exists<str_c>(Section, "particle_bones3", ""), bones3);
 }
 
 void CCarDamageParticles::Play1(CCar* car)
@@ -173,12 +171,7 @@ void CCarDamageParticles::StopWheel2(CCar* car, u16 bone_id)
 
 void CCarDamageParticles::Clear()
 {
-	bones1.clear();
-	bones2.clear();
-	bones3.clear();
-	m_playing1 = false;
-	m_playing2 = false;
-	m_playing3 = false;
+	*this = CCarDamageParticles{};
 }
 
 void CCarDamageParticles::Stop1(CCar* car)

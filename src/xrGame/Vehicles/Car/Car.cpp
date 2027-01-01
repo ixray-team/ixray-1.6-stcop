@@ -58,7 +58,6 @@
 #include "UIGameSP.h"
 #include "GamePersistent.h"
 #include "actor_anim_defs.h"
-#include "../Include/xrRender/particles_systems_library_interface.hpp"
 #include "../xrPhysics/ODE/PHElement.h"
 #include "../xrPhysics/ODE/PHShell.h"
 #include "ExplosiveRocket.h"
@@ -161,28 +160,6 @@ namespace
 		{ "all", int(CCar::EPersonalWeaponClass::All) },
 		{ nullptr, 0 }
 	};
-
-	bool ParticleEffectExists(const char* Name)
-	{
-		if (Name == nullptr || Name[0] == '\0')
-		{
-			return false;
-		}
-
-		if (g_dedicated_server)
-		{
-			return true;
-		}
-
-		if (g_pGamePersistent == nullptr || g_pGamePersistent->pEnvironment == nullptr
-			|| !g_pGamePersistent->pEnvironment->m_pRender)
-		{
-			return false;
-		}
-
-		PROF_EVENT("Car.ParticleEffectExists");
-		return g_pGamePersistent->pEnvironment->m_pRender->particles_systems_library().HasParticle(Name);
-	}
 }
 
 ALife::_OBJECT_ID CCar::s_PendingUserDataReload = ALife::INVALID_OBJECT_ID;
@@ -3145,10 +3122,10 @@ bool CCar::PlayGlassBreakParticles(u32 Pane)
 	constexpr float LargePaneDiagonal = 0.5f;
 	const bool IsLarge = Size.square_magnitude() >= LargePaneDiagonal * LargePaneDiagonal;
 	const char* Effect = IsLarge ? Large : Small;
-	if (!ParticleEffectExists(Effect))
+	if (!Particles::EffectExists(Effect))
 	{
 		Effect = IsLarge ? Small : Large;
-		if (!ParticleEffectExists(Effect))
+		if (!Particles::EffectExists(Effect))
 		{
 			return false;
 		}
@@ -4296,55 +4273,12 @@ void CCar::LoadHandlingAndCameraDefinitions(CInifile* ini)
 
 void CCar::LoadExhaustDefinitions(CInifile* ini)
 {
-	// read_if_exists returns the stock effect for a missing or empty
-	// exhaust_particles value. A name that is not a loaded effect would assert
-	// inside the renderer, so keep the fallback for a bad car config.
-	const char* ExhaustParticles = ini->read_if_exists<str_c>("car_definition", "exhaust_particles", DefaultExhaustParticles);
-	if (ExhaustParticles != nullptr && ExhaustParticles[0] != '\0' && ParticleEffectExists(ExhaustParticles))
-	{
-		m_exhaust_particles = ExhaustParticles;
-	}
-	else
-	{
-		if (ExhaustParticles != nullptr && ExhaustParticles[0] != '\0')
-		{
-			Msg("! CCar [%s]: exhaust_particles effect '%s' does not exist, using default '%s'",
-				cNameSect().c_str(), ExhaustParticles, DefaultExhaustParticles);
-		}
-
-		if (ParticleEffectExists(DefaultExhaustParticles))
-		{
-			m_exhaust_particles = DefaultExhaustParticles;
-		}
-		else
-		{
-			Msg("! CCar [%s]: default exhaust_particles effect '%s' does not exist, exhaust disabled",
-				cNameSect().c_str(), DefaultExhaustParticles);
-			m_exhaust_particles = "";
-		}
-	}
-
-	m_exhaust_particles_damaged = "";
-	const char* DamagedExhaustParticles = ini->read_if_exists<str_c>("car_definition", "exhaust_particles_damaged", "");
-	if (DamagedExhaustParticles != nullptr && DamagedExhaustParticles[0] != '\0')
-	{
-		if (ParticleEffectExists(DamagedExhaustParticles))
-		{
-			m_exhaust_particles_damaged = DamagedExhaustParticles;
-		}
-		else
-		{
-			Msg("! CCar [%s]: exhaust_particles_damaged effect '%s' does not exist, damaged exhaust disabled",
-				cNameSect().c_str(), DamagedExhaustParticles);
-		}
-	}
-	if (ini->line_exist("car_definition", "nitro_particles"))
-		m_nitro_particles = ini->r_string("car_definition", "nitro_particles");
-	if (ini->line_exist("car_definition", "pop_particles"))
-	{
-		m_pop = true;
-		m_pop_particles = ini->r_string("car_definition", "pop_particles");
-	}
+	m_exhaust_particles = Particles::ReadEffect(*ini, "car_definition", "exhaust_particles", DefaultExhaustParticles);
+	m_exhaust_particles_damaged = Particles::ReadEffect(*ini, "car_definition", "exhaust_particles_damaged");
+	m_nitro_particles = Particles::ReadEffect(*ini, "car_definition", "nitro_particles");
+	// The key also enables the pop sound, even when the visual is unavailable.
+	m_pop = ini->line_exist("car_definition", "pop_particles");
+	m_pop_particles = Particles::ReadEffect(*ini, "car_definition", "pop_particles");
 	m_pop_probability = ini->read_if_exists<float>("car_definition", "pop_probability", m_pop_probability);
 	m_pop_single = ini->read_if_exists<bool>("car_definition", "pop_single", m_pop_single);
 }

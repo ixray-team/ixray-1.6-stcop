@@ -665,6 +665,9 @@ MP-слой работает как **owner-authoritative + server validation**:
 - Пять групп света: headlights, stoplights, indoorlights, reverselights, enginelights.
   - За рулём кнопка света на клавиатуре и геймпаде работает одинаково с `g_no_clip` и без него: по умолчанию переключаются только фары. Если в секции `[lights]` модели задано `torchlight = true`, нажатие на клавиатуре также переключает фонарик водителя.
 - Выхлоп, nitro/pop-частицы, damage-частицы.
+  - Можно указать один эффект или несколько полных имён через запятую. При загрузке выбирается первый доступный эффект слева направо. Например, `car_damage_particles3 = weapons\flame_rocket, static\monsters_fire_idle` задаёт запасной огонь для машины с нулевым здоровьем. Пустые элементы пропускаются.
+  - Списки поддерживают `car_damage_particles1/2/3` и `wheels_damage_particles1/2` в `[damage_particles]`, `exhaust_particles`, `exhaust_particles_damaged`, `nitro_particles` и `pop_particles` в `[car_definition]`, а также `explode_particles` в `[explosion]`.
+  - Если ни одно имя не найдено, в лог выводится предупреждение и пропускается только визуальный эффект. Звук, таймер и урон взрыва сохраняются. Для `exhaust_particles` после списка дополнительно проверяется штатный `vehiclefx\exhaust_1`.
 - Взрыв, destroyed-состояние, отложенный fuse, `CPHDestroyable`.
 - Звук двигателя/КПП/тормозов/дверей/сигнала; OpenAL/`ref_sound`.
 - `suspension_sound` в `[car_sound]` — необязательный звук срабатывания дополнительного усиления подвески. Принимает один путь или список через запятую, как `transmission_switch`; элементы без папки наследуют папку первого. Удар слышен, как только смещение колеса от исходной позы превысит его порог `D = suspension_distance` при `suspension_force_inc > 0`. Звук расположен между колёсами; минимальный интервал между ударами одной машины — 0.3 с.

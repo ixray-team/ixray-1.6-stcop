@@ -70,6 +70,12 @@ private:
 	void ApplyVehicleParent();
 };
 
+namespace Particles
+{
+	bool EffectExists(const char* Name);
+	// Try configured names from left to right, then Default. A null shared_str disables the visual.
+	shared_str ReadEffect(const CInifile& Ini, const char* Section, const char* Key, const char* Default = nullptr);
+}
 
 namespace Particles::Details
 {
