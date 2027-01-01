@@ -3,7 +3,18 @@
 --	автор: Диденко Руслан (Stohe)
 --	TODO:
 ----------------------------------------------------------------------------------------------------------------------
-
+function get_nearest_actor(pos)
+    local nearest_actor = nil
+    local min_distance = 100000
+    for _, player in pairs(db.players) do
+        local distance = pos:distance_to_sqr(player:position())
+        if distance < min_distance then
+            nearest_actor = player
+            min_distance = distance
+        end
+    end
+    return nearest_actor
+end
 ---------------------------------------------------------------------------------------------------------------------
 --Evaluators
 ----------------------------------------------------------------------------------------------------------------------
@@ -21,8 +32,10 @@ function evaluator_contact:evaluate()
     --	end
     
         if db.actor then
-            if not db.actor:alive() then
-                return false
+			if IsGameTypeSingle() then
+				if not db.actor:alive() then
+					return false
+				end
             end
     
             self.a.meet_manager:update()
@@ -125,7 +138,11 @@ function Cmeet_manager:update_state()
         if tostring(victim) ~= "nil" then
             local sim = alife()
             if sim then
-                victim = get_story_object(victim)
+				if IsGameTypeSingle() or tostring(victim) ~= "actor" then
+					victim = get_story_object(victim)
+				else
+					victim = get_nearest_actor(self.npc:position())
+				end
             end
         else
             victim = nil
@@ -149,7 +166,7 @@ end
 
 function Cmeet_manager:set_start_distance()
 	return PROF_EVENT_CLOSURE("set_start_distance", function()
-        if db.actor == nil then
+        if not db.actor or not IsGameTypeSingle() then
             self.hello_passed = false
             self.bye_passed = false
             self.current_distance = nil
@@ -212,67 +229,84 @@ end
 function Cmeet_manager:update()
 	return PROF_EVENT_CLOSURE("update", function() 
 	    -- Определение, в каком радиусе находимся
-        	local distance = self.npc:position():distance_to(db.actor:position())
+		local actor = nil
+
+		if IsGameTypeSingle() then
+			actor = db.actor
+		else
+			actor = get_nearest_actor(self.npc:position())
+		end
+
+		if actor == nil then
+			return
+		end
+
+		if not IsGameTypeSingle() then
+			if self.npc:relation(actor) == game_object.enemy then
+				return
+			end
+		end
+
+		local distance = self.npc:position():distance_to(actor:position())
+		local actor_visible = self.npc:see(actor)
         
-        	local actor_visible = self.npc:see(db.actor)
-        
-        	if actor_visible then
-        		--printf("%s check distance %s <= %s <= %s", self.npc:name(), distance, tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_distance)), tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_snd_distance)) )
-        		if distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_distance)) then
-        			-- Коллбек на приближение
-        			-- звук при приближении
-        			if self.hello_passed == false then
-        				local snd = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_hello)
-        				if tostring(snd) ~= "nil" and not state_mgr.is_npc_in_combat(self.npc) then
-        					xr_sound.set_sound_play(self.npc:id(), snd)
-        				end
-        	
-        				self.hello_passed = true
-        			end
-        	
-        		elseif distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_snd_distance)) then
-        			if self.hello_passed == true then
-        				-- Коллбек на отдаление
-        				-- звук при отдалении
-        				if self.bye_passed == false then
-        					local snd = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_bye)
-        					if tostring(snd) ~= "nil" and not state_mgr.is_npc_in_combat(self.npc) then
-        						xr_sound.set_sound_play(self.npc:id(), snd)
-        					end
-        	
-        					self.bye_passed = true
-        				end
-        			end
-        		end
-        	end
-        	
-        	local is_object_far = actor_visible and distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_distance))
-        	local is_object_close = (actor_visible and distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_distance))) or (self.npc:is_talking() and self.a.meet_on_talking)
-        
-        	--printf("!!! %s %s %s", self.npc:name(), tostring(is_object_far), tostring(is_object_close))
-        	--printf("%s",  xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_distance))
-        
-        	if is_object_close == true then
-        		if self.current_distance ~= "close" then
-        			self.current_distance = "close"
-        		end
-        	elseif is_object_far == true then
-        		self.current_distance = "far"
-        	elseif distance > self.a.reset_distance then
-        		-- ресет флажков при выходе в дальний радиус CB
-        		self.hello_passed = false
-        		self.bye_passed = false
-        		self.current_distance = nil
-        	else
-        		self.current_distance = nil
-        	end
-        
-        
-        	-- Можно или нет оборвать диалог
-        	local allow_break = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.allow_break)
-        	if self.allow_break ~= (allow_break == "true") then
-        		self.allow_break = (allow_break == "true")
-        	end
+		if actor_visible then
+			--printf("%s check distance %s <= %s <= %s", self.npc:name(), distance, tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_distance)), tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_snd_distance)) )
+			if distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_distance)) then
+				-- Коллбек на приближение
+				-- звук при приближении
+				if self.hello_passed == false then
+					local snd = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_hello)
+					if tostring(snd) ~= "nil" and not state_mgr.is_npc_in_combat(self.npc) then
+						xr_sound.set_sound_play(self.npc:id(), snd)
+					end
+		
+					self.hello_passed = true
+				end
+		
+			elseif distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_snd_distance)) then
+				if self.hello_passed == true then
+					-- Коллбек на отдаление
+					-- звук при отдалении
+					if self.bye_passed == false then
+						local snd = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_snd_bye)
+						if tostring(snd) ~= "nil" and not state_mgr.is_npc_in_combat(self.npc) then
+							xr_sound.set_sound_play(self.npc:id(), snd)
+						end
+		
+						self.bye_passed = true
+					end
+				end
+			end
+		end
+		
+		local is_object_far = actor_visible and distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.far_distance))
+		local is_object_close = (actor_visible and distance <= tonumber(xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_distance))) or (self.npc:is_talking() and self.a.meet_on_talking)
+	
+		--printf("!!! %s %s %s", self.npc:name(), tostring(is_object_far), tostring(is_object_close))
+		--printf("%s",  xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.close_distance))
+	
+		if is_object_close == true then
+			if self.current_distance ~= "close" then
+				self.current_distance = "close"
+			end
+		elseif is_object_far == true then
+			self.current_distance = "far"
+		elseif distance > self.a.reset_distance then
+			-- ресет флажков при выходе в дальний радиус CB
+			self.hello_passed = false
+			self.bye_passed = false
+			self.current_distance = nil
+		else
+			self.current_distance = nil
+		end
+	
+	
+		-- Можно или нет оборвать диалог
+		local allow_break = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.allow_break)
+		if self.allow_break ~= (allow_break == "true") then
+			self.allow_break = (allow_break == "true")
+		end
         
 		if xr_wounded.is_wounded(self.npc) then
 			self.trade_enable = false
@@ -280,90 +314,90 @@ function Cmeet_manager:update()
 			self:UpdateTrade()
 		end
 
-        	-- стартовый диалог
-        	if self.a.meet_dialog ~= nil then
-        		local start_dialog = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.meet_dialog)
-        		if self.startdialog ~= start_dialog then
-        			self.startdialog = start_dialog
-        			--printf("*DIALOGS %s* SET [%s]", self.npc:name(), tostring(start_dialog))
-        			if start_dialog == nil or start_dialog == "nil" then
-        				-- восстановление начального
-        				--printf("RESTORE")
-        				self.npc:restore_default_start_dialog()
-        			else
-        				--printf("SET %s allow_break %s", start_dialog, tostring(self.allow_break))
-        				-- установка нового
-        				self.npc:set_start_dialog(start_dialog)
-        				if self.npc:is_talking() then
-        					db.actor:run_talk_dialog(self.npc, not(self.allow_break))
-        				end
-        			end
-        		end
-        	end
-        
-        
-        	local is_talking = self.npc:is_talking()
-        
-        
-        	local use = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.use)
-        
-        	-- Проверяем, играем ли мы что то в кампе
-        	if self.npc_is_camp_director == true then
-        		use = "false"
-        	end
-        
-        
-        	--printf("%s self.use[%s] use [%s]", self.npc:name(), tostring(self.use), tostring(use))
-        	--print_table(self.a.use)
-        	-- доступность юзания
-            local changed = self.use ~= use
-            if changed and use == "self" then
-                local interaction = {allow = true}
-                SendScriptCallback("npc_before_auto_dialog", self.npc, interaction)
-                changed = interaction.allow
-            end
-            if changed then
-                if use == "self" then
-        			if not is_talking and device().precache_frame < 1 then
-        				self.npc:enable_talk()
-        				--printf("SET allow_break %s", tostring(self.allow_break))
-        				self.npc:allow_break_talk_dialog(self.allow_break)
-        				db.actor:run_talk_dialog(self.npc, not(self.allow_break))
-        			end
-        		end
-        		if device().precache_frame < 1 then
-        			self.use = use
-        		end
-        	end
-        
-        
-        	local use_text = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.use_text)
-        	if use_text ~= "nil" then
-        		self.npc:set_tip_text(use_text)
-        	else
-        		if self.npc:is_talk_enabled() then
-        			self.npc:set_tip_text("character_use")
-        		else
-        			self.npc:set_tip_text("")
-        		end
-        	end
-        
-        		self.npc:allow_break_talk_dialog(self.allow_break)
-        --[[
-        	if is_talking then
-        		db.actor:allow_break_talk_dialog(self.allow_break)
-        	end
-        ]]
-        	-- Проверяем включать ли обижание на заюзывание
-        	local abuse = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.abuse)
-        	if self.abuse_mode ~= abuse then
-        		if abuse == "true" then
-        			xr_abuse.enable_abuse(self.npc)
-        		else
-        			xr_abuse.disable_abuse(self.npc)
-        		end
-        		self.abuse_mode = abuse
-        	end
+		-- стартовый диалог
+		if IsGameTypeSingle() and self.a.meet_dialog ~= nil then
+			local start_dialog = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.meet_dialog)
+			if self.startdialog ~= start_dialog then
+				self.startdialog = start_dialog
+				--printf("*DIALOGS %s* SET [%s]", self.npc:name(), tostring(start_dialog))
+				if start_dialog == nil or start_dialog == "nil" then
+					-- восстановление начального
+					--printf("RESTORE")
+					self.npc:restore_default_start_dialog()
+				else
+					--printf("SET %s allow_break %s", start_dialog, tostring(self.allow_break))
+					-- установка нового
+					self.npc:set_start_dialog(start_dialog)
+					if self.npc:is_talking() then
+						db.actor:run_talk_dialog(self.npc, not(self.allow_break))
+					end
+				end
+			end
+		end
+	
+	
+		local is_talking = self.npc:is_talking()
+	
+	
+		local use = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.use)
+	
+		-- Проверяем, играем ли мы что то в кампе
+		if self.npc_is_camp_director == true then
+			use = "false"
+		end
+	
+	
+		--printf("%s self.use[%s] use [%s]", self.npc:name(), tostring(self.use), tostring(use))
+		--print_table(self.a.use)
+		-- доступность юзания
+		local changed = self.use ~= use
+		if changed and use == "self" then
+			local interaction = {allow = true}
+			SendScriptCallback("npc_before_auto_dialog", self.npc, interaction)
+			changed = interaction.allow
+		end
+		if changed then
+			if use == "self" then
+				if not is_talking and device().precache_frame < 1 then
+					self.npc:enable_talk()
+					--printf("SET allow_break %s", tostring(self.allow_break))
+					self.npc:allow_break_talk_dialog(self.allow_break)
+					db.actor:run_talk_dialog(self.npc, not(self.allow_break))
+				end
+			end
+			if device().precache_frame < 1 then
+				self.use = use
+			end
+		end
+	
+	
+		local use_text = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.use_text)
+		if use_text ~= "nil" then
+			self.npc:set_tip_text(use_text)
+		else
+			if self.npc:is_talk_enabled() then
+				self.npc:set_tip_text("character_use")
+			else
+				self.npc:set_tip_text("")
+			end
+		end
+	
+		self.npc:allow_break_talk_dialog(self.allow_break)
+	--[[
+		if is_talking then
+			db.actor:allow_break_talk_dialog(self.allow_break)
+		end
+	]]
+		-- Проверяем включать ли обижание на заюзывание
+		local abuse = xr_logic.pick_section_from_condlist(db.actor, self.npc, self.a.abuse)
+		if self.abuse_mode ~= abuse then
+			if abuse == "true" then
+				xr_abuse.enable_abuse(self.npc)
+			else
+				xr_abuse.disable_abuse(self.npc)
+			end
+			self.abuse_mode = abuse
+		end
 	end)
 end
 
@@ -524,7 +558,11 @@ function init_meet(npc, ini, section, st, scheme)
         -- Устанавливаем дефолты
         local def = {}
     
-        local relation = game_relations.get_npcs_relation(npc, db.actor)
+		local relation = game_object.neutral
+		
+		if IsGameTypeSingle() then
+			relation = game_relations.get_npcs_relation(npc, db.actor)
+		end
     
         if relation == game_object.enemy then
             def.close_distance 		= "0"

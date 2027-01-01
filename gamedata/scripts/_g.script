@@ -107,6 +107,20 @@ function printf(fmt,...)
 end
 
 ----------------------------------------------------------------------
+function print_msg(text)
+	SemiLog(text)
+end
+
+function printf_msg(fmt,...)
+	print_msg(string.format(fmt,...))
+end
+
+function server_msg(fmt,...)
+	if OnServer() then
+		printf_msg(fmt,...)
+	end
+end
+----------------------------------------------------------------------
 if nil == time_global then
 	time_global = function () return device():time_global() end
 end
@@ -178,7 +192,6 @@ function round (value)
 	return min
 end
 
-
 function distance_between(obj1, obj2)
 	return obj1:position():distance_to(obj2:position())
 end
@@ -193,14 +206,13 @@ local aa = nil
 --' Проверка на инфопоршни, даже если игрока не существует
 function has_alife_info(info_id)
 	return PROF_EVENT_CLOSURE("has_alife_info", function() 
-		if aa == nil then
-			return false
+		if not aa then
+			local actor = db.get_actor()
+			return actor and actor:has_info(info_id)
 		end
 		return aa:has_info(0, info_id)
 	end)
 end
-
-
 
 function reset_action (npc, script_name)
 	if npc:get_script () then

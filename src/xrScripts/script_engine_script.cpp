@@ -199,7 +199,7 @@ bool IsEditorMode()
 
 void SemiLog(const char* message)
 {
-	Msg(message);
+	Log(message);
 }
 
 namespace ixray::save

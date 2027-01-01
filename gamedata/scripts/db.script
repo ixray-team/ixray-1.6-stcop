@@ -7,6 +7,8 @@ zone_by_name        = {}
 script_ids			= {}
 storage             = {}
 actor               = nil
+mp_actor			= nil
+players				= {}
 actor_proxy         = actor_proxy.actor_proxy()
 heli                = {}
 camp_storage        = {}
@@ -26,7 +28,43 @@ level_doors 		= {}  -- Содержит список всех дверей на 
 no_weap_zones 		= {}
 spawned_vertex_by_id= {}
 
+function reset_globals()
+	zone_by_name        = {}
+	script_ids			= {}
+	storage             = {}
+	actor               = nil
+	mp_actor			= nil
+	players				= {}
+	heli                = {}
+	camp_storage        = {}
+	story_by_id	        = {}
+	smart_terrain_by_id = {}
+	info_restr          = {}
+	strn_by_respawn     = {}
+	heli_enemies        = {}
+	heli_enemy_count    = 0
+	anim_obj_by_name	= {}
+	goodwill 			= {sympathy = {}, relations = {}}
+	story_object		= {}
+	signal_light		= {}
+	offline_objects		= {}
+	anomaly_by_name     = {}
+	level_doors 		= {}
+	no_weap_zones 		= {}
+	spawned_vertex_by_id= {}
+end
 
+-- pavel: Некий "хак" для получения текущего объекта актора.
+-- В синглплеере и на dedicated сервере возвращаем db.actor.
+-- В мультиплеере на клиентах, или если сервер не dedicated
+-- возвращаем db.mp_actor.
+function get_actor()
+	if alife() then
+		return db.actor
+	else
+		return db.mp_actor
+	end
+end
 
 function add_enemy( obj )
 	heli_enemies[heli_enemy_count] = obj
@@ -73,6 +111,32 @@ function del_actor()
 	del_obj( actor )
 	actor_proxy:net_destroy()
 	actor = nil
+end
+
+function add_mp_actor(obj)
+	if obj == nil then
+		printf_msg('empty obj')
+	end
+	mp_actor = obj
+	add_obj(obj)
+end
+
+function del_mp_actor()
+	if mp_actor ~= nil then
+		del_obj(mp_actor)
+		mp_actor = nil
+	end
+end
+
+function add_player( obj )
+	server_msg("adding player %d %s", obj:id(), obj:name())
+	players[obj:id()] = obj
+end
+
+function del_player( obj )
+	if obj ~= nil then
+		players[obj:id()] = nil
+	end
 end
 
 

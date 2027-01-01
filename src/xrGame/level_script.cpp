@@ -284,14 +284,21 @@ static CScriptGameObject* ObjectBySection(const char* SectionName)
 	return nullptr;
 }
 
-static CSE_Abstract* ServerObjectById(u16 Id)
+static CSE_ALifeDynamicObject* ServerObjectById(u16 Id)
 {
 	if (!g_pGameLevel || !OnServer())
 	{
 		return nullptr;
 	}
 
-	return Level().Server->ID_to_entity(Id);
+	auto pA = Level().Server->ID_to_entity(Id);
+
+	if (!pA)
+	{
+		return nullptr;
+	}
+
+	return pA->cast_alife_dynamic_object();
 }
 
 static u32 GetServerClientCount()
