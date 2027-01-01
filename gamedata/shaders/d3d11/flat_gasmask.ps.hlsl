@@ -18,9 +18,8 @@ Texture2D s_mask_nm_9;
 Texture2D s_mask_nm_10;
 
 //-' Gasmask settings
-#define GM_DIST_INT 				0.025f //Refraction intensity
+#define GM_DIST_INT 				(27.0f * screen_res.w) //Refraction intensity
 #define GM_DIFF_INT 				0.25f //Diffuse cracks intensity
-#define GM_VIG_INT 					0.5f //Vignette intensity
 
 //-' Glass reflections settings
 #define GM_VIS_NUM 					16 //Reflection quality
@@ -29,7 +28,7 @@ Texture2D s_mask_nm_10;
 
 float visor_ratio(float s)
 {
-	float ratio = screen_res.y / screen_res.x; // 0.75 for 4:3 (normalscreen) and 0.625 for 16:10 (widescreen) resolution
+	float ratio = screen_res.y * screen_res.z; // 0.75 for 4:3 (normalscreen) and 0.625 for 16:10 (widescreen) resolution
 	return (s - 0.5f) * ratio + 0.5f;
 }
 	
@@ -63,72 +62,68 @@ float3 visor_reflection(float3 image, float2 tc)
 float4 main(PSInputFullscreen I) : SV_Target
 {
 	// Sample gasmask texture
-	float4 gasmask_tex = float4(1.f, 1.f, 1.f, 1.f);
+	float4 gasmask_tex = 1.0f;
 	
 	if (mask_control.x == 1)
 	{	
-		gasmask_tex = s_mask_nm_1.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_1.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 2)
 	{
-		gasmask_tex = s_mask_nm_2.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_2.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 3)	
 	{
-		gasmask_tex = s_mask_nm_3.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_3.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 4)	
 	{
-		gasmask_tex = s_mask_nm_4.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_4.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 5)	
 	{
-		gasmask_tex = s_mask_nm_5.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_5.Sample(smp_rtlinear, I.texcoord);
 	}	
 	else if (mask_control.x == 6)	
 	{
-		gasmask_tex = s_mask_nm_6.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_6.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 7)	
 	{
-		gasmask_tex = s_mask_nm_7.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_7.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 8)	
 	{
-		gasmask_tex = s_mask_nm_8.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_8.Sample(smp_rtlinear, I.texcoord);
 	}	
 	else if (mask_control.x == 9)	
 	{
-		gasmask_tex = s_mask_nm_9.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_9.Sample(smp_rtlinear, I.texcoord);
 	}
 	else if (mask_control.x == 10)	
 	{
-		gasmask_tex = s_mask_nm_10.Sample(smp_nofilter,I.texcoord);
+		gasmask_tex = s_mask_nm_10.Sample(smp_rtlinear, I.texcoord);
 	}
 
 	// Prepare refracted texcoord
     float2 refr_tc = I.texcoord.xy + (gasmask_tex.xy * 2.f - 1.f) * GM_DIST_INT;
 	
-	// Sample scene with refracted texcoord
-	float3 image = s_image.Sample(smp_nofilter, refr_tc.xy).xyz;
-	
-	float3 final_image = image;
-	
 	// Rain effects share the accumulation and wiping state with curved glass.
 	float rainAmount = saturate(visor_rain.x);
+	
 	if (mask_control.y == 1.f)
 	{
 		float4 droplets = s_droplets.Sample(smp_rtlinear, I.texcoord);
-		float2 offset = (droplets.xy - (127.f / 255.f)) * def_distort;
-		final_image = s_image.SampleLevel(smp_rtlinear, refr_tc - offset * rainAmount, 0.f).xyz;
+		refr_tc -= - (droplets.xy - (127.f / 255.f)) * def_distort * rainAmount;
 	}
-	else if (mask_control.y == 2.f)
+	else if (mask_control.y == 2.f && rainAmount > 0.0f)
 	{
-		float2 aspect = float2(screen_res.x / screen_res.y, -1.f);
-		float2 normal = DistortUV(I.texcoord, rainAmount, timers.x, aspect);
-		float3 rain_col = s_image.SampleLevel(smp_rtlinear, I.texcoord + normal, 0.f).xyz;
-		final_image = lerp(final_image, rain_col, rainAmount);
+		float2 aspect = float2(screen_res.x * screen_res.w, -1.f);
+		refr_tc += DistortUV(I.texcoord, rainAmount, timers.x, aspect) * 1080.0f * screen_res.w;
 	}
+	
+	// Sample scene with refracted texcoord
+	float3 final_image = s_image.Sample(smp_nofilter, refr_tc.xy).xyz;
 
 	// Mix gasmask cracks with image
 	final_image += gasmask_tex.w * GM_DIFF_INT * final_image;
@@ -139,7 +134,7 @@ float4 main(PSInputFullscreen I) : SV_Target
 		//Prepare aspect-ratio correct TC for attenuation
 		float2 vig_tc = I.texcoord.xy;
 	    vig_tc -= 0.5f;
-		vig_tc.x *= screen_res.x / screen_res.y;
+		vig_tc.x *= screen_res.x * screen_res.w;
 		vig_tc += 0.5f;	
 		
 		//Get refl attenuation
