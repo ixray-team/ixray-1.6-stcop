@@ -734,6 +734,8 @@ void CLevel::IR_OnKeyboardRelease(int key)
 
 void CLevel::IR_OnKeyboardHold(int key)
 {
+	if (!IsParallel() && ImUtils::Viewer::ViewerConsumesPrimaryShortcut(key))
+		return;
 	EGameActions bind = get_binded_action(key, agAny);
 	if (PlacementSession && bReady && !IsPrecacheInputBlocked() && ScriptPlacement::Input(*this, ScriptPlacement::Hold, key, int(bind)))
 	{

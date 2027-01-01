@@ -378,6 +378,12 @@ namespace Autotest
 		Finish();
 	}
 
+	void DeferCompletion()
+	{
+		if (Active())
+			s_target = u32(-1);
+	}
+
 	int Verdict()
 	{
 		if (!Active())

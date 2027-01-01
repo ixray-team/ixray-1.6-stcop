@@ -751,7 +751,8 @@ void CGamePersistent::OnFrameMT()
 {
 	if (g_pGameLevel != nullptr)
 	{
-		static_cast<CLevel*>(g_pGameLevel)->OnFrameworkFrame();
+		if (!g_pGameLevel->IsPausedByViewer())
+			static_cast<CLevel*>(g_pGameLevel)->OnFrameworkFrame();
 		return;
 	}
 	if (FrameworkScriptEngine != nullptr && ixr_framework_onframe.is_valid())
@@ -760,6 +761,8 @@ void CGamePersistent::OnFrameMT()
 
 void CGamePersistent::OnFrame()
 {
+	if (g_pGameLevel != nullptr && g_pGameLevel->IsPausedByViewer())
+		return;
 #ifdef DEBUG_DRAW
 	if (!g_pGameLevel || !g_pGameLevel->IsParallel())
 	{

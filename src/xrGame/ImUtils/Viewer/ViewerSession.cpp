@@ -7,6 +7,7 @@
 extern ENGINE_API ref_light precache_light;
 
 #include "../../Level.h"
+#include "../../MainMenu.h"
 #include "../../LevelInspector.h"
 #include "../../ai_space.h"
 #include "../../level_graph.h"
@@ -1378,6 +1379,11 @@ void CViewerSession::RequestHandler_LevelViewer(const SViewerRequest& request)
 		UpdateGameInput();
 		Msg("* viewer_pause: paused=%d ticks=%llu", ViewerState.SimulationPaused, static_cast<unsigned long long>(ViewerState.SimulationTicks));
 		break;
+	case EViewerRequest::SetPrimaryPause:
+		Preset.PausePrimaryGame = request.BoolValue;
+		WindowState.Preset.PausePrimaryGame = request.BoolValue;
+		UpdatePrimaryPause();
+		break;
 	case EViewerRequest::SetPresentationEnabled:
 		ViewerState.PresentationEnabled = request.BoolValue;
 		ViewerState.InputCapture = false;
@@ -1746,8 +1752,39 @@ void CViewerSession::ReleaseSessionEnvironment()
 	xr_delete(SessionEnvironment);
 }
 
+void CViewerSession::RestorePrimaryPause()
+{
+	if (!PrimaryPauseOwned)
+		return;
+	bool ownedByAnotherSession = false;
+	if (ViewerSessionDetail::Manager != nullptr)
+	{
+		for (const CViewerSession& other : ViewerSessionDetail::Manager->Sessions)
+			ownedByAnotherSession |= &other != this && other.PrimaryPauseOwned;
+	}
+	CLevel* primary = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryLevel : nullptr;
+	if (primary != nullptr && !ownedByAnotherSession)
+		primary->SetPausedByViewer(false);
+	PrimaryPauseOwned = false;
+}
+
+void CViewerSession::UpdatePrimaryPause()
+{
+	CLevel* primary = ViewerSessionDetail::Manager != nullptr ? ViewerSessionDetail::Manager->PrimaryLevel : nullptr;
+	const bool shouldPause = Preset.PausePrimaryGame && !ViewerState.Primary && ViewerState.Session != EViewerSessionState::Idle && primary != nullptr && primary->bReady && primary->game != nullptr && primary->game->Type() == eGameIDSingle &&
+		MainMenu() != nullptr && !MainMenu()->IsActive() && !Device.Paused();
+	if (!shouldPause)
+	{
+		RestorePrimaryPause();
+		return;
+	}
+	PrimaryPauseOwned = true;
+	primary->SetPausedByViewer(true);
+}
+
 void CViewerSession::HandleStop(bool cancelRequests)
 {
+	RestorePrimaryPause();
 #if defined(IXRAY_UNIT_TEST)
 	UpstreamRegression.Abort(*this);
 	RestoreHudProbeState();
@@ -2132,6 +2169,7 @@ shared_str CViewerSession::CurrentWeatherCycleForTest() const
 
 void CViewerSession::Tick()
 {
+	UpdatePrimaryPause();
 #ifdef _WIN32
 	__try
 	{
@@ -2549,8 +2587,20 @@ void CViewerSession::CExclusiveInput::IR_OnKeyboardPress(int key)
 	IInputReceiver* receiver = Receiver();
 	if (receiver == nullptr || Owner == nullptr)
 		return;
+	if (key == SDL_SCANCODE_ESCAPE && Owner->WindowState.StopEscapePending)
+		return;
 	if (key >= 0 && key < SDL_SCANCODE_COUNT && ViewerShortcutConsumesKey(*Owner, u32(key)))
 		return;
+	if (key == SDL_SCANCODE_ESCAPE && Owner->Mode() != nullptr && Owner->Mode()->IsSimulating() && !Owner->HasGameModalUI() &&
+		!Owner->WindowState.SettingsOpen && !Owner->WindowState.ShowScenePicker && !Owner->WindowState.SaveSceneDialogOpen)
+	{
+		Owner->WindowState.StopEscapePending = true;
+		SViewerRequest request;
+		request.Type = EViewerRequest::SetSimulation;
+		request.BoolValue = false;
+		Owner->PushRequest(request);
+		return;
+	}
 	if (key >= 0 && key < SDL_SCANCODE_COUNT)
 	{
 		if (Owner->CapturedKeys[key])
@@ -2565,6 +2615,8 @@ void CViewerSession::CExclusiveInput::IR_OnKeyboardHold(int key)
 	CLevelSlotGuard guard(Owner, Owner != nullptr ? Owner->SessionLevel : nullptr, Owner != nullptr && Owner->ViewerState.Primary);
 	IInputReceiver* receiver = Receiver();
 	if (receiver == nullptr || Owner == nullptr)
+		return;
+	if (key == SDL_SCANCODE_ESCAPE && Owner->WindowState.StopEscapePending)
 		return;
 	if (key >= 0 && key < SDL_SCANCODE_COUNT && ViewerShortcutConsumesKey(*Owner, u32(key)))
 		return;
@@ -2709,6 +2761,8 @@ void CViewerSession::ReleaseExclusiveInput()
 void CViewerSession::UpdateGameInput()
 {
 	ExclusiveInput.Owner = this;
+	if (WindowState.StopEscapePending && !pInput->iGetAsyncKeyState(SDL_SCANCODE_ESCAPE))
+		WindowState.StopEscapePending = false;
 	if (ViewerState.Primary || !IsActive() || SessionLevel == nullptr)
 	{
 		ReleaseExclusiveInput();
@@ -2730,8 +2784,8 @@ void CViewerSession::UpdateGameInput()
 	const bool pointerInside = ViewerViewport::Contains(ViewerState.ViewportBounds, pointer);
 	const bool draggingUI = CapturedMouse[0] || CapturedMouse[1] || CapturedMouse[2];
 	const bool simulationInput = WindowState.SimulationCursorOwned && Mode() != nullptr && Mode()->IsSimulating() && !GImGUIManager->IsCapturingInputs();
-	const bool pointerUIInput = modalUI && !GImGUIManager->IsCapturingInputs() && (pointerInside || draggingUI);
-	const bool capture = !WindowState.SettingsOpen && !WindowState.ShowScenePicker && ((simulationInput && ViewerState.InputCapture) || pointerUIInput);
+	const bool pointerUIInput = modalUI && !GImGUIManager->IsCapturingInputs() && (simulationInput || pointerInside || draggingUI);
+	const bool capture = !WindowState.SettingsOpen && !WindowState.ShowScenePicker && !WindowState.SaveSceneDialogOpen && ((simulationInput && ViewerState.InputCapture) || pointerUIInput);
 	if (capture && simulationInput)
 	{
 		IInputReceiver* receiver = pInput->ExclusiveInputReceiver();

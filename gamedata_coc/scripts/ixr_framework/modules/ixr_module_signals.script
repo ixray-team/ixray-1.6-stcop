@@ -504,7 +504,7 @@ function ixr_signals.add_intercept(name, args_map)
 	end
 	
 	if args_map and not ffx_compare_utils.is_empty_flat_or_assoc_table(args_map) then
-		IXRLog("[IXR SIGNALS] ADD INTERCEPT: ".. tostring(name) .."(".. ffx_json_lib.json_encode(args_map) ..")")
+		IXRLog("[IXR SIGNALS] ADD INTERCEPT: ".. tostring(name) .."(".. table.concat(args_map, ", ") ..")")
 	else
 		IXRLog("[IXR SIGNALS] ADD INTERCEPT: ".. tostring(name) .."()")
 	end

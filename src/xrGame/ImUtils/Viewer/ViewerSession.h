@@ -86,6 +86,7 @@ namespace ImUtils::Viewer
 		EViewerEditorKind       EditorKind = EViewerEditorKind::LevelSandbox;
 		SViewerMemoryConfig     Memory;
 		xr_string               SceneFile;
+		bool                    PausePrimaryGame = false;
 
 		SViewerPreset();
 	};
@@ -100,6 +101,9 @@ namespace ImUtils::Viewer
 		char HeightmapPath[256] = {};
 		char PrebuiltLevel[64] = {};
 		bool ShowScenePicker = false;
+		bool SaveSceneRequested = false;
+		bool SaveSceneDialogOpen = false;
+		char SaveSceneName[64] = "scene";
 		SViewerShortcutSet Shortcuts[5] = {};
 		u32 ShortcutSetsLoaded = 0;
 		int ShortcutCapture = -1;
@@ -110,6 +114,7 @@ namespace ImUtils::Viewer
 		bool SettingsOpen = false;
 		bool ModalCaptureActive = false;
 		bool SimulationCursorOwned = false;
+		bool StopEscapePending = false;
 		bool GameUIInputActive = false;
 		bool GameUIRestoreCapture = false;
 
@@ -159,6 +164,7 @@ namespace ImUtils::Viewer
 		PrimaryTest,      // Section - native primary-game validation operation
 		SetInspector,     // Section - inspector category; BoolValue - enabled
 		SetSimulationPaused,
+		SetPrimaryPause,
 		SetPresentationEnabled,
 		RunResourceMatrix,
 		EditorCommand,
@@ -888,6 +894,9 @@ namespace ImUtils::Viewer
 		void TickToolWindowChecks();
 		void SetLifecycleStage(SViewerLifecycleTestState::EStage stage);
 		void FinishLifecycleTest(bool passed, const char* reason);
+		void UpdatePrimaryPause();
+		void RestorePrimaryPause();
+		bool PrimaryPauseOwned = false;
 		bool SetWireframeNow(u32 mode, u16 objectId);
 		bool SetInspectorNow(const char* category, bool enabled);
 

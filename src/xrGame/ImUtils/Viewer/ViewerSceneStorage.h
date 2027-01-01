@@ -40,7 +40,12 @@ private:
 	void ReleasePreview();
 	void Select(const SViewerSavedScene& scene);
 	bool OpenSelected(CViewerSession& session);
+	bool DeleteSelected(CViewerSession& session);
+	void DrawDeleteConfirmation(CViewerSession& session);
 	void DrawPreviewTooltip() const;
+
+	bool DeleteConfirmationRequested = false;
+	bool DeleteConfirmationOpen = false;
 
 	xr_vector<SViewerSavedScene> Scenes;
 	xr_string Selected;

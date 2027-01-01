@@ -63,6 +63,7 @@ private:
 	bool StreamingStopped = false;
 	bool StreamingTaskScheduled = false;
 	xr_atomic_bool StreamingTaskRunning = false;
+	xr_atomic_bool PausedByViewer = false;
 	xr_unique_ptr<CObjectSpace::StreamingUpdate> PendingStreamingUpdate;
 	void UpdateCollisionStreaming();
 	void StopCollisionStreaming();
@@ -184,6 +185,8 @@ public:
 	}
 
 	ICF bool					IsParallel					() const { return LevelDesc.Parallel; }
+	bool IsPausedByViewer() const { return !IsParallel() && PausedByViewer.load(std::memory_order_relaxed); }
+	void SetPausedByViewer(bool enabled) { if (!IsParallel()) PausedByViewer.store(enabled, std::memory_order_relaxed); }
 
 	void						SetLevelDesc				(const SLevelDesc& desc) { LevelDesc = desc; LevelDesc.Resources = desc.Validate(); }
 	ICF const SLevelDesc&		GetLevelDesc				() const { return LevelDesc; }

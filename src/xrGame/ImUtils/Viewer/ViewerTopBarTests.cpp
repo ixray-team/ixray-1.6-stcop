@@ -41,7 +41,10 @@ namespace ImUtils::Viewer
 			StopSimulationRelease,
 			StopSimulation,
 			SaveScene,
+			ConfirmSaveScene,
 			WaitScene,
+			SaveAgain,
+			WaitSaveAgain,
 			OpenRecent,
 			HoverRecent,
 			CloseRecent,
@@ -49,7 +52,12 @@ namespace ImUtils::Viewer
 			OpenSaved,
 			CheckSavedPreview,
 			WaitRestored,
+			OpenDeleteDialog,
+			DeleteScene,
+			ConfirmDeleteScene,
+			VerifyDeleted,
 			SandboxSettings,
+			ExpandSandboxShortcuts,
 			RestoreSandboxShortcut,
 			CloseSandboxSettings,
 			NextEditor,
@@ -110,6 +118,7 @@ namespace ImUtils::Viewer
 
 	void CViewerSession::StartViewerTopBarTest()
 	{
+		Autotest::DeferCompletion();
 		TopBarTest = {};
 		TopBarTest.Active = true;
 		TopBarTest.StageStartMs = Device.TimerAsync_MMT();
@@ -274,7 +283,7 @@ namespace ImUtils::Viewer
 			if (!WindowState.SettingsOpen)
 				break;
 			if (!activated)
-				click("Shortcuts");
+				click("Shortcuts expanded");
 			else
 				next(EStage::BindSimulate);
 			break;
@@ -423,7 +432,13 @@ namespace ImUtils::Viewer
 			if (!activated)
 				click("Save scene", "File");
 			else
+				next(EStage::ConfirmSaveScene);
+			break;
+		case EStage::ConfirmSaveScene:
+			if (activated && !WindowState.SaveSceneDialogOpen)
 				next(EStage::WaitScene);
+			else if (WindowState.SaveSceneDialogOpen && !activated)
+				click("Confirm save scene");
 			break;
 		case EStage::WaitScene:
 		{
@@ -437,10 +452,25 @@ namespace ImUtils::Viewer
 			if (presetValid && previewValid)
 			{
 				Msg("* [viewer-topbar] scene and viewport preview saved with actor=%d", saved.SpawnActor);
-				next(EStage::OpenRecent);
+				next(EStage::SaveAgain);
 			}
 			break;
 		}
+		case EStage::SaveAgain:
+			if (!activated)
+				click("Save scene", "File");
+			else
+				next(EStage::WaitSaveAgain);
+			break;
+		case EStage::WaitSaveAgain:
+			if (WindowState.SaveSceneDialogOpen)
+			{
+				finish(false, "saving a named scene must not request its name again");
+				break;
+			}
+			if (test.Wait >= 10 && ActivePreset().SceneFile == test.ScenePath)
+				next(EStage::OpenRecent);
+			break;
 		case EStage::OpenRecent:
 			if (!activated)
 				click("Open recent", "File");
@@ -480,12 +510,48 @@ namespace ImUtils::Viewer
 			if (IsActive() && ActivePreset().EditorKind == EViewerEditorKind::LevelSandbox && GetState().HasActor)
 			{
 				Msg("* [viewer-topbar] sandbox actor restored through the ordinary scene path");
-				next(EStage::SandboxSettings);
+				next(EStage::OpenDeleteDialog);
 			}
 			break;
+		case EStage::OpenDeleteDialog:
+			if (!activated)
+				click("Open", "File");
+			else
+				next(EStage::DeleteScene);
+			break;
+		case EStage::DeleteScene:
+			if (activated)
+				next(EStage::ConfirmDeleteScene);
+			else if (WindowState.ShowScenePicker)
+				click("Delete selected scene");
+			break;
+		case EStage::ConfirmDeleteScene:
+			if (activated)
+				next(EStage::VerifyDeleted);
+			else
+				click("Confirm delete scene");
+			break;
+		case EStage::VerifyDeleted:
+		{
+			std::filesystem::path preview = test.ScenePath;
+			preview.replace_extension(".bmp");
+			std::filesystem::path history = test.ScenePath;
+			history.replace_extension(".history");
+			std::error_code error;
+			const bool deleted = !std::filesystem::exists(test.ScenePath, error) && !std::filesystem::exists(history, error) && !std::filesystem::exists(preview, error);
+			if (deleted && ActivePreset().SceneFile.empty() && WindowState.Preset.SceneFile.empty())
+				next(EStage::SandboxSettings);
+			break;
+		}
 		case EStage::SandboxSettings:
 			if (!activated)
 				click("Settings");
+			else
+				next(EStage::ExpandSandboxShortcuts);
+			break;
+		case EStage::ExpandSandboxShortcuts:
+			if (!activated)
+				click("Shortcuts expanded");
 			else
 				next(EStage::RestoreSandboxShortcut);
 			break;

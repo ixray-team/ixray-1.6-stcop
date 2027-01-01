@@ -281,6 +281,7 @@ namespace ImUtils::Viewer
 			Msg("! viewer resize tests require the main menu, no primary level and no running viewer");
 			return;
 		}
+		Autotest::DeferCompletion();
 		FlowTest = {};
 		FlowTest.Active = true;
 		FlowTest.MenuResizeOnly = menuResizeOnly;

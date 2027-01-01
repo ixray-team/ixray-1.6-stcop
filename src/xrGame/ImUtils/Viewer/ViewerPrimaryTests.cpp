@@ -349,6 +349,7 @@ namespace ViewerPrimaryTestDetail
 				Autotest::Complete(false);
 			return;
 		}
+		Autotest::DeferCompletion();
 		CLevel* level = static_cast<CLevel*>(g_pGameLevel);
 		Fvector position = g_actor->Position();
 		position.x += 5.f;
@@ -1320,6 +1321,7 @@ void ImUtils::Viewer::CViewerSession::StartLifecycleTest(const char* args)
 		return;
 	}
 
+	Autotest::DeferCompletion();
 	Lifecycle = {};
 	Lifecycle.MenuWasActive = g_pGamePersistent->m_pMainMenu != nullptr && g_pGamePersistent->m_pMainMenu->IsActive();
 	Lifecycle.Active = true;

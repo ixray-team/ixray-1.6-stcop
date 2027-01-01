@@ -748,6 +748,8 @@ void CLevel::MakeReconnect()
 
 void CLevel::OnFrame()
 {
+	if (IsPausedByViewer())
+		return;
 	if (!LevelDesc.Parallel && Device.dwPrecacheFrame == 0 && BackgroundLoad::GetStage() == EBackgroundLoadStage::FinishLoading)
 	{
 		BackgroundLoad::SetStage(EBackgroundLoadStage::Gameplay);

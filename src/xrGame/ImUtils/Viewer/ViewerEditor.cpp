@@ -426,7 +426,12 @@ namespace ImUtils::Viewer
 			session.Preset.SpawnActor = session.GetState().HasActor;
 			session.GetWindowState().Preset.SpawnActor = session.Preset.SpawnActor;
 			CMemoryWriter state;
-			return WriteState(state) && CViewerSceneStorage::Save(session, HistoryFolder(), argument != nullptr && argument[0] != 0 ? argument : SceneName, state, History);
+			xr_string name = argument != nullptr ? argument : "";
+			if (name.empty() && !session.ActivePreset().SceneFile.empty())
+				name = std::filesystem::path(session.ActivePreset().SceneFile.c_str()).stem().string().c_str();
+			if (name.empty())
+				name = SceneName;
+			return WriteState(state) && CViewerSceneStorage::Save(session, HistoryFolder(), name.c_str(), state, History);
 		}
 		case EViewerEditorCommand::ApplyMemory:
 		{
@@ -472,7 +477,6 @@ namespace ImUtils::Viewer
 		}
 		if (HasPersistentState() && ImGui::CollapsingHeader("Scene and history", ImGuiTreeNodeFlags_DefaultOpen))
 		{
-			ImGui::InputText("Scene name", SceneName, sizeof(SceneName));
 			ImGui::TextDisabled("Use File/Save scene and Actions/Undo or Redo. The complete state remains on disk.");
 			ImGui::Text("Cursor: %llu / %u states. Select any entry to restore it.", (unsigned long long)History.CurrentId(), History.EntryCount());
 			ImGui::SetNextItemWidth(180.f);

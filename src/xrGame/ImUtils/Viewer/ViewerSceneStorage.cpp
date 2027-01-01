@@ -12,7 +12,7 @@ namespace ImUtils::Viewer
 namespace ViewerSceneDetail
 {
 constexpr u32 Magic = 0x43535658;
-constexpr u32 Version = 1;
+constexpr u32 Version = 2;
 constexpr u32 MaximumStateBytes = CViewerEditorHistory::MaximumRecordBytes;
 
 bool WritePreset(IWriter& writer, const SViewerPreset& preset)
@@ -39,6 +39,7 @@ bool WritePreset(IWriter& writer, const SViewerPreset& preset)
 	writer.w_u32(preset.Memory.CpuBytes);
 	writer.w_u8(preset.Memory.AllowGpuResize);
 	writer.w_u8(preset.Memory.AllowCpuResize);
+	writer.w_u8(preset.PausePrimaryGame);
 	return true;
 }
 
@@ -57,7 +58,7 @@ bool ReadText(IReader& reader, T& text)
 	return true;
 }
 
-bool ReadPresetFields(IReader& reader, SViewerPreset& preset)
+bool ReadPresetFields(IReader& reader, SViewerPreset& preset, u32 version)
 {
 	if (reader.elapsed() < 48)
 	{
@@ -97,6 +98,12 @@ bool ReadPresetFields(IReader& reader, SViewerPreset& preset)
 	preset.Memory.CpuBytes = reader.r_u32();
 	preset.Memory.AllowGpuResize = reader.r_u8() != 0;
 	preset.Memory.AllowCpuResize = reader.r_u8() != 0;
+	if (version >= 2)
+	{
+		if (reader.elapsed() < 1)
+			return false;
+		preset.PausePrimaryGame = reader.r_u8() != 0;
+	}
 	preset.SceneFile.clear();
 	preset.Role = EViewerRole::Standalone;
 	preset.RemoteServer = nullptr;
@@ -106,12 +113,13 @@ bool ReadPresetFields(IReader& reader, SViewerPreset& preset)
 		   preset.Memory.GpuBytes >= 64u * 1024u && preset.Memory.GpuBytes <= 512u * 1024u * 1024u && preset.Memory.CpuBytes >= 1024u && preset.Memory.CpuBytes <= 16u * 1024u * 1024u;
 }
 
-bool ReadHeader(IReader& reader, CMemoryWriter& preset)
+bool ReadHeader(IReader& reader, CMemoryWriter& preset, u32& version)
 {
-	if (reader.elapsed() < sizeof(u32) * 3 || reader.r_u32() != Magic || reader.r_u32() != Version)
-	{
+	if (reader.elapsed() < sizeof(u32) * 3 || reader.r_u32() != Magic)
 		return false;
-	}
+	version = reader.r_u32();
+	if (version == 0 || version > Version)
+		return false;
 	const u32 bytes = reader.r_u32();
 	if (bytes == 0 || bytes > 4096 || reader.elapsed() < bytes)
 	{
@@ -303,7 +311,8 @@ bool CViewerSceneStorage::ReadPreset(const char* path, SViewerPreset& preset, u3
 		return false;
 	}
 	CMemoryWriter block;
-	const bool valid = ViewerSceneDetail::ReadHeader(*file, block);
+	u32 version = 0;
+	const bool valid = ViewerSceneDetail::ReadHeader(*file, block, version);
 	FS.r_close(file);
 	if (!valid)
 	{
@@ -311,7 +320,7 @@ bool CViewerSceneStorage::ReadPreset(const char* path, SViewerPreset& preset, u3
 	}
 	IReader fields(block.pointer(), block.size());
 	SViewerPreset candidate;
-	return ViewerSceneDetail::ReadPresetFields(fields, candidate) && fields.eof() && (expectedKind == u32(-1) || u32(candidate.EditorKind) == expectedKind) ? (preset = candidate, true) : false;
+	return ViewerSceneDetail::ReadPresetFields(fields, candidate, version) && fields.eof() && (expectedKind == u32(-1) || u32(candidate.EditorKind) == expectedKind) ? (preset = candidate, true) : false;
 }
 
 bool CViewerSceneStorage::Load(const char* path, u32 expectedKind, CMemoryWriter& state, xr_string& history, u64& cursor)
@@ -322,12 +331,13 @@ bool CViewerSceneStorage::Load(const char* path, u32 expectedKind, CMemoryWriter
 		return false;
 	}
 	CMemoryWriter block;
-	bool valid = ViewerSceneDetail::ReadHeader(*file, block);
+	u32 version = 0;
+	bool valid = ViewerSceneDetail::ReadHeader(*file, block, version);
 	if (valid)
 	{
 		IReader fields(block.pointer(), block.size());
 		SViewerPreset preset;
-		const bool fieldsValid = ViewerSceneDetail::ReadPresetFields(fields, preset);
+		const bool fieldsValid = ViewerSceneDetail::ReadPresetFields(fields, preset, version);
 		const bool kindValid = u32(preset.EditorKind) == expectedKind;
 		const bool stateValid = file->elapsed() >= sizeof(u32) + sizeof(u64);
 		if (!fieldsValid || !fields.eof() || !kindValid || !stateValid)
@@ -416,6 +426,9 @@ bool CViewerSceneStorage::Save(CViewerSession& session, const char* folder, cons
 		file.flush();
 	}
 	FS.file_update(scenePath);
+	session.Preset.SceneFile = scenePath;
+	session.GetWindowState().Preset.SceneFile = scenePath;
+	session.Scenes().InvalidateRecent();
 	Msg("* %s: saved scene '%s' with %u history entries and a scene preview", session.Mode()->Name(), scenePath, history.EntryCount());
 	return true;
 }
@@ -472,6 +485,78 @@ bool CViewerSceneStorage::OpenSelected(CViewerSession& session)
 	session.ViewerState.StartRequested = session.PushRequest(request);
 	ImGui::CloseCurrentPopup();
 	return session.ViewerState.StartRequested;
+}
+
+bool CViewerSceneStorage::DeleteSelected(CViewerSession& session)
+{
+	if (Selected.empty())
+		return false;
+	bool succeeded = true;
+	const std::filesystem::path scenePath = Selected.c_str();
+	std::filesystem::path historyPath = scenePath;
+	historyPath.replace_extension(".history");
+	std::filesystem::path previewPath = scenePath;
+	previewPath.replace_extension(".bmp");
+	const std::filesystem::path* paths[] = { &scenePath, &historyPath, &previewPath };
+	for (const std::filesystem::path* path : paths)
+	{
+		std::error_code error;
+		std::filesystem::remove(*path, error);
+		if (error)
+		{
+			Msg("! Saved scenes: cannot delete '%s': %s", path->string().c_str(), error.message().c_str());
+			succeeded = false;
+		}
+	}
+	if (!succeeded)
+		return false;
+	if (session.ActivePreset().SceneFile == Selected)
+	{
+		session.Preset.SceneFile.clear();
+		session.GetWindowState().Preset.SceneFile.clear();
+	}
+	Msg("* Saved scenes: deleted '%s'", Selected.c_str());
+	Selected.clear();
+	ReleasePreview();
+	Refresh(Folder(session.ActivePreset().EditorKind));
+	session.GetWindowState().ShowScenePicker = !Scenes.empty();
+	DeleteConfirmationOpen = false;
+	OpenRequested = false;
+	return true;
+}
+
+void CViewerSceneStorage::DrawDeleteConfirmation(CViewerSession& session)
+{
+	if (DeleteConfirmationRequested)
+	{
+		DeleteConfirmationRequested = false;
+		DeleteConfirmationOpen = true;
+		ImGui::OpenPopup("Delete scene");
+	}
+	if (!DeleteConfirmationOpen)
+		return;
+	ImGui::SetNextWindowSize(ImVec2(480.f, 0.f), ImGuiCond_Always);
+	if (!ImGui::BeginPopupModal("Delete scene", &DeleteConfirmationOpen, ImGuiWindowFlags_NoSavedSettings))
+		return;
+	ImGui::Text("Are you sure that you want to delete the scene?");
+	ImGui::TextDisabled("%s", std::filesystem::path(Selected.c_str()).stem().string().c_str());
+	ImGui::Separator();
+	const bool confirmed = ImGui::Button("Yes, delete scene");
+	session.UiProbeObserve("Confirm delete scene", confirmed);
+	if (confirmed)
+	{
+		if (DeleteSelected(session))
+			ImGui::CloseCurrentPopup();
+	}
+	ImGui::SameLine();
+	const bool cancelled = ImGui::Button("No, keep scene");
+	session.UiProbeObserve("Cancel delete scene", cancelled);
+	if (cancelled)
+	{
+		DeleteConfirmationOpen = false;
+		ImGui::CloseCurrentPopup();
+	}
+	ImGui::EndPopup();
 }
 
 void CViewerSceneStorage::DrawOpenRecent(CViewerSession& session)
@@ -565,7 +650,13 @@ void CViewerSceneStorage::DrawOpenModal(CViewerSession& session)
 	session.UiProbeObserve("Open selected scene", openSelected);
 	if (openSelected)
 		OpenSelected(session);
+	ImGui::SameLine();
+	const bool deleteSelected = ImGui::Button("Delete selected scene");
+	session.UiProbeObserve("Delete selected scene", deleteSelected);
+	if (deleteSelected)
+		DeleteConfirmationRequested = true;
 	ImGui::EndDisabled();
+	DrawDeleteConfirmation(session);
 	ImGui::EndPopup();
 }
 } // namespace ImUtils::Viewer

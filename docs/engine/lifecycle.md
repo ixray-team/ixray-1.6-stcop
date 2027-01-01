@@ -134,7 +134,7 @@ Log tail:
 
 `errors` counts log lines that contain `[error]`. `Finish` calls `exit(Autotest::Verdict())`: `0` when `errors` is 0 and the sample count reached the frame target, otherwise `1`. Before reporting the verdict, the driver finishes active xrInsights captures and joins the trace server and lock monitor. It skips level teardown in `EngineLoopAndDestroy`.
 
-A long integration driver with its own assertions can call `Autotest::Complete(passed)` after those checks finish. It writes the standard report and exits without requiring an arbitrary measured-frame target. Logged `[error]` lines still make the result fail. Normal gameplay does not use this completion path.
+A long integration driver with its own assertions calls `Autotest::DeferCompletion()` when it starts, then calls `Autotest::Complete(passed)` after those checks finish. Deferral disables the arbitrary measured-frame target but retains the wall-clock timeout, which is a failure. Completion writes the standard report and exits with the driver's verdict. Logged `[error]` lines still make the result fail. Normal gameplay does not use this completion path.
 
 For R4 motion-vector checks, `o.dx11_disable_motion_vectors` is initialized from the `DISABLE_MOTION_VECTORS` shader option in `r4.cpp`; AA/upscaler cvars do not control that option automatically in this branch. Select `renderer_r4` in the startup config or use `-r4` before testing R4 features. Replace `jupiter` with the map. `-autotest_shot 30` checks the presented image. The velocity target needs a windowed RenderDoc capture.
 

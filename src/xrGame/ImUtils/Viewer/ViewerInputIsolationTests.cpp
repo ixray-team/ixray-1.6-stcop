@@ -8,8 +8,10 @@
 #include "../../../xrCore/Kernel/appinfo.h"
 #include "../../Actor.h"
 #include "../../Level.h"
+#include "../../MainMenu.h"
 #include "../../saved_game_wrapper.h"
 #include "../../../xrCore/FS_internal.h"
+#include "../../../xrEngine/xr_level_controller.h"
 #include <filesystem>
 
 extern int m_iQuickSave;
@@ -38,6 +40,12 @@ namespace ImUtils::Viewer
 			WaitSimulation,
 			Settle,
 			Drive,
+			InventoryOpen,
+			InventoryEscapeDown,
+			InventoryEscapeUp,
+			StopEscapeDown,
+			StopEscapeUp,
+			VerifyPauseRestored,
 			Finish,
 		};
 
@@ -87,6 +95,7 @@ namespace ImUtils::Viewer
 			if (registered)
 				Msg("* [input-isolation] registered controlled save '%s'", path);
 		}
+		Autotest::DeferCompletion();
 		InputIsolationTest = {};
 		InputIsolationTest.Active = true;
 		InputIsolationTest.RestoreCapture = GImGUIManager != nullptr && !GImGUIManager->IsCapturingInputs();
@@ -125,6 +134,7 @@ namespace ImUtils::Viewer
 				CLevelSlotGuard guard(this, GetLevel(), ViewerState.Primary);
 				Mode()->SetSimulating(*this, false);
 			}
+			RestorePrimaryPause();
 			Console->Execute("viewer_editor sandbox off");
 			SDL_SetWindowRelativeMouseMode(g_AppInfo.Window, false);
 			GImGUIManager->SetExclusiveMouseCapture(false);
@@ -265,10 +275,18 @@ namespace ImUtils::Viewer
 			test.PrimaryOrigin = ViewerSessionDetail::Manager->PrimaryActor->Position();
 			test.ViewerOrigin = SessionActor->Position();
 			Msg("* [input-isolation] baseline primary [%.3f %.3f %.3f], viewer [%.3f %.3f %.3f]", test.PrimaryOrigin.x, test.PrimaryOrigin.y, test.PrimaryOrigin.z, test.ViewerOrigin.x, test.ViewerOrigin.y, test.ViewerOrigin.z);
+			{
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetPrimaryPause;
+				request.BoolValue = true;
+				PushRequest(request);
+			}
 			Next(InputIsolationTest, EStage::Drive);
 			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, true);
 			break;
 		case EStage::Drive:
+			if (!ViewerSessionDetail::Manager->PrimaryLevel->IsPausedByViewer())
+				break;
 			test.PrimaryDelta = ViewerSessionDetail::Manager->PrimaryActor->Position().distance_to(test.PrimaryOrigin);
 			test.ViewerDelta = SessionActor->Position().distance_to(test.ViewerOrigin);
 			if (test.PrimaryDelta > 0.1f)
@@ -280,14 +298,59 @@ namespace ImUtils::Viewer
 			if (test.ViewerDelta > 0.25f && test.Wait >= 120)
 			{
 				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, false);
-				Next(InputIsolationTest, EStage::Finish);
+				CLevelSlotGuard guard(this, SessionLevel, false);
+				const int key = get_action_dik(kINVENTORY);
+				SessionLevel->IR_OnKeyboardPress(key);
+				SessionLevel->IR_OnKeyboardRelease(key);
+				Next(InputIsolationTest, EStage::InventoryOpen);
 				break;
 			}
 			if (Device.TimerAsync_MMT() - test.StageStartMs > 5000)
 			{
 				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_W, false);
-				finish(false, "Viewer actor did not move through SDL input");
+				finish(false, "Viewer actor did not move while the primary simulation was paused");
 			}
+			break;
+		case EStage::InventoryOpen:
+			if (HasGameModalUI() && !SDL_GetWindowRelativeMouseMode(g_AppInfo.Window))
+			{
+				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_ESCAPE, true);
+				Next(InputIsolationTest, EStage::InventoryEscapeDown);
+			}
+			break;
+		case EStage::InventoryEscapeDown:
+			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_ESCAPE, false);
+			Next(InputIsolationTest, EStage::InventoryEscapeUp);
+			break;
+		case EStage::InventoryEscapeUp:
+			if (!HasGameModalUI() && Mode() != nullptr && Mode()->IsSimulating())
+			{
+				ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_ESCAPE, true);
+				Next(InputIsolationTest, EStage::StopEscapeDown);
+			}
+			break;
+		case EStage::StopEscapeDown:
+			ViewerUiTestsDetail::QueueKey(SDL_SCANCODE_ESCAPE, false);
+			Next(InputIsolationTest, EStage::StopEscapeUp);
+			break;
+		case EStage::StopEscapeUp:
+			if (Mode() != nullptr && !Mode()->IsSimulating() && !CapturedKeys[SDL_SCANCODE_ESCAPE])
+			{
+				if (MainMenu()->IsActive())
+				{
+					finish(false, "Viewer ESC opened the primary main menu");
+					break;
+				}
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetPrimaryPause;
+				request.BoolValue = false;
+				PushRequest(request);
+				Next(InputIsolationTest, EStage::VerifyPauseRestored);
+			}
+			break;
+		case EStage::VerifyPauseRestored:
+			if (!ViewerSessionDetail::Manager->PrimaryLevel->IsPausedByViewer() && !Device.Paused())
+				Next(InputIsolationTest, EStage::Finish);
 			break;
 		case EStage::Finish:
 		{
@@ -301,7 +364,7 @@ namespace ImUtils::Viewer
 			test.PrimaryDelta = ViewerSessionDetail::Manager->PrimaryActor->Position().distance_to(test.PrimaryOrigin);
 			test.ViewerDelta = SessionActor->Position().distance_to(test.ViewerOrigin);
 			if (Mode() == nullptr || !Mode()->IsSimulating())
-				finish(test.PrimaryDelta <= 0.1f && test.ViewerDelta > 0.25f, "real SDL movement belongs only to the Viewer actor");
+				finish(test.PrimaryDelta <= 0.1f && test.ViewerDelta > 0.25f, "primary pause, stock UI ESC and isolated Viewer movement");
 			break;
 		}
 		default:

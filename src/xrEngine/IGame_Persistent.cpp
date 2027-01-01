@@ -391,7 +391,7 @@ void IGame_Persistent::OnGameEnd()
 
 void IGame_Persistent::OnFrame()
 {
-	if (!Device.Paused() || Device.dwPrecacheFrame)
+	if ((!Device.Paused() || Device.dwPrecacheFrame) && (g_pGameLevel == nullptr || !g_pGameLevel->IsPausedByViewer()))
 		Environment().OnFrame();
 }
 

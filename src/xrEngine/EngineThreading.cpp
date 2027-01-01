@@ -17,6 +17,7 @@ void XRay::Engine::PreRenderThread()
 	// A parallel session borrows the legacy service pointers on the primary
 	// thread. No worker callback may observe that temporary ownership.
 	xrCriticalSectionGuard contextGuard(&::Engine.Sheduler.UpdateMutex());
+	const bool primaryPaused = g_pGameLevel != nullptr && g_pGameLevel->IsPausedByViewer();
 	{
 		PROF_EVENT("Discord Sync");
 		g_Discord.Update();
@@ -28,7 +29,7 @@ void XRay::Engine::PreRenderThread()
 			it();
 	}
 
-	if (g_pGamePersistent && !g_pGamePersistent->m_pMainMenu->IsActive())
+	if (g_pGamePersistent && !g_pGamePersistent->m_pMainMenu->IsActive() && !primaryPaused)
 	{
 		if (g_pGamePersistent->pEnvironment && g_pGamePersistent->pEnvironment->eff_Rain)
 			g_pGamePersistent->pEnvironment->eff_Rain->UpdateItems();
@@ -73,6 +74,7 @@ void XRay::Engine::GameThread()
 void XRay::Engine::GameThreadBody()
 {
 	xrCriticalSectionGuard contextGuard(&::Engine.Sheduler.UpdateMutex());
+	const bool primaryPaused = g_pGameLevel != nullptr && g_pGameLevel->IsPausedByViewer();
 	// Device.GCThread.Wait();
 
 	{
@@ -81,7 +83,7 @@ void XRay::Engine::GameThreadBody()
 		{
 			Msg("! [viewer] skipped parallel HUD work on GameThread: hud=%p global=%p level=%p", g_hud, g_hud, g_pGameLevel);
 		}
-		else if (g_hud)
+		else if (g_hud && !primaryPaused)
 		{
 			g_hud->OnFrameMT();
 		}
@@ -89,7 +91,7 @@ void XRay::Engine::GameThreadBody()
 
 	{
 		PROF_EVENT("SoundEvent_Dispatch");
-		if (g_pGameLevel && g_pGameLevel->bReady && !g_pGameLevel->IsParallel())
+		if (g_pGameLevel && g_pGameLevel->bReady && !g_pGameLevel->IsParallel() && !primaryPaused)
 		{
 			g_pGameLevel->SoundEvent_Dispatch();
 		}
@@ -111,12 +113,13 @@ void XRay::Engine::GameThreadBody()
 
 	{
 		PROF_EVENT("Sheduler");
-		if (!Device.Paused() && !Device.IsPrecacheSpawning)
+		if (!Device.Paused() && !Device.IsPrecacheSpawning && !primaryPaused)
 		{
 			::Engine.Sheduler.Update();
 		}
 	}
 
+	if (!primaryPaused)
 	{
 		PROF_EVENT("seqParallel");
 		xrCriticalSectionGuard guard(&::Engine.Sheduler.UpdateMutex());
@@ -127,6 +130,7 @@ void XRay::Engine::GameThreadBody()
 		Device.seqParallel.clear();
 	}
 
+	if (!primaryPaused)
 	{
 		PROF_EVENT("seqFrameMT");
 		xrCriticalSectionGuard guard(&::Engine.Sheduler.UpdateMutex());
@@ -135,7 +139,7 @@ void XRay::Engine::GameThreadBody()
 
 	// Device.GCThread.Run();
 
-	if (g_pGamePersistent != nullptr)
+	if (g_pGamePersistent != nullptr && !primaryPaused)
 	{
 		g_pGamePersistent->OnFrameMT();
 	}

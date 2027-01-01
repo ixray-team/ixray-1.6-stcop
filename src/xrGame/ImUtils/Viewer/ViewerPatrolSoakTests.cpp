@@ -237,6 +237,7 @@ void ImUtils::Viewer::CViewerSession::StartPatrolSoakTest(const char* args)
 	{
 		if (ViewerState.Session == EViewerSessionState::Starting || Requests.Contains(EViewerRequest::StartSession))
 		{
+			Autotest::DeferCompletion();
 			PatrolSoak = {};
 			PatrolSoak.Active = true;
 			PatrolSoak.DwellTicks = u32(clampr(seconds, 1, 120) * 60);
@@ -248,6 +249,7 @@ void ImUtils::Viewer::CViewerSession::StartPatrolSoakTest(const char* args)
 			Console->Execute("quit");
 		return;
 	}
+	Autotest::DeferCompletion();
 	PatrolSoak = {};
 	PatrolSoak.Active = true;
 	PatrolSoak.DwellTicks = u32(clampr(seconds, 1, 120) * 60);

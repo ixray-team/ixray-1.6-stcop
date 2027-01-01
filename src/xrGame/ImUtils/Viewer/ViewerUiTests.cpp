@@ -81,6 +81,15 @@ void CViewerSession::UiProbeStart(const char* control, const char* windowName, c
 	}
 	const bool ExplicitWindow = windowName != nullptr;
 	const bool topBarAction = parentControl != nullptr || Lifecycle.Ui.FollowUpControl[0] != 0 || (Lifecycle.Active && !TopBarTest.Active && xr_strcmp(control, "Simulate") == 0);
+	if (windowName == nullptr && !topBarAction)
+	{
+		if (WindowState.SettingsOpen)
+			windowName = "Viewer settings";
+		else if (WindowState.SaveSceneDialogOpen)
+			windowName = "Save scene";
+		else if (WindowState.ShowScenePicker)
+			windowName = "Saved scenes";
+	}
 	if (topBarAction)
 	{
 		WindowState.SettingsRequested = false;

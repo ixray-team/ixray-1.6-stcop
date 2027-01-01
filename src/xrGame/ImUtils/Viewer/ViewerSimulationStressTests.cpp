@@ -521,6 +521,7 @@ void ImUtils::Viewer::CViewerSession::StartSimulationStressTest(const char* args
 		acceleration = 1000.f;
 	if (endurance && acceleration == 0.f)
 		acceleration = 1.f;
+	Autotest::DeferCompletion();
 	if (endurance && acceleration != 1.f)
 	{
 		Msg("! [simulation-stress] endurance must use the real-time factor 1");

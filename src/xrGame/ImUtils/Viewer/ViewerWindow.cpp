@@ -1291,6 +1291,19 @@ namespace ViewerWindowDetail
 		}
 		ImGui::EndDisabled();
 
+		if (ui.Preset.EditorKind == EViewerEditorKind::LevelSandbox)
+		{
+			const bool pausePrimary = ImGui::Checkbox("Pause primary game while Viewer is open", &ui.Preset.PausePrimaryGame);
+			session.UiProbeObserve("Pause primary game while Viewer is open", pausePrimary);
+			if (pausePrimary)
+			{
+				SViewerRequest request;
+				request.Type = EViewerRequest::SetPrimaryPause;
+				request.BoolValue = ui.Preset.PausePrimaryGame;
+				session.PushRequest(request);
+			}
+		}
+
 		ImGui::SameLine();
 
 		ImGui::BeginDisabled(!busy);
@@ -1921,13 +1934,21 @@ namespace ViewerWindowDetail
 			ImGui::PushID(int(session.Index()));
 			TickViewerShortcuts(session);
 			DrawViewerTopBar(session);
+			const bool simulationFocus = session.Mode() != nullptr && session.Mode()->IsSimulating();
+			const float contentAlpha = ImGui::GetStyle().Alpha;
+			if (simulationFocus)
+				ImGui::PushStyleVar(ImGuiStyleVar_Alpha, contentAlpha * 0.45f);
 			if (ImGui::BeginTable("LevelViewerLayout", 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV, ImVec2(0, ImGui::GetContentRegionAvail().y)))
 			{
 				ImGui::TableSetupColumn("Scene", ImGuiTableColumnFlags_WidthStretch);
 				ImGui::TableSetupColumn("Controls", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, 340.f);
 				ImGui::TableNextRow();
 				ImGui::TableSetColumnIndex(0);
+				if (simulationFocus)
+					ImGui::PushStyleVar(ImGuiStyleVar_Alpha, contentAlpha);
 				ViewerWindowDetail::DrawViewport(session);
+				if (simulationFocus)
+					ImGui::PopStyleVar();
 				ImGui::TableSetColumnIndex(1);
 				if (ImGui::BeginChild("ViewerControls", ImVec2(0, 0), false, ImGuiWindowFlags_AlwaysVerticalScrollbar))
 				{
@@ -1962,6 +1983,8 @@ namespace ViewerWindowDetail
 				ImGui::EndChild();
 				ImGui::EndTable();
 			}
+			if (simulationFocus)
+				ImGui::PopStyleVar();
 			ImGui::PopID();
 		}
 		ImGui::End();

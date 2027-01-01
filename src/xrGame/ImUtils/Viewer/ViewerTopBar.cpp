@@ -164,15 +164,25 @@ namespace ImUtils::Viewer
 				if (state.SettingsOpen)
 					state.SettingsOpen = false;
 				else
+				{
+					state.ShowScenePicker = false;
 					state.SettingsRequested = true;
+				}
 				state.ShortcutCapture = -1;
 				GImGUIManager->SetCaptureInputs(!(state.SimulationCursorOwned && !state.SettingsOpen));
 				break;
 			case EViewerShortcutAction::SaveScene:
 				if (session.IsActive())
 				{
-					session.RequestEditorCommand(EViewerEditorCommand::SaveScene);
-					session.Scenes().InvalidateRecent();
+					if (session.ActivePreset().SceneFile.empty())
+					{
+						state.SaveSceneRequested = true;
+						state.SaveSceneDialogOpen = true;
+						state.SettingsOpen = false;
+						GImGUIManager->SetCaptureInputs(true);
+					}
+					else
+						session.RequestEditorCommand(EViewerEditorCommand::SaveScene);
 				}
 				break;
 			case EViewerShortcutAction::Undo:
@@ -235,7 +245,7 @@ namespace ImUtils::Viewer
 				GImGUIManager->SetCaptureInputs(state.GameUIRestoreCapture || !state.SimulationCursorOwned);
 				state.GameUIRestoreCapture = false;
 			}
-			const bool modal = state.SettingsOpen || state.ShowScenePicker;
+			const bool modal = state.SettingsOpen || state.ShowScenePicker || state.SaveSceneDialogOpen;
 			if (modal)
 			{
 				GImGUIManager->SetCaptureInputs(true);
@@ -271,6 +281,7 @@ namespace ImUtils::Viewer
 			SViewerWindowState& state = session.GetWindowState();
 			const bool open = ImGui::CollapsingHeader("Shortcuts");
 			session.UiProbeObserve("Shortcuts", ImGui::IsItemActivated());
+			session.UiProbeObserve("Shortcuts expanded", open);
 			if (!open)
 				return;
 			for (u32 index = 0; index < u32(EViewerShortcutAction::Count); ++index)
@@ -341,6 +352,47 @@ namespace ImUtils::Viewer
 			}
 			ImGui::EndPopup();
 		}
+
+		void DrawSaveScene(CViewerSession& session)
+		{
+			SViewerWindowState& state = session.GetWindowState();
+			const bool focusSceneName = state.SaveSceneRequested;
+			if (state.SaveSceneRequested)
+			{
+				state.SaveSceneRequested = false;
+				if (state.SaveSceneName[0] == 0)
+					xr_strcpy(state.SaveSceneName, "scene");
+				ImGui::OpenPopup("Save scene");
+			}
+			if (!state.SaveSceneDialogOpen)
+				return;
+			ImGui::SetNextWindowSize(ImVec2(420.f, 0.f), ImGuiCond_Always);
+			if (!ImGui::BeginPopupModal("Save scene", &state.SaveSceneDialogOpen, ImGuiWindowFlags_NoSavedSettings))
+				return;
+			ImGui::Text("Name this scene before saving it.");
+			if (focusSceneName)
+				ImGui::SetKeyboardFocusHere();
+			ImGui::InputText("Scene name##SaveScene", state.SaveSceneName, sizeof(state.SaveSceneName));
+			ImGui::BeginDisabled(state.SaveSceneName[0] == 0);
+			const bool confirmed = ImGui::Button("Yes, save scene");
+			session.UiProbeObserve("Confirm save scene", confirmed);
+			if (confirmed)
+			{
+				session.RequestEditorCommand(EViewerEditorCommand::SaveScene, state.SaveSceneName);
+				state.SaveSceneDialogOpen = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			const bool cancelled = ImGui::Button("No, cancel");
+			session.UiProbeObserve("Cancel save scene", cancelled);
+			if (cancelled)
+			{
+				state.SaveSceneDialogOpen = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
+		}
 	}
 
 	SViewerShortcutSet DefaultViewerShortcuts()
@@ -369,14 +421,14 @@ namespace ImUtils::Viewer
 		xr_sprintf(title, "%s##LevelViewer%u", session.Mode() != nullptr ? session.Mode()->Name() : "Viewer", u32(session.Index()));
 		const ImGuiWindow* viewerWindow = ImGui::FindWindowByName(title);
 		const ImGuiWindow* focusedWindow = ImGui::GetCurrentContext()->NavWindow;
-		const bool focused = state.SettingsOpen || state.ShowScenePicker || (viewerWindow != nullptr && focusedWindow != nullptr && viewerWindow->RootWindow == focusedWindow->RootWindow);
+		const bool focused = state.SettingsOpen || state.ShowScenePicker || state.SaveSceneDialogOpen || (viewerWindow != nullptr && focusedWindow != nullptr && viewerWindow->RootWindow == focusedWindow->RootWindow);
 		if (io.WantTextInput || (!gameInput && !focused))
 			return false;
 		for (u32 index = 0; index < u32(EViewerShortcutAction::Count); ++index)
 		{
 			if (state.Shortcuts[u32(session.ActivePreset().EditorKind)].Bindings[index].Key != key)
 				continue;
-			const bool allowed = (!state.SettingsOpen && !state.ShowScenePicker) || index == u32(EViewerShortcutAction::Settings) || index == u32(EViewerShortcutAction::Close);
+			const bool allowed = (!state.SettingsOpen && !state.ShowScenePicker && !state.SaveSceneDialogOpen) || index == u32(EViewerShortcutAction::Settings) || index == u32(EViewerShortcutAction::Close);
 			if (allowed && ViewerTopBarDetail::Matches(session, EViewerShortcutAction(index)))
 				return true;
 		}
@@ -390,7 +442,15 @@ namespace ImUtils::Viewer
 		for (u32 index = 0; index < CViewerSessionManager::MaxSessions; ++index)
 		{
 			CViewerSession* session = ViewerSessionAt(index);
-			if (session != nullptr && ViewerShortcutConsumesKey(*session, u32(key)))
+			if (session == nullptr)
+				continue;
+			if (key == SDL_SCANCODE_ESCAPE && session->GetWindowState().StopEscapePending)
+			{
+				if (pInput->iGetAsyncKeyState(key))
+					return true;
+				session->GetWindowState().StopEscapePending = false;
+			}
+			if (ViewerShortcutConsumesKey(*session, u32(key)))
 				return true;
 		}
 		return false;
@@ -409,14 +469,14 @@ namespace ImUtils::Viewer
 		xr_sprintf(title, "%s##LevelViewer%u", session.Mode() != nullptr ? session.Mode()->Name() : "Viewer", u32(session.Index()));
 		const ImGuiWindow* viewerWindow = ImGui::FindWindowByName(title);
 		const ImGuiWindow* focusedWindow = ImGui::GetCurrentContext()->NavWindow;
-		const bool focused = state.SettingsOpen || state.ShowScenePicker || (viewerWindow != nullptr && focusedWindow != nullptr && viewerWindow->RootWindow == focusedWindow->RootWindow);
+		const bool focused = state.SettingsOpen || state.ShowScenePicker || state.SaveSceneDialogOpen || (viewerWindow != nullptr && focusedWindow != nullptr && viewerWindow->RootWindow == focusedWindow->RootWindow);
 		if (io.WantTextInput || (!gameInput && !focused))
 			return;
 		state.ShortcutFrame = Device.dwFrame;
 		for (u32 index = 0; index < u32(EViewerShortcutAction::Count); ++index)
 		{
 			const EViewerShortcutAction action = EViewerShortcutAction(index);
-			const bool allowed = (!state.SettingsOpen && !state.ShowScenePicker) || index == u32(EViewerShortcutAction::Settings) || index == u32(EViewerShortcutAction::Close);
+			const bool allowed = (!state.SettingsOpen && !state.ShowScenePicker && !state.SaveSceneDialogOpen) || index == u32(EViewerShortcutAction::Settings) || index == u32(EViewerShortcutAction::Close);
 			const bool matches = allowed && ViewerTopBarDetail::Matches(session, action);
 			if (matches && !state.ShortcutDown[index])
 				ViewerTopBarDetail::Execute(session, action);
@@ -479,10 +539,14 @@ namespace ImUtils::Viewer
 			ImGui::EndMenu();
 		}
 		ImGui::BeginDisabled(!session.IsActive() || session.Mode() == nullptr || !session.Mode()->CanSimulate());
-		bool simulating = session.Mode() != nullptr && session.Mode()->IsSimulating();
+		const bool simulating = session.Mode() != nullptr && session.Mode()->IsSimulating();
 		string64 shortcut;
 		ViewerTopBarDetail::ShortcutText(session.GetWindowState().Shortcuts[u32(session.ActivePreset().EditorKind)].Bindings[u32(EViewerShortcutAction::Simulate)], shortcut);
-		const bool simulateRequested = ImGui::MenuItem("Simulate", shortcut, &simulating);
+		const ImVec4 previousTextColor = ImGui::GetStyle().Colors[ImGuiCol_Text];
+		if (simulating)
+			ImGui::GetStyle().Colors[ImGuiCol_Text] = ImVec4(0.35f, 0.95f, 0.35f, 1.f);
+		const bool simulateRequested = ImGui::MenuItem("Simulate", shortcut, simulating);
+		ImGui::GetStyle().Colors[ImGuiCol_Text] = previousTextColor;
 		session.UiProbeObserve("Simulate", simulateRequested);
 		if (simulateRequested)
 			ViewerTopBarDetail::Execute(session, EViewerShortcutAction::Simulate);
@@ -490,5 +554,6 @@ namespace ImUtils::Viewer
 		ViewerTopBarDetail::MenuItem(session, EViewerShortcutAction::Settings);
 		ImGui::EndMenuBar();
 		ViewerTopBarDetail::DrawSettings(session);
+		ViewerTopBarDetail::DrawSaveScene(session);
 	}
 }
