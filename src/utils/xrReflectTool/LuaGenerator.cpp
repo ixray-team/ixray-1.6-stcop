@@ -384,7 +384,10 @@ namespace XReflectTool
 			}
 		}
 
-		Out += "\nvoid XReflectRegister(lua_State* L)\n{\n";
+		Out += "\n#if defined(__ELF__)\n";
+		Out += "__attribute__((visibility(\"hidden\")))\n";
+		Out += "#endif\n";
+		Out += "void XReflectRegister(lua_State* L)\n{\n";
 		Out += GenerateClassCalls(Classes, "", SourceFiles);
 		for (const FileInfo& File : Files)
 		{
