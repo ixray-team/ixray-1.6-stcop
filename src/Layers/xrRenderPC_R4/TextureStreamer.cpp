@@ -11,6 +11,7 @@
 #include "../../xrCore/FTimer.h"
 
 int g_TextureStreaming = 0;
+int g_TextureUIBudget = 64;
 int g_TextureFrameBudget = 17;
 int g_TextureStreamBudget = 0;
 int g_TextureStreamUpload = 16;
@@ -327,6 +328,7 @@ void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool 
 		if (RImplementation.val_bUI)
 		{
 			Source.UI = true;
+			Source.QuickSlot = SmallIcon;
 			Source.LastUI = Device.dwTimeContinual;
 			Source.Desired = Source.Finest;
 		}
@@ -542,6 +544,8 @@ void TextureStreamer::Plan(u32 Now)
 	Pressure += (std::clamp((Occupancy - 0.7f) / 0.25f, 0.f, 1.f) - Pressure) * 0.25f;
 	const u32 Retention = u32(KeepFine * (1.f - 0.85f * Pressure) / g_TextureStreamAggression);
 	EffectiveRetention = Retention;
+	const u32 IconRetention = g_TextureUIBudget && IconBytes > u64(g_TextureUIBudget) * MiB ? 100 : 350;
+	IconBytes = 0;
 	Pending.clear();
 	Used = 0;
 	Active = 0;
@@ -568,7 +572,13 @@ void TextureStreamer::Plan(u32 Now)
 		Used += Source.Bytes[Source.Resident];
 		Minimum += Source.Bytes[Source.Coarsest];
 
-		Source.UI = Source.UI && Now - Source.LastUI < KeepFine;
+		const bool WasIcon = Source.UI;
+		Source.UI = Source.UI && Now - Source.LastUI < (Source.QuickSlot ? KeepFine : IconRetention);
+		const bool ReleasedIcon = WasIcon && !Source.UI && !Source.QuickSlot;
+		if (Source.UI && !Source.QuickSlot)
+		{
+			IconBytes += Source.Bytes[Source.Resident];
+		}
 		const float Demand = std::exchange(Source.Pixels, 0.f);
 		const float Forecast = std::exchange(Source.Forecast, 0.f);
 		Source.Visible = Demand > 0.f;
@@ -588,6 +598,10 @@ void TextureStreamer::Plan(u32 Now)
 		if (Target <= Source.Resident || Pixels > float(Extent >> Source.Resident) * 0.4f)
 		{
 			Source.LastFine = Now;
+		}
+		if (ReleasedIcon && !Source.Visible)
+		{
+			Source.LastFine = Now - Retention;
 		}
 		if (Target > Source.Resident && ((Now - Source.LastSeen < Retention || Now - Source.LastForecast < Retention) && Now - Source.LastFine < Retention))
 		{
@@ -614,7 +628,7 @@ void TextureStreamer::Plan(u32 Now)
 		float Priority = 1.f / (1.f + float(Now - Source.LastSeen));
 		if (Source.Visible || Source.UI)
 		{
-			Priority = Source.UI ? 131072.f : Pixels + 2.f;
+			Priority = Source.UI ? (Source.QuickSlot ? 524288.f : 262144.f) : Pixels + 2.f;
 		}
 		else if (Source.Predicted)
 		{
@@ -835,6 +849,7 @@ void TextureStreamer::Update()
 
 void TextureStreamer::Dump() const
 {
+	Msg("* [R4 planner] retention_ms=%u frame_ms=%.2f batch_limit=%u inventory_MiB=%.2f", EffectiveRetention, FrameCost, BatchLimit, double(IconBytes) / MiB);
 	Msg("* R4 texture streaming: %u active / %zu tracked, %.1f / %.1f MiB, %zu pending, %zu in batch, %u swaps, %.1f MiB uploaded, %u failures, %u prefetched",
 		Active,
 		Tracked.size(),

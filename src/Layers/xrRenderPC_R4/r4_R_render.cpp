@@ -626,6 +626,10 @@ void CRender::RenderUI(Fcolor* color)
 	Target->EnsureIconTargets(Width * 2, Height * 2);
 
 	const bool HasBackground = Target->rt_BackbufferLUT->pRT == pRT_0;
+	if (Streamer)
+	{
+		Streamer->SmallIcon = Width * 1080 <= 64 * dwHeight && Height * 1080 <= 64 * dwHeight;
+	}
 
 	// Shift the original viewport instead of changing projection or sample density.
 	Irect Scissor = Rect;

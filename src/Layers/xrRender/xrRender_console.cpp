@@ -814,6 +814,7 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r4_texture_stream_bias", &g_TextureStreamBias, -2.f, 2.f);
 	CMD4(CCC_Float, "r4_texture_stream_aggression", &g_TextureStreamAggression, 0.25f, 4.f);
 	CMD4(CCC_Float, "r4_texture_stream_prefetch", &g_TextureStreamPrefetch, 0.f, 1.f);
+	CMD4(CCC_Integer, "r4_texture_ui_budget", &g_TextureUIBudget, 0, 1024);
 	CMD4(CCC_Integer, "r4_texture_frame_budget", &g_TextureFrameBudget, 0, 50);
 	CMD4(CCC_Integer, "r4_vram_overlay", &g_VRAMOverlay, 0, 1);
 	CMD1(VRAMProfile, "r4_vram_profile");

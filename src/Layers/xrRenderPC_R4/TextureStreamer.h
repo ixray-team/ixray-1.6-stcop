@@ -10,6 +10,7 @@ extern float g_TextureStreamBias;
 extern float g_TextureStreamAggression;
 extern float g_TextureStreamPrefetch;
 extern int g_VRAMOverlay;
+extern int g_TextureUIBudget;
 extern int g_TextureFrameBudget;
 class dxRender_Visual;
 
@@ -40,6 +41,7 @@ struct StreamedTexture
 	bool Predicted = false;
 	bool Visible = false;
 	bool UI = false;
+	bool QuickSlot = false;
 	u32 LastUI = 0;
 };
 
@@ -57,6 +59,7 @@ public:
 	void Update();
 	void Cancel();
 	void Dump() const;
+	bool SmallIcon = false;
 	u64 UploadBytes() const { return InFlight.load(std::memory_order_relaxed); }
 
 private:
@@ -115,6 +118,7 @@ private:
 	u32 LastUpdate = 0;
 	u32 EffectiveRetention = 0;
 	u32 BatchLimit = 0;
+	u64 IconBytes = 0;
 	float Pressure = 0.f;
 	enum class State
 	{
