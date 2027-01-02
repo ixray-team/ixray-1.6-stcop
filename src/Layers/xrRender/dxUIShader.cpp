@@ -33,7 +33,7 @@ IUIShader::TextureSurface dxUIShader::GetTextureSurface() const
 
 	for (const auto& [Slot, Texture] : *Pass->T)
 	{
-		if (Slot == CTexture::rstPixel && Texture && Texture->pSurface)
+		if (Slot == CTexture::rstPixel && Texture)
 		{
 			if (auto* View = Texture->GetView())
 			{

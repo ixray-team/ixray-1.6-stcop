@@ -260,7 +260,7 @@ void TextureStreamer::RegisterLevel(const xr_vector<ref_shader>& Shaders)
 	{
 		if (!Texture->flags.bLoaded && Texture->dwReference.load(std::memory_order_relaxed) > 1)
 		{
-			Texture->Load();
+			Texture->LoadForPrecache();
 		}
 	}
 	Initial.clear();

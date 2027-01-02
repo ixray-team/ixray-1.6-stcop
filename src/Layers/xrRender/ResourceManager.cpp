@@ -440,14 +440,14 @@ void CResourceManager::DeferredUpload()
 #if !defined(_EDITOR) && defined(IXR_WINDOWS)
 	if (ps_r__common_flags.test(RFLAG_MT_TEX_LOAD)) {
 		// Parallel: load filtered list
-		xr_parallel_foreach(to_load.begin(), to_load.end(), [](CTexture* texPtr) { texPtr->Load(); });
+		xr_parallel_foreach(to_load.begin(), to_load.end(), [](CTexture* texPtr) { texPtr->LoadForPrecache(); });
 	}
 	else
 #endif // _EDITOR
 	{
 		// Single-threaded: load filtered list
 		for (CTexture* T : to_load)
-			T->Load();
+			T->LoadForPrecache();
 	}
 
 #ifdef USE_DX11

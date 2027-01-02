@@ -33,6 +33,16 @@ public:
 
 	void								Preload			();
 	void								Load			();
+	void LoadForPrecache();
+	void EnsureResident()
+	{
+#ifdef XRRENDER_R4_EXPORTS
+		if (DeferredFile)
+		{
+			Load();
+		}
+#endif
+	}
 	void								PostLoad		();
 	void								Unload			(void);
 	void								CreateEmpty(u32 w, u32 h);
@@ -44,8 +54,8 @@ public:
 #endif
 
 	IC bool								isUser			()		{ return flags.bUser;					}
-	IC u32								get_Width		()		{ return pSurface->GetWidth();	}
-	IC u32								get_Height		()		{ return pSurface->GetHeight();	}
+	IC u32								get_Width		()		{ EnsureResident(); return pSurface->GetWidth();	}
+	IC u32								get_Height		()		{ EnsureResident(); return pSurface->GetHeight();	}
 	IC ERHI_FORMAT						get_Format		()		{ return pSurface ? pSurface->GetFormat() : ERHI_FORMAT::UNKNOWN; }
 
 	void								video_Sync		(u32 _time){m_play_time=_time;}
@@ -57,7 +67,7 @@ public:
 	CTexture							();
 	virtual ~CTexture					();
 
-	IRHIShaderResourceView* get_SRView() { return m_pSRView; }
+	IRHIShaderResourceView* get_SRView() { EnsureResident(); return m_pSRView; }
 	IRHIShaderResourceView* GetLoadedStaticView() const
 	{
 		return flags.bLoaded && !flags.bLoadedAsStaging && !flags.bUser && !pAVI && !pTheora && seqDATA.empty() ?
@@ -105,6 +115,7 @@ private:
 	xr_shared_ptr<StreamedTexture> Stream;
 	bool StreamWorld = false;
 	bool StreamPinned = false;
+	bool DeferredFile = false;
 #endif
 	IRHIShaderResourceView* m_pSRView;
 	// Surface handed in through surface_set, there is no file behind it

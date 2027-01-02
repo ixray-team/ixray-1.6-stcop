@@ -48,6 +48,7 @@ void CTexture::surface_set(IRHISurface* surf)
 {
 #ifdef XRRENDER_R4_EXPORTS
 	Stream.reset();
+	DeferredFile = false;
 #endif
 	if (surf)			surf->AddRef();
 	_RELEASE(pSurface);
@@ -117,6 +118,7 @@ void CTexture::surface_set(IRHISurface* surf)
 
 IRHISurface* CTexture::surface_get()
 {
+	EnsureResident();
 	if (flags.bLoadedAsStaging)
 		ProcessStaging();
 
@@ -130,6 +132,10 @@ IRHISurface* CTexture::surface_get()
 #ifdef USE_DX11
 void CTexture::SetSurfaceFromTexture(CTexture* Source)
 {
+	if (Source)
+	{
+		Source->EnsureResident();
+	}
 	if (Source && Source->flags.bLoadedAsStaging)
 	{
 		Source->ProcessStaging();
@@ -364,8 +370,31 @@ bool CTexture::CanReloadFromFile()
 	return flags.bLoaded && can_unload && cName.size() != 0 && !strchr(*cName, '$') && !IsExternalSurface && !flags.bUser && !pAVI && !pTheora && seqDATA.empty();
 }
 
+void CTexture::LoadForPrecache()
+{
+#ifdef XRRENDER_R4_EXPORTS
+	// Keep file-backed UI panels and prefetched models lazy. Their first
+	// binding or explicit surface query resolves the original DDS.
+	if (!flags.bLoaded && !pSurface && !StreamPinned && !StreamWorld &&
+		(RImplementation.Streamer || g_TextureStreaming) && ps_r__common_flags.test(RFLAG_NO_RAM_TEXTURES))
+	{
+		const xr_string_view Name(*cName);
+		if (Name.starts_with("ui\\ui_actor_") || Name.starts_with("ui\\ui_gunsl_") ||
+			Name.starts_with("act\\") || Name.starts_with("wpn\\") || Name.starts_with("item\\"))
+		{
+			DeferredFile = true;
+			return;
+		}
+	}
+#endif
+	Load();
+}
+
 void CTexture::Load()
 {
+#ifdef XRRENDER_R4_EXPORTS
+	DeferredFile = false;
+#endif
 	PROF_EVENT("CTexture::Load");
 
 	flags.bLoaded = true;
@@ -627,6 +656,7 @@ ERHI_USAGE CTexture::GetUsage()
 
 IRHIShaderResourceView* CTexture::GetView()
 {
+	EnsureResident();
 	return m_pSRView;
 }
 

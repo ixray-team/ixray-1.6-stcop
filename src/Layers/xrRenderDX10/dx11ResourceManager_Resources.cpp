@@ -688,7 +688,7 @@ CTexture* CResourceManager::_CreateTexture	(const char* _Name)
 				return T;
 			}
 #endif
-			T->Load();
+			T->LoadForPrecache();
 		}
 		return		T;
 	}
