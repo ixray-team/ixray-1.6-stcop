@@ -10,6 +10,7 @@ extern float g_TextureStreamBias;
 extern float g_TextureStreamAggression;
 extern float g_TextureStreamPrefetch;
 extern int g_VRAMOverlay;
+extern int g_TextureFrameBudget;
 class dxRender_Visual;
 
 // One instance per successful DDS load. An outstanding request retains the
@@ -110,6 +111,11 @@ private:
 	u32 Swaps = 0;
 	u32 Failures = 0;
 	float Projection = 0;
+	float FrameCost = 0.f;
+	u32 LastUpdate = 0;
+	u32 EffectiveRetention = 0;
+	u32 BatchLimit = 0;
+	float Pressure = 0.f;
 	enum class State
 	{
 		Idle,

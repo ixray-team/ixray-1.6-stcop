@@ -11,6 +11,7 @@
 #include "../../xrCore/FTimer.h"
 
 int g_TextureStreaming = 0;
+int g_TextureFrameBudget = 17;
 int g_TextureStreamBudget = 0;
 int g_TextureStreamUpload = 16;
 float g_TextureStreamBias = 0.f;
@@ -536,7 +537,11 @@ void TextureStreamer::Plan(u32 Now)
 	PROF_EVENT("TextureStreamer::Plan");
 	Predict(Now);
 	LastPlan = Now;
-	const u32 Retention = u32(float(KeepFine) / g_TextureStreamAggression);
+	// Smooth pressure and shorten retention only as the streamed pool fills.
+	const float Occupancy = Budget ? float(Used) / float(Budget) : (Used ? 1.f : 0.f);
+	Pressure += (std::clamp((Occupancy - 0.7f) / 0.25f, 0.f, 1.f) - Pressure) * 0.25f;
+	const u32 Retention = u32(KeepFine * (1.f - 0.85f * Pressure) / g_TextureStreamAggression);
+	EffectiveRetention = Retention;
 	Pending.clear();
 	Used = 0;
 	Active = 0;
@@ -666,9 +671,11 @@ void TextureStreamer::Plan(u32 Now)
 
 void TextureStreamer::Submit()
 {
-	const u64 Limit = u64(g_TextureStreamUpload) * MiB;
+	const bool Busy = g_TextureFrameBudget && FrameCost > g_TextureFrameBudget;
+	const u64 Limit = u64(Busy ? std::max(1, g_TextureStreamUpload / 2) : g_TextureStreamUpload) * MiB;
+	BatchLimit = Busy ? MaxBatch / 2 : MaxBatch;
 	u64 Bytes = 0;
-	while (!Pending.empty() && Batch.size() < MaxBatch)
+	while (!Pending.empty() && Batch.size() < BatchLimit)
 	{
 		auto* Texture = Pending.back().Texture;
 		if (!Texture->Stream || Texture->StreamPinned)
@@ -757,7 +764,8 @@ void TextureStreamer::Publish(u32 Now)
 			++Failures;
 			Msg("! Texture streaming: failed to load mip %u of %s", Job.Mip, *Source.Path);
 		}
-		if (Timer.GetElapsed_sec() >= 0.001f)
+		const float TimeLimit = g_TextureFrameBudget && FrameCost > g_TextureFrameBudget ? 0.00025f : 0.001f;
+		if (Timer.GetElapsed_sec() >= TimeLimit)
 		{
 			break;
 		}
@@ -796,6 +804,11 @@ void TextureStreamer::Update()
 		ModelsRegistered = !Device.dwPrecacheFrame;
 	}
 	const u32 Now = Device.dwTimeContinual;
+	if (LastUpdate && Now - LastUpdate < 100 && !Device.dwPrecacheFrame)
+	{
+		FrameCost += (float(Now - LastUpdate) - FrameCost) * 0.2f;
+	}
+	LastUpdate = Now;
 	Projection = float(RCache.get_height()) * std::abs(Device.mProject._22);
 	// A single acquire decides ownership for this frame. Loading can become
 	// Ready at any time, but only the render thread can return it to Idle.
