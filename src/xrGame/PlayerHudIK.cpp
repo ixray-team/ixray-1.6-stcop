@@ -51,6 +51,7 @@ namespace
 	constexpr float SprintAimMaxFrom = 0.5f;
 	constexpr float SprintAimMaxEndFrom = 0.9f;
 	constexpr float SprintFadeEnd = 0.002f;
+	constexpr u32 SprintMaxBlends = 3;
 }
 
 namespace PlayerHudIK
@@ -933,6 +934,21 @@ static float hud_channel_weight(IKinematicsAnimated* ka, u8 channel)
 	return std::clamp(weight, 0.f, 1.f);
 }
 
+static u32 hud_channel_blends(IKinematicsAnimated* ka, u8 channel)
+{
+	u32 count = 0;
+	for (u32 i = 0, total = ka->LL_PartBlendsCount(0); i < total; i++)
+	{
+		const CBlend* B = ka->LL_PartBlend(0, i);
+		if (B != nullptr && B->channel == channel && B->blend_state() != CBlend::eFREE_SLOT)
+		{
+			++count;
+		}
+	}
+
+	return count;
+}
+
 static void HudOverlayHandRelative(IKinematicsAnimated* Model, u16 Ancor, u16 Wrist, const Fmatrix& Base, Fmatrix& Result)
 {
 	const auto Relative = [&](MotionID Motion, float Time, Fmatrix& Out)
@@ -1490,7 +1506,16 @@ void player_hud::HandsIkSprint(SHandsIkFrame& F)
 	F.SprintLeft = sprint_hands && F.HasLeft && !Sprint.LeftFree && SHudSprint::BaseTransform(m_model, Ik.LeftIkChain[2], F.SprintLeftBase);
 
 	const MotionID sprint_motion = sprint_layer > 0.f && Sprint.Enabled(m_model, m_attached_items[0]) ? hud_dominant_motion(m_model, LAYER_ADDITIVE_CHANNEL) : MotionID();
-	F.SprintLayerRight = sprint_motion.valid() && F.HasRight && !F.AncorInRightHand && RetargetHandTarget(F.Ancor, Ik.RightIkChain[2], sprint_motion, LAYER_ADDITIVE_CHANNEL, Sprint.ReferenceMotion, F.SprintRightLayer, hud_smooth(sprint_layer) * Sprint.Fade);
+	if (sprint_layer <= 0.f && F.HasRight && !F.AncorInRightHand)
+	{
+		Sprint.RightGrip.mul_43(Fmatrix().invert(F.Model->LL_GetTransform(F.Ancor)), F.Model->LL_GetTransform(Ik.RightIkChain[2]));
+	}
+
+	F.SprintLayerRight = sprint_motion.valid() && F.HasRight && !F.AncorInRightHand;
+	if (F.SprintLayerRight)
+	{
+		F.SprintRightLayer = Sprint.RightGrip;
+	}
 	HandsIkSprintLeft(F, sprint_motion, sprint_layer);
 	F.SprintLayer = sprint_layer;
 	Sprint.SmoothLayer(F);
@@ -3549,7 +3574,8 @@ namespace PlayerHudIK
 			Accrue = 1.f / std::max(BlendIn, MinBlendTime);
 		}
 
-		const bool Inertial = (Inertialize || Fade < 1.f) && CCameraRig::HudInertialization() > 0.f;
+		const bool Crowded = hud_channel_blends(Model, LAYER_ADDITIVE_CHANNEL) > SprintMaxBlends;
+		const bool Inertial = (Inertialize || Fade < 1.f || Crowded) && CCameraRig::HudInertialization() > 0.f;
 		Fade = 1.f;
 		for (u16 Part = 0, Count = Model->partitions().count(); Part < Count; ++Part)
 		{
@@ -3557,6 +3583,10 @@ namespace PlayerHudIK
 			{
 				LayerSeam = true;
 				Model->LL_InertializePart(Part, Current->SprintLayerBlend(), LAYER_ADDITIVE_CHANNEL);
+				Model->LL_CloseCycle(Part, 1 << LAYER_ADDITIVE_CHANNEL);
+			}
+			else if (Crowded)
+			{
 				Model->LL_CloseCycle(Part, 1 << LAYER_ADDITIVE_CHANNEL);
 			}
 			else
@@ -3997,7 +4027,7 @@ namespace PlayerHudIK
 			return;
 		}
 
-		if (Starting && Play(Model, Layered, LoopMotion, true, 0.f, 1.f, true))
+		if (Starting && Play(Model, Layered, LoopMotion, true, 0.f, 1.f, false))
 		{
 			Stage = EHudSprintStage::Loop;
 			return;
