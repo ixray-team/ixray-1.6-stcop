@@ -126,6 +126,19 @@ function opt_video_adv:InitControls(x, y, xml, handler)
 	handler:addCheck(self, mode_4, "ui_mm_hashed_alpha_test", "r4_hashed_alpha_test", system_depends.sdSystemRestart, "hashedAlpha")
 	
 	handler:addComboBox(self, typeAAPrec, "ui_mm_supersample", "r_aa", 4, false, system_depends.sdNothing)
+
+	handler:addComboBox(self, mode_4, "ui_mm_r4_framegen", "r4_framegen", 4, false, system_depends.sdSystemRestart, "frameGen")
+	handler:AddCallback("frameGen", ui_events.LIST_ITEM_SELECT, reloadControls, nil)
+
+	local frameGenMultPrec = function(id)
+		if mode_4(id) then
+			return handler:GetComboBox("frameGen"):CurrentID() > 1
+		end
+		return false
+	end
+
+	handler:addComboBox(self, frameGenMultPrec, "ui_mm_r4_framegen_mult", "r4_framegen_mult", 3, false, system_depends.sdNothing, "frameGenMult")
+	handler:addComboBox(self, mode_4, "ui_mm_r4_low_latency", "r4_low_latency", 3, false, system_depends.sdNothing)
 	
 	-----------------------------------------------------------------------------
 	-----------------------------------------------------------------------------

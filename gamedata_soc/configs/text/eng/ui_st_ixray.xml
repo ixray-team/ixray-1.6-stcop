@@ -1029,4 +1029,37 @@
 	<string id="procedural">
 		<text>Procedural</text>
 	</string>
+	<string id="ui_mm_r4_framegen">
+		<text>Frame Generation</text>
+	</string>
+	<string id="st_fg_fsr">
+		<text>FSR</text>
+	</string>
+	<string id="st_fg_dlss">
+		<text>DLSS</text>
+	</string>
+	<string id="st_fg_auto">
+		<text>Auto</text>
+	</string>
+	<string id="ui_mm_r4_framegen_mult">
+		<text>Frame Generation Multiplier</text>
+	</string>
+	<string id="st_fg_mult_2x">
+		<text>2x</text>
+	</string>
+	<string id="st_fg_mult_3x">
+		<text>3x</text>
+	</string>
+	<string id="st_fg_mult_4x">
+		<text>4x</text>
+	</string>
+	<string id="ui_mm_r4_low_latency">
+		<text>Low Latency</text>
+	</string>
+	<string id="st_ll_on">
+		<text>On</text>
+	</string>
+	<string id="st_ll_boost">
+		<text>On + Boost</text>
+	</string>
 </string_table>

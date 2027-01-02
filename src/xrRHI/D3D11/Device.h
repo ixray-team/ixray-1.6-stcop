@@ -4,9 +4,14 @@
 #include "../RHI.h"
 #ifdef IXR_WINDOWS
 #	include <wrl/client.h>
+#	include "LowLatencyManager.h"
 #endif
 #include "DX11Texture.h"
 #include "DX11Buffer.h"
+
+#ifdef IXR_WINDOWS
+class DX12PresentBridge;
+#endif
 
 class InternalDevice11:
 	public IRHIDevice
@@ -22,7 +27,13 @@ public:
 	virtual void ClearTarget(void* Target, const float* Color) override;
 	virtual void ClearDepthStencil(IRHIDepthStencilView* View, ERHI_CLEAR_TARGET TargetFlags, float Depth, u8 Stencil) override;
 	virtual void GenerateMips(IRHIShaderResourceView* SRV) override;
+	virtual void MarkSimulationStart() override;
+	virtual void MarkSimulationEnd() override;
+	virtual void MarkRenderSubmitStart() override;
+	virtual void MarkRenderSubmitEnd() override;
 	virtual void Present() override;
+	virtual void SubmitFrameGenInputs(const RHIFrameGenFrame& Frame) override;
+	virtual RHIFrameGenStatus GetFrameGenStatus() const override;
 
 	virtual IRHITextureFactory* GetTextureFactory() override;
 	virtual void SetTextureFactory(IRHITextureFactory* factory) override;
@@ -91,6 +102,8 @@ private:
 	void UpdateFrameLatency();
 	u32 LastFrameLatencyRequest = 0;
 	xr_optional<UINT> DefaultFrameLatency;
+	DX12PresentBridge* FrameGenBridge = nullptr;
+	LowLatencyManager LowLatency;
 #endif
 
 	DX11TextureFactory* TextureFactory = nullptr;

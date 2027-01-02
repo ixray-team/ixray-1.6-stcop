@@ -31,8 +31,6 @@
 #include "RHIShaderResourceCache.h"
 #include "RHIStateManager.h"
 
-class CAMDAntiLag;
-
 enum
 {
 	rsFullscreen = (1ul << 0ul),
@@ -72,6 +70,10 @@ RHI_API void SetD3D11FrameLatency(u32 Limit);
 [[nodiscard]] RHI_API bool SetD3D11Fullscreen(bool Enabled);
 #endif
 
+extern RHI_API u32 ps_r4_framegen;
+extern RHI_API u32 ps_r4_framegen_mult;
+extern RHI_API u32 ps_r4_low_latency;
+
 class RHI_API CRHI final
 {
 public:
@@ -79,6 +81,12 @@ public:
 	~CRHI();
 
 	void BeginFrame();
+	void MarkSimulationStart();
+	void MarkSimulationEnd();
+	void MarkRenderSubmitStart();
+	void MarkRenderSubmitEnd();
+	void SubmitFrameGenInputs(const RHIFrameGenFrame& Frame);
+	RHIFrameGenStatus GetFrameGenStatus() const;
 
 	// Drawing methods
 	void SetPrimitiveTopology(ERHI_PRIMITIVE_TOPOLOGY topology);
@@ -171,7 +179,6 @@ public:
 	
 	bool GPUStatsEnable = false;
 	IRHIGPU* DriverExt = nullptr;
-	CAMDAntiLag* DriverAntiLag = nullptr;
 
 private:
 	void* Shaders[RHI_SHADERS_TYPE_SIZE]{};
