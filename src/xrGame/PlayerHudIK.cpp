@@ -3868,10 +3868,6 @@ namespace PlayerHudIK
 				BeginLeftCancel();
 			}
 		}
-		else if (!Leaving && ToSafemode)
-		{
-			StopInertial(Model, Current->SprintLayerBlend());
-		}
 		else
 		{
 			Stop(Model, Current->SprintLayerBlend());
