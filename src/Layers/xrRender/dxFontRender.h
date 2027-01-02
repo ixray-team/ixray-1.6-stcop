@@ -28,6 +28,9 @@ public:
 	void RenderIcon(GamepadIcon icon);
 
 private:
+#ifdef XRRENDER_R4_EXPORTS
+	bool AlphaOnly = false;
+#endif
 	ref_shader				pShader;
 	ref_geom				pGeom;
 	ref_texture				pTexture;

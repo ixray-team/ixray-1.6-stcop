@@ -376,11 +376,10 @@ void CGameFont::Initialize2(const char* name, const char* shader, const char* st
 #endif
 	R_ASSERT2(TargetDemensionY <= TextureDimension, "Font too large, or dimension texture is too small");
 
-	pFontRender->CreateFontAtlas(TextureDimension, TargetDemensionY, textureName, FontBitmap.data());
-
-
 	FS.r_close(FontFile);
+	// Atlas format selection depends on the shader that will sample it.
 	pFontRender->Initialize(shader, textureName);
+	pFontRender->CreateFontAtlas(TextureDimension, TargetDemensionY, textureName, FontBitmap.data());
 }
 
 void CGameFont::OutSet(float x, float y)

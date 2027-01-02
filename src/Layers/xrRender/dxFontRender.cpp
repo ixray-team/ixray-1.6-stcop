@@ -15,6 +15,10 @@ dxFontRender::~dxFontRender() {
 }
 
 void dxFontRender::Initialize(const char* cShader, const char* cTexture) {
+#ifdef XRRENDER_R4_EXPORTS
+	// hud_font replaces RGB with vertex color. hud_font2 also reads atlas RGB.
+	AlphaOnly = cShader && xr_string_view(cShader) == "hud\\font";
+#endif
 	if(pTexture._get() == nullptr) {
 		pTexture.create(cTexture);
 	}
@@ -67,6 +71,33 @@ void dxFontRender::CreateFontAtlas(u32 width, u32 height, const char* name, void
 	RHISubResource FontData;
 	FontData.Data = bitmap;
 	FontData.DataSize = width * 4;
+
+#ifdef XRRENDER_R4_EXPORTS
+	xr_vector<u8> Coverage;
+	constexpr u32 Required = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
+	u32 Support = 0;
+	if (AlphaOnly && SUCCEEDED(RDevice->CheckFormatSupport(DXGI_FORMAT_A8_UNORM, &Support)) && (Support & Required) == Required)
+	{
+		const auto* Pixels = static_cast<const u32*>(bitmap);
+		Coverage.resize(size_t(width) * height);
+		size_t Index = 0;
+		for (; Index < Coverage.size(); ++Index)
+		{
+			const u32 Alpha = Pixels[Index] >> 24;
+			if (Pixels[Index] != Alpha * 0x01010101u)
+			{
+				break;
+			}
+			Coverage[Index] = u8(Alpha);
+		}
+		if (Index == Coverage.size())
+		{
+			rhiDesc.Format = ERHI_FORMAT::A8_UNORM;
+			FontData.Data = Coverage.data();
+			FontData.DataSize = width;
+		}
+	}
+#endif
 
 	IRHISurface* rhiSurface = GRHI->CreateTexture2D(rhiDesc, FontData);
 	if (!rhiSurface)
