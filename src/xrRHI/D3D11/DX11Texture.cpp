@@ -193,24 +193,18 @@ void* DX11Surface::GetRawTexture()
 
 void DX11Surface::AddRef()
 {
-	if (Resource) Resource->AddRef();
+	References.fetch_add(1, std::memory_order_relaxed);
 }
 
 u32 DX11Surface::Release()
 {
-	if (Resource)
+	// Command lists can retain the native texture long after the last RHI owner.
+	const u32 Remaining = References.fetch_sub(1, std::memory_order_acq_rel) - 1;
+	if (Remaining == 0)
 	{
-		u32 Counter = Resource->Release();
-		if (Counter == 0)
-		{
-			Resource = nullptr;
-			xr_delete(this);
-		}
-
-		return Counter;
+		xr_delete(this);
 	}
-
-	return 0;
+	return Remaining;
 }
 
 u32 DX11Surface::GetWidth() const
@@ -350,11 +344,22 @@ void DX11Surface::Unlock()
 DX11ShaderResourceView::DX11ShaderResourceView(ID3D11ShaderResourceView* srv, IRHISurface* surface)
 	: SRV(srv), Surface(surface)
 {
+	if (Surface)
+	{
+		Surface->AddRef();
+	}
 }
 
 DX11ShaderResourceView::~DX11ShaderResourceView()
 {
-	if (SRV) SRV->Release();
+	if (SRV)
+	{
+		SRV->Release();
+	}
+	if (Surface)
+	{
+		Surface->Release();
+	}
 }
 
 void* DX11ShaderResourceView::GetRawSRV()

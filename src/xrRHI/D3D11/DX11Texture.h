@@ -6,6 +6,7 @@ class DX11Surface :
     public IRHISurface
 {
 private:
+	xr_atomic_u32 References{1};
     ID3D11Texture2D* Texture2D = nullptr;
     ID3D11Texture3D* Texture3D = nullptr;
     ID3D11Texture1D* Texture1D = nullptr;
