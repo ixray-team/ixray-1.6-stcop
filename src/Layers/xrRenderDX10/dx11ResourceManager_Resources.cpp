@@ -680,7 +680,16 @@ CTexture* CResourceManager::_CreateTexture	(const char* _Name)
 		T->dwFlags			|=	xr_resource_flagged::RF_REGISTERED;
 		m_textures.insert	(std::make_pair(T->set_name(Name),T));
 		T->Preload			();
-		if (Device.b_is_Ready && !bDeferredLoad) T->Load();
+		if (Device.b_is_Ready && !bDeferredLoad)
+		{
+#ifdef XRRENDER_R4_EXPORTS
+			if (RImplementation.Streamer && RImplementation.Streamer->DeferLevelTexture(*T))
+			{
+				return T;
+			}
+#endif
+			T->Load();
+		}
 		return		T;
 	}
 }

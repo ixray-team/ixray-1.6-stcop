@@ -46,6 +46,9 @@ CTexture::~CTexture()
 
 void CTexture::surface_set(IRHISurface* surf)
 {
+#ifdef XRRENDER_R4_EXPORTS
+	Stream.reset();
+#endif
 	if (surf)			surf->AddRef();
 	_RELEASE(pSurface);
 	_RELEASE(m_pSRView);
@@ -139,6 +142,9 @@ void CTexture::SetSurfaceFromTexture(CTexture* Source)
 		return;
 	}
 
+#ifdef XRRENDER_R4_EXPORTS
+	Stream.reset();
+#endif
 	// Retain the source's view instead of recreating one for the same texture each frame.
 	if (Surface)
 	{
@@ -529,7 +535,9 @@ void CTexture::Load()
 		// Normal texture
 		const char* FileName = DEV->ResolveTexture(*cName);
 		u32	mem = 0;
-#ifdef USE_DX11
+#ifdef XRRENDER_R4_EXPORTS
+		pSurface = ::RImplementation.texture_load(FileName, mem, true, this);
+#elif defined(USE_DX11)
 		pSurface = ::RImplementation.texture_load(FileName, mem, true);
 #else
 		IDirect3DBaseTexture9* baseTexture = ::RImplementation.texture_load(FileName, mem);
@@ -558,8 +566,11 @@ void CTexture::Load()
 		// Calc memory usage and preload into vid-mem
 		if (pSurface)
 		{
+#ifdef XRRENDER_R4_EXPORTS
+			flags.MemoryUsage = Stream ? Stream->Bytes[Stream->Resident] : mem;
+#else
 			flags.MemoryUsage = mem;
-
+#endif
 			if (bCreateView)
 			{
 				m_pSRView = GRHI->CreateShaderResourceView(pSurface, nullptr);
@@ -573,6 +584,10 @@ void CTexture::Load()
 void CTexture::Unload()
 {
 	if (!can_unload) return;
+#ifdef XRRENDER_R4_EXPORTS
+	Stream.reset();
+	flags.MemoryUsage = 0;
+#endif
 	flags.bLoaded = false;
 	flags.bLoadedAsStaging = false;
 

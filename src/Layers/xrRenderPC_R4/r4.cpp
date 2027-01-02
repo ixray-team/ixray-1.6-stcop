@@ -363,6 +363,7 @@ void CRender::create()
 void CRender::destroy() 
 {
 	ResetSceneCapture();
+	Streamer.reset();
 	ResetSunShadowCache();
 	m_bMakeAsyncSS = false;
 	FluidManager.Destroy();
@@ -381,6 +382,10 @@ void CRender::destroy()
 
 void CRender::reset_begin() {
 	ResetSceneCapture();
+	if (Streamer)
+	{
+		Streamer->Cancel();
+	}
 	ResetSunShadowCache();
 	// Update incremental shadowmap-visibility solver
 	// BUG-ID: 10646

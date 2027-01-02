@@ -15,6 +15,7 @@
 
 #include "SMAP_Allocator.h"
 #include "StaticSceneCapture.h"
+#include "TextureStreamer.h"
 #include "SpotShadowRecording.h"
 #include "../xrRender/Light_DB.h"
 #include "../xrRender/LightTrack.h"
@@ -97,6 +98,7 @@ public:
 	xr_vector<dxRender_Visual*>									Visuals;
 	CPSLibrary													PSLibrary;
 
+	xr_unique_ptr<TextureStreamer> Streamer;
 	CDetailManager*												Details;
 	CModelPool*													Models;
 	CWallmarksEngine*											Wallmarks;
@@ -353,7 +355,7 @@ public:
 	IRHISurface* load_texture(const char*	fname, u32& msize, bool bStaging = false) override;
 	bool get_texture_metadata(const char* absolute_path, RHITextureMetadata* p_data) override;
 
-	IRHISurface* texture_load(const char*	fname, u32& msize, bool bStaging = false);
+	IRHISurface* texture_load(const char* fname, u32& msize, bool bStaging = false, CTexture* Owner = nullptr);
 
 	virtual HRESULT					shader_compile			(
 		const char*							name,

@@ -143,6 +143,13 @@ void CDetail::Load(IReader* S)
 	S->r_stringZ(fnT, sizeof(fnT));
 
 	shader.create(fnS, fnT);
+#ifdef XRRENDER_R4_EXPORTS
+	if (shader)
+	{
+		// Pin every binding, even if another level material shares this atlas.
+		TextureStreamer::PinDetails(*shader);
+	}
+#endif
 
 	// Params
 	m_Flags.assign(S->r_u32());

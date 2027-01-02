@@ -597,6 +597,12 @@ void CResourceManager::ReloadTextures()
 void CResourceManager::ReloadTextures(const TextureMap* Previous)
 {
 	PROF_EVENT("CResourceManager::ReloadTextures");
+#ifdef XRRENDER_R4_EXPORTS
+	if (RImplementation.Streamer)
+	{
+		RImplementation.Streamer->Cancel();
+	}
+#endif
 	xrCriticalSectionGuard Guard(creationGuard);
 	xr_vector<CTexture*> Reloadable;
 	Reloadable.reserve(m_textures.size());

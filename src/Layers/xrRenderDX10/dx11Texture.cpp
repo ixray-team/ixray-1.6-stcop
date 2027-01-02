@@ -145,7 +145,11 @@ bool CRender::get_texture_metadata(const char* absolute_path, RHITextureMetadata
 	return status;
 }
 
+#ifdef XRRENDER_R4_EXPORTS
+IRHISurface* CRender::texture_load(const char* fRName, u32& ret_msize, bool bStaging, CTexture* Owner)
+#else
 IRHISurface* CRender::texture_load(const char* fRName, u32& ret_msize, bool bStaging)
+#endif
 {
 	// Moved here just to avoid warning
 	TexMetadata imageInfo{};
@@ -332,6 +336,16 @@ _DDS_2D:
 		_strlwr(fn);
 
 		img_loaded_lod = get_texture_load_lod(fn, imageInfo.width, imageInfo.height);
+#ifdef XRRENDER_R4_EXPORTS
+		if (Owner && (RImplementation.Streamer || g_TextureStreaming) && !bStaging && imageInfo.arraySize == 1 && DirectX::IsCompressed(imageInfo.format) && textureFlag == DDS_FLAGS_NONE)
+		{
+			if (auto* Surface = TextureStreamer::Load(*Owner, fn, *reader, img_loaded_lod, ret_msize))
+			{
+				FS.r_close(reader);
+				return Surface;
+			}
+		}
+#endif
 
 		HRESULT hr = LoadFromDDSMemory(reader->pointer(), reader->length(), textureFlag, &imageInfo, scratchImage);
 		if (FAILED(hr))

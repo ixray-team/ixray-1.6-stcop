@@ -678,6 +678,11 @@ void CRender::Render()
 		return;
 	}
 
+	if (Streamer)
+	{
+		Streamer->Update();
+	}
+
 	RImplementation.o.distortion = false;
 	BeginSunShadowFrame();
 	const bool DrawSun = PrepareSunShadows();

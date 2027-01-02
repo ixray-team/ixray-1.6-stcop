@@ -4,6 +4,9 @@
 
 class ENGINE_API CAviPlayerCustom;
 class CTheoraSurface;
+#ifdef XRRENDER_R4_EXPORTS
+struct StreamedTexture;
+#endif
 
 class ECORE_API CTexture : public xr_resource_named
 {
@@ -97,6 +100,12 @@ public:
 	bool CanReloadFromFile();
 
 private:
+#ifdef XRRENDER_R4_EXPORTS
+	friend class TextureStreamer;
+	xr_shared_ptr<StreamedTexture> Stream;
+	bool StreamWorld = false;
+	bool StreamPinned = false;
+#endif
 	IRHIShaderResourceView* m_pSRView;
 	// Surface handed in through surface_set, there is no file behind it
 	bool IsExternalSurface = false;

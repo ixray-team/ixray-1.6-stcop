@@ -727,6 +727,27 @@ int g_CameraStaticDrawProfile = 0;
 int g_SpotShadowOpaqueProfile = 0;
 #endif
 
+class TextureStreamStats final : public IConsole_Command
+{
+public:
+	explicit TextureStreamStats(const char* Name) : IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char*) override
+	{
+		if (RImplementation.Streamer)
+		{
+			RImplementation.Streamer->Dump();
+		}
+		else
+		{
+			Msg("* R4 texture streaming inactive (requires r4_texture_streaming 1 and r__no_ram_textures on at level load)");
+		}
+	}
+};
+
 class SunShadowCacheStats final : public IConsole_Command
 {
 public:
@@ -761,6 +782,11 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "render.experemental.target_res", &TextureTargetResolution, 256, D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION);
 	CMD1(CCC_DxgiFrameLatency, "r4_dxgi_frame_latency");
 #endif
+	CMD4(CCC_Integer, "r4_texture_streaming", &g_TextureStreaming, 0, 1);
+	CMD4(CCC_Integer, "r4_texture_stream_budget", &g_TextureStreamBudget, 0, 65536);
+	CMD4(CCC_Integer, "r4_texture_stream_upload", &g_TextureStreamUpload, 1, 256);
+	CMD4(CCC_Float, "r4_texture_stream_bias", &g_TextureStreamBias, -2.f, 2.f);
+	CMD1(TextureStreamStats, "r4_texture_stream_stats");
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
 	CMD4(CCC_Integer, "r4_sun_shadow_recording", &g_SunShadowRecording, 0, 1);

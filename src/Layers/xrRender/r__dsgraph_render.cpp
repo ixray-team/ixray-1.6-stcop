@@ -41,6 +41,26 @@ static ICF float CalcGeometryLod(float Ssa, float Start, float End)
 	return _sqrt(clampr((Ssa - End) / (Start - End), 0.f, 1.f));
 }
 
+#ifdef XRRENDER_R4_EXPORTS
+namespace
+{
+	void ObserveStaticTextures(STextureList* Textures, const mapNormalItems& Items)
+	{
+		if (!RImplementation.Streamer || RImplementation.phase != CRender::PHASE_NORMAL || SubspaceCapture::IsDrawing())
+		{
+			return;
+		}
+		// X-Ray stores R / distance^2, so sqrt(SSA * R) gives R / distance.
+		float Maximum = 0.f;
+		for (const auto& Item : Items)
+		{
+			Maximum = std::max(Maximum, Item.ssa * Item.R);
+		}
+		RImplementation.Streamer->Observe(Textures, std::sqrt(Maximum));
+	}
+}
+#endif
+
 ICF float calcLOD	(float ssa/*fDistSq*/, float R)
 {
 	return CalcGeometryLod(ssa, r_ssaGLOD_start, r_ssaGLOD_end);
@@ -563,6 +583,9 @@ void CameraStaticDraws::DrawGroups(bool UsePreparedLod) const
 			RImplementation.apply_lmaterial(Group.BaseTextureStage);
 		}
 		const auto& Items = *Group.Items;
+#ifdef XRRENDER_R4_EXPORTS
+		ObserveStaticTextures(Group.Textures, Items);
+#endif
 		if (Group.PackedMeshes && Items.size() > 1 && !RCache.LOD.c_LOD)
 		{
 			const auto Timer = Profile.Measure(PreparedStage::Packed);
@@ -838,6 +861,9 @@ void R_dsgraph_structure::DrawStaticPasses(mapNormalPasses_T& Passes, bool Clear
 										RImplementation.apply_lmaterial		();
 	
 										mapNormalItems&				items	= Ntex.val;
+#ifdef XRRENDER_R4_EXPORTS
+										ObserveStaticTextures(Ntex.key, items);
+#endif
 #if RENDER == R_R1 || RENDER == R_R2
 										if (BatchMu && items.size() > 1 && DrawMuBatches(items))
 										{
@@ -952,6 +978,9 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 									auto& visuals = items.visuals;
 									if(!visuals.empty())
 									{
+#ifdef XRRENDER_R4_EXPORTS
+										float Maximum = 0.f;
+#endif
 										for (_MatrixItem& Ni : visuals)
 										{
 #if RENDER == R_R4
@@ -974,7 +1003,11 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 											RImplementation.apply_lmaterial();
 	
 #if RENDER == R_R4
-											float LOD = calcLOD(Ni.ssa, SubspaceCapture::GetDrawRadius(*Ni.pVisual));
+											const float Radius = SubspaceCapture::GetDrawRadius(*Ni.pVisual);
+#ifdef XRRENDER_R4_EXPORTS
+											Maximum = std::max(Maximum, Ni.ssa * Radius);
+#endif
+											float LOD = calcLOD(Ni.ssa, Radius);
 #else
 											float LOD = calcLOD(Ni.ssa, Ni.pVisual->vis.sphere.R);
 #endif
@@ -987,7 +1020,17 @@ void R_dsgraph_structure::DrawMatrixPasses(u32 Priority, bool Clear, const xr_ha
 											xr_scope_exit RestoreLayoutDraw([&] { RCache.SetInputLayoutDraw(PreviousLayoutDraw); });
 #endif
 											Ni.pVisual->Render(LOD);
-										}if (Clear)items.visuals.clear();
+										}
+#ifdef XRRENDER_R4_EXPORTS
+										if (RImplementation.Streamer && !SubspaceCapture::IsDrawing())
+										{
+											RImplementation.Streamer->Observe(Ntex.key, std::sqrt(Maximum));
+										}
+#endif
+										if (Clear)
+										{
+											items.visuals.clear();
+										}
 										continue;
 									}
 	
@@ -1071,7 +1114,7 @@ ICF dxRender_Visual* BindSortedNode(mapSorted_Node& N, bool emissive)
 	return V;
 }
 
-ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
+ICF void RenderNode(mapSorted_Node& N, bool emissive = false, [[maybe_unused]] bool Hud = false)
 {
 	dxRender_Visual* V = BindSortedNode(N, emissive);
 	if (!V)
@@ -1092,6 +1135,12 @@ ICF void RenderNode(mapSorted_Node& N, bool emissive = false)
 	// Icons are close-ups: always draw progressive meshes at full detail.
 #if RENDER == R_R4
 	const float Radius = SubspaceCapture::GetDrawRadius(*V);
+#ifdef XRRENDER_R4_EXPORTS
+	if (RImplementation.Streamer && !SubspaceCapture::IsDrawing() && !N.val.se->passes.empty() && N.val.se->passes[0])
+	{
+		RImplementation.Streamer->Observe(N.val.se->passes[0]->T._get(), std::sqrt(std::max(0.f, N.val.ssa * Radius)), Hud);
+	}
+#endif
 #else
 	const float Radius = V->vis.sphere.R;
 #endif
@@ -1225,11 +1274,16 @@ ICF void sorted_L1(mapSorted_Node* N)
 	RenderNode(*N);
 }
 
-ICF void RenderMap(mapSorted_T& Map, bool emissive = false)
+ICF void RenderHudNode(mapSorted_Node* Node)
+{
+	RenderNode(*Node, false, true);
+}
+
+ICF void RenderMap(mapSorted_T& Map, bool emissive = false, bool Hud = false)
 {
 	for (auto& Node : Map)
 	{
-		RenderNode(Node, emissive);
+		RenderNode(Node, emissive, Hud);
 	}
 
 	Map.clear();
@@ -1266,7 +1320,7 @@ void R_dsgraph_structure::r_dsgraph_render_hud()
 			InspectSurfaceItem(*SurfaceCapture, Node.val, true);
 		}
 	}
-	RenderMap(mapHUD);
+	RenderMap(mapHUD, false, true);
 
 #if	RENDER==R_R1
 	if (g_hud && g_hud->RenderActiveItemUIQuery())
@@ -1333,7 +1387,7 @@ void R_dsgraph_structure::r_dsgraph_render_sorted_hud()
 #ifdef USE_DX11
 	auto velocity_target = RCache.get_RT(1);
 	RCache.set_RT(nullptr, 1);
-	RenderMap(mapHUDEmissive, true);
+	RenderMap(mapHUDEmissive, true, true);
 	RCache.set_RT(velocity_target, 1);
 
 	if (g_hud && g_hud->RenderActiveItemUIQuery())
@@ -1342,7 +1396,7 @@ void R_dsgraph_structure::r_dsgraph_render_sorted_hud()
 	}
 #endif
 
-	mapHUDSorted.traverseRL(sorted_L1);
+	mapHUDSorted.traverseRL(RenderHudNode);
 	mapHUDSorted.clear();
 }
 

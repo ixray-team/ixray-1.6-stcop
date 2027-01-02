@@ -55,7 +55,13 @@ void CRender::level_Load(IReader* fs)
 
 	// Begin
 	pApp->LoadBegin					();
-	dxRenderDeviceRender::Instance().Resources->DeferredLoad(ps_r__common_flags.test(RFLAG_DD_TEX_LOAD));
+	const bool Deferred = ps_r__common_flags.test(RFLAG_DD_TEX_LOAD);
+	if (g_TextureStreaming && !g_dedicated_server && ps_r__common_flags.test(RFLAG_NO_RAM_TEXTURES) &&
+		!(RDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
+	{
+		Streamer = xr_make_unique<TextureStreamer>();
+	}
+	dxRenderDeviceRender::Instance().Resources->DeferredLoad(Deferred);
 	IReader*						chunk;
 
 	// Shaders
@@ -154,6 +160,10 @@ void CRender::level_Load(IReader* fs)
 		g_pGamePersistent->SetLoadStageTitle("st_loading_details");
 		g_pGamePersistent->LoadTitle();
 		Details->Load				();
+		if (Streamer)
+		{
+			Streamer->RegisterLevel(Shaders);
+		}
 	}
 
 	// Sectors
@@ -222,6 +232,7 @@ void CRender::LoadPuddles()
 void CRender::level_Unload()
 {
 	ResetSceneCapture();
+	Streamer.reset();
 	ResetSunShadowCache();
 	if (0==g_pGameLevel)		return;
 	if (!b_loaded)				return;
