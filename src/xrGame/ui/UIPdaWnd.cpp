@@ -875,8 +875,8 @@ void CUIPdaWnd::Draw()
 
 void CUIPdaWnd::DrawHint()
 {
-	if (PdaSectionId::Equals(m_sActiveSection, PdaSectionId::Tasks)
-		|| PdaSectionId::Equals(m_sActiveSection, PdaSectionId::TaskList))
+	// ResolveNativeSubdialog can route the map tab to the tasks window.
+	if (pUITaskWnd && m_pActiveDialog == pUITaskWnd)
 	{
 		pUITaskWnd->DrawHint();
 	}
@@ -884,7 +884,7 @@ void CUIPdaWnd::DrawHint()
 	{
 		pUIEventsWnd->DrawHint();
 	}
-	else if (PdaSectionId::Equals(m_sActiveSection, PdaSectionId::Map))
+	else if (pUIMapWnd && m_pActiveDialog == pUIMapWnd)
 	{
 		pUIMapWnd->DrawHint();
 	}
@@ -1377,7 +1377,7 @@ void CUIPdaWnd::ReloadGamepadLegends()
 
 CUIPdaSpot* CUIPdaWnd::GetActiveUserSpotWnd()
 {
-	if (m_sActiveSection == "eptTasks")
+	if (pUITaskWnd && m_pActiveDialog == pUITaskWnd && pUITaskWnd->m_pMapWnd)
 	{
 		return pUITaskWnd->m_pMapWnd->m_UserSpotWnd;
 	}
@@ -1385,7 +1385,7 @@ CUIPdaSpot* CUIPdaWnd::GetActiveUserSpotWnd()
 	{
 		return pUIEventsWnd->m_UIMapWnd->m_UserSpotWnd;
 	}
-	else if (m_sActiveSection == "eptMap")
+	else if (pUIMapWnd && m_pActiveDialog == pUIMapWnd)
 	{
 		return pUIMapWnd->m_UserSpotWnd;
 	}
