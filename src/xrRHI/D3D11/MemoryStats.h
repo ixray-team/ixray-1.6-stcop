@@ -25,6 +25,8 @@ struct Totals
 };
 
 RHI_API Totals Query(Kind Group);
+RHI_API IRHIBuffer* CreateModelBuffer(ERHI_BUFFER_TYPE Type, const void* Data, u32 Bytes);
+RHI_API u64 DeferredModelBytes();
 RHI_API void TrackBuffer(ID3D11Buffer& Buffer, const D3D11_BUFFER_DESC& Desc);
 RHI_API void TrackRetiredTexture(ID3D11DeviceChild& Texture, u32 Bytes);
 RHI_API u32 SwapChainBuffers();

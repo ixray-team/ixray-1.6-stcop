@@ -12,6 +12,7 @@ struct Counter
 	std::atomic<u32> Count{0};
 };
 Counter Counters[u32(Kind::Count)]{};
+std::atomic<u64> DeferredBytes{0};
 
 // Native command lists can outlive RHI wrappers. Follow actual resource
 // lifetime without holding an extra reference to the resource itself.
@@ -73,6 +74,16 @@ void Track(ID3D11DeviceChild& Resource, Kind Group, u32 Bytes)
 	Resource.SetPrivateDataInterface(Key, Token);
 	Token->Release();
 }
+}
+
+IRHIBuffer* CreateModelBuffer(ERHI_BUFFER_TYPE Type, const void* Data, u32 Bytes)
+{
+	return new CD3D11Buffer(Type, Data, Bytes);
+}
+
+u64 DeferredModelBytes()
+{
+	return DeferredBytes.load(std::memory_order_relaxed);
 }
 
 Totals Query(Kind Group)
@@ -199,8 +210,23 @@ CD3D11Buffer::CD3D11Buffer() :
 	memset(&m_bufferDesc, 0, sizeof(m_bufferDesc));
 }
 
+CD3D11Buffer::CD3D11Buffer(ERHI_BUFFER_TYPE Type, const void* Data, u32 Bytes) : CD3D11Buffer()
+{
+	m_bufferDesc.Type = Type;
+	m_bufferDesc.Usage = ERHI_USAGE::USAGE_DEFAULT;
+	m_bufferDesc.Size = Bytes;
+	Initial.resize(Bytes);
+	memcpy(Initial.data(), Data, Bytes);
+	D3D11Memory::DeferredBytes.fetch_add(Bytes, std::memory_order_relaxed);
+	Deferred = true;
+}
+
 CD3D11Buffer::~CD3D11Buffer()
 {
+	if (!Initial.empty())
+	{
+		D3D11Memory::DeferredBytes.fetch_sub(Initial.size(), std::memory_order_relaxed);
+	}
 	if (m_pBuffer)
 	{
 		m_pBuffer->Release();
@@ -243,7 +269,7 @@ bool CD3D11Buffer::Map(ERHI_BUFFER_MAP MapType, u32 MapFlags, RHIMappedSubresour
 	R_ASSERT(pImmediateContext);
 
 	D3D11_MAPPED_SUBRESOURCE mappedSubresource = {};
-	HRESULT hr = pImmediateContext->Map(m_pBuffer, 0, GetD3D11Map(MapType), 0, &mappedSubresource);
+	HRESULT hr = pImmediateContext->Map(GetD3DObject(), 0, GetD3D11Map(MapType), 0, &mappedSubresource);
 	if (FAILED(hr))
 	{
 		Msg("! CD3D11Buffer::Map: Failed to map buffer. DirectX Error: %s", Debug.error2string(hr));
@@ -271,7 +297,7 @@ void CD3D11Buffer::UpdateSubresource(void* pData, u32 Size)
 	R_ASSERT(pImmediateContext);
 
 	D3D11_MAPPED_SUBRESOURCE mapped;
-	HRESULT hr = pImmediateContext->Map(m_pBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+	HRESULT hr = pImmediateContext->Map(GetD3DObject(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
 	R_ASSERT(SUCCEEDED(hr));
 
 	memcpy(mapped.pData, pData, Size);
@@ -281,6 +307,18 @@ void CD3D11Buffer::UpdateSubresource(void* pData, u32 Size)
 
 ID3D11Buffer* CD3D11Buffer::GetD3DObject()
 {
+	// A mesh can first be visited by a shadow recording worker.
+	if (Deferred)
+	{
+		std::call_once(Upload, [this]
+		{
+			RHIBufferSubresource Source{};
+			Source.pSysMem = Initial.data();
+			Create(m_bufferDesc, &Source);
+			D3D11Memory::DeferredBytes.fetch_sub(Initial.size(), std::memory_order_relaxed);
+			xr_vector<u8>().swap(Initial);
+		});
+	}
 	return m_pBuffer;
 }
 
@@ -289,7 +327,7 @@ void CD3D11Buffer::SetVertexBuffer(u32 StartSlot, const u32 Stride, const u32 Of
 	ID3D11DeviceContext* pImmediateContext = static_cast<ID3D11DeviceContext*>(GRHI->GetContext());
 	R_ASSERT(pImmediateContext);
 
-	ID3D11Buffer* pD3DBuffer = m_pBuffer;
+	ID3D11Buffer* pD3DBuffer = GetD3DObject();
 
 	const UINT uStrides = Stride;
 	const UINT uOffsets = Offset;
@@ -301,25 +339,22 @@ void CD3D11Buffer::SetIndexBuffer(bool Is32BitBuffer, u32 Offset)
 	ID3D11DeviceContext* pImmediateContext = static_cast<ID3D11DeviceContext*>(GRHI->GetContext());
 	R_ASSERT(pImmediateContext);
 
-	ID3D11Buffer* pD3DBuffer = m_pBuffer;
+	ID3D11Buffer* pD3DBuffer = GetD3DObject();
 	DXGI_FORMAT indicesFormat = Is32BitBuffer ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT;
 	pImmediateContext->IASetIndexBuffer(pD3DBuffer, indicesFormat, Offset);
 }
 
 void CD3D11Buffer::AddRef()
 {
-	m_pBuffer->AddRef();
+	References.fetch_add(1, std::memory_order_relaxed);
 }
 
 u32 CD3D11Buffer::Release()
 {
-	u32 RefCount = m_pBuffer->Release();
-
-	if (RefCount == 0)
+	const u32 Remaining = References.fetch_sub(1, std::memory_order_acq_rel) - 1;
+	if (!Remaining)
 	{
-		m_pBuffer = nullptr;
 		xr_delete(this);
 	}
-
-	return RefCount;
+	return Remaining;
 }

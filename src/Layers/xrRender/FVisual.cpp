@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#ifdef XRRENDER_R4_EXPORTS
+#include "../../xrRHI/D3D11/MemoryStats.h"
+#endif
 #include "../../xrEngine/Fmesh.h"
 #include "FVisual.h"
 
@@ -132,7 +135,16 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			u32 vStride = (u32)RHIUtils::Shader::ComputeVertexStride(dcl);
 
 			VERIFY(nullptr == p_rm_Vertices);
-			R_ASSERT(RHIUtils::CreateVertexBuffer(&p_rm_Vertices, data->pointer(), vCount * vStride));
+#ifdef XRRENDER_R4_EXPORTS
+			if ((RImplementation.Streamer || g_TextureStreaming) && !(RDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
+			{
+				p_rm_Vertices = D3D11Memory::CreateModelBuffer(ERHI_BUFFER_TYPE::VERTEX, data->pointer(), vCount * vStride);
+			}
+			else
+#endif
+			{
+				R_ASSERT(RHIUtils::CreateVertexBuffer(&p_rm_Vertices, data->pointer(), vCount * vStride));
+			}
 		}
 	}
 
@@ -163,7 +175,16 @@ void Fvisual::Load		(const char* N, IReader *data, u32 dwFlags)
 			dwPrimitives		= iCount/3;
 
 			VERIFY(nullptr == p_rm_Indices);
-			R_ASSERT(RHIUtils::CreateIndexBuffer(&p_rm_Indices, data->pointer(), iCount * 2, false, false));
+#ifdef XRRENDER_R4_EXPORTS
+			if ((RImplementation.Streamer || g_TextureStreaming) && !(RDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
+			{
+				p_rm_Indices = D3D11Memory::CreateModelBuffer(ERHI_BUFFER_TYPE::INDEX, data->pointer(), iCount * 2);
+			}
+			else
+#endif
+			{
+				R_ASSERT(RHIUtils::CreateIndexBuffer(&p_rm_Indices, data->pointer(), iCount * 2, false, false));
+			}
 		}
 	}
 

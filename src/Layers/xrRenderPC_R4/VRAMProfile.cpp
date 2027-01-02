@@ -218,7 +218,7 @@ public:
 		{
 			Msg("* [VRAM] extra=%s bytes=%llu count=%u MiB=%.2f", Name.c_str(), Group.Bytes, Group.Count, double(Group.Bytes) / 1048576.);
 		}
-
+		Msg("* [VRAM] deferred_model_cpu_bytes=%llu", D3D11Memory::DeferredModelBytes());
 		Msg("* [VRAM] tracked_bytes=%llu delta_MiB=%.2f small_surfaces=%u small_bytes=%llu", Accounted, (double(Memory.Usage) - Accounted) / 1048576., SmallCount, SmallBytes);
 		u32 Rank = 0;
 		for (const auto& Item : Items)

@@ -3,6 +3,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#ifdef XRRENDER_R4_EXPORTS
+#include "../../xrRHI/D3D11/MemoryStats.h"
+#endif
 
 
 #ifndef _EDITOR
@@ -911,7 +914,16 @@ ICF void _Load_hw_generic(CSkeletonX& V, void* _verts_, DeclT(&decl)[Size], Vert
 	for (u32 it = 0; it < V.vCount; it++, dst++, src++)
 		dst->quantize(src, Multiplier);
 
-	R_ASSERT(RHIUtils::CreateVertexBuffer(&V.p_rm_Vertices, dstOriginal, V.vCount * vStride));
+#ifdef XRRENDER_R4_EXPORTS
+	if ((RImplementation.Streamer || g_TextureStreaming) && !(RDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
+	{
+		V.p_rm_Vertices = D3D11Memory::CreateModelBuffer(ERHI_BUFFER_TYPE::VERTEX, dstOriginal, V.vCount * vStride);
+	}
+	else
+#endif
+	{
+		R_ASSERT(RHIUtils::CreateVertexBuffer(&V.p_rm_Vertices, dstOriginal, V.vCount * vStride));
+	}
 	xr_free(dstOriginal);
 	V.rm_geom.create(decl, Size, V.p_rm_Vertices, V.p_rm_Indices);
 }
