@@ -608,7 +608,6 @@ CRenderTarget::CRenderTarget()
 		rt_Generic.create(r2_RT_generic, get_target_width(), get_target_height(), ERHI_FORMAT::R16G16B16A16_FLOAT, 1, isUAV);
 
 		rt_BackbufferLUT.create(r2_RT_backbuffer_lut, get_target_width(), get_target_height(), ERHI_FORMAT::R10G10B10A2_UNORM);
-		rt_ui_pda.create(r_ui_pda, get_target_width(), get_target_height(), ERHI_FORMAT::R16G16B16A16_FLOAT);
 	}
 
 	rt_upscaled_depth.create(r2_RT_upscaled_depth, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16_FLOAT);
@@ -1301,4 +1300,25 @@ void CRenderTarget::copy_position()
 
 	GRHI->SetDepthStencilView(nullptr);
 	GRHI->CopySurface(rt_Position->pSurface, RDepth->GetSurface());
+}
+
+void CRenderTarget::PrepareItemUI(bool Required)
+{
+	const u32 Now = Device.dwTimeContinual;
+	if (Required)
+	{
+		LastItemUI = Now;
+		if (!rt_ui_pda)
+		{
+			rt_ui_pda.create(r_ui_pda, get_target_width(), get_target_height(), ERHI_FORMAT::R16G16B16A16_FLOAT);
+		}
+	}
+	else if (rt_ui_pda && Now - LastItemUI > 2000)
+	{
+		rt_ui_pda.destroy();
+	}
+	if (rt_ui_pda)
+	{
+		GRHI->ClearTarget(rt_ui_pda->pRT, ERTColor::Transparent);
+	}
 }

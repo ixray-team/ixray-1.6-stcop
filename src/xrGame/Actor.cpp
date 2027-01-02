@@ -2981,6 +2981,19 @@ void CActor::CollectShadowVisuals(const ShadowVisualSink& Submit)
 
 extern CUISequencer* g_tutorial;
 
+bool CActor::NeedsItemUI()
+{
+	auto* Animator = HudAnimator()->PdaAnimator();
+	if (Animator && Animator->IsActive())
+	{
+		return true;
+	}
+
+	auto* Item = inventory().ActiveItem();
+	auto* Weapon = Item ? Item->cast_weapon() : nullptr;
+	return Weapon && Weapon->ScopeEffectQuery();
+}
+
 void CActor::RenderItemUI()
 {
 	CHudPdaAnimator* pdaAnimator = HudAnimator()->PdaAnimator();

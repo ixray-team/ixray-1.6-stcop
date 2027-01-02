@@ -23,6 +23,7 @@ public:
 	virtual void UpdatePlayerHud() = 0;
 
 	virtual CCameraBase* cam_Active() { return nullptr; }
+	virtual bool NeedsItemUI() { return true; }
 };
 
 extern ENGINE_API IGame_Actor* GActorInterface;

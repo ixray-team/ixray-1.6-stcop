@@ -114,6 +114,8 @@ public:
 	ref_rt						rt_ui_pda;
 	ref_rt						rt_ui_depth;
 	ref_rt						rt_ui_color;
+	u32 LastItemUI = 0;
+	void PrepareItemUI(bool Required);
 
 	ref_rt						rt_upscaled_depth;
 	ref_rt						rt_upscaled_depth_old;

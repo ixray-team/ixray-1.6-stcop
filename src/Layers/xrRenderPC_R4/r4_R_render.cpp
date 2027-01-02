@@ -743,12 +743,12 @@ void CRender::Render()
 
 	Device.ScopePostprocessActive = false;
 	// Shared item UI is rendered once before any world or HUD passes.
-	GRHI->ClearTarget(Target->rt_ui_pda->pRT, ERTColor::Transparent);
-	if (GActorInterface)
+	const bool DrawItem = GActorInterface && GActorInterface->NeedsItemUI();
+	Target->PrepareItemUI(DrawItem);
+	if (DrawItem)
 	{
 		Target->u_setrt(Target->rt_ui_pda, 0, 0);
 		rmNormal();
-
 		GActorInterface->RenderItemUI();
 	}
 
