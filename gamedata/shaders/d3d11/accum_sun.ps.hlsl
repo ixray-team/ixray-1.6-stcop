@@ -60,7 +60,7 @@ float4 main(PSInput I) : SV_Target
 #ifdef USE_HUD_SHADOWS
 	if (SceneIsHud(O.Depth) && dot(Shadow.xxx, Light.xyz) > EPS)
 	{
-		Light *= RayTraceContactShadow(I.texcoord, O.PointHud, Ldynamic_dir.xyz);
+		Light *= RayTraceContactShadow(I.hpos.xy, I.texcoord, O.PointHud, Ldynamic_dir.xyz);
 	}
 #endif
 	

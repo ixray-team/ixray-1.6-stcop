@@ -98,7 +98,7 @@ float4 main(p_volume I, float4 pos2d : SV_POSITION) : SV_Target
 		[branch]
 		if (SceneIsHud(O.Depth) && dot(Lightmap.xyz, Light.xyz) > EPS_S)
 		{
-			Lightmap *= RayTraceContactShadow(I.tc.xy / I.tc.w, O.PointHud, LightDirection);
+			Lightmap *= RayTraceContactShadow(pos2d, I.tc.xy / I.tc.w, O.PointHud, LightDirection);
 		}
     #endif
 #endif
