@@ -7,6 +7,9 @@ extern int g_TextureStreaming;
 extern int g_TextureStreamBudget;
 extern int g_TextureStreamUpload;
 extern float g_TextureStreamBias;
+extern float g_TextureStreamAggression;
+extern float g_TextureStreamPrefetch;
+class dxRender_Visual;
 
 // One instance per successful DDS load. An outstanding request retains the
 // original instance so a reload can never publish into a different source.
@@ -29,7 +32,10 @@ struct StreamedTexture
 	u32 LastFine = 0;
 	u32 LastFailure = 0;
 	float Pixels = 0;
+	float Forecast = 0;
+	u32 LastForecast = 0;
 	bool Detail = false;
+	bool Predicted = false;
 	bool Visible = false;
 	bool UI = false;
 	u32 LastUI = 0;
@@ -71,6 +77,8 @@ private:
 	static NativeTexture Create(ID3D11Device& GraphicsDevice, const StreamedTexture& Source, u32 Mip, IReader& Reader);
 	void Track(CTexture& Texture);
 	void RegisterModels();
+	void IndexScene();
+	void Predict(u32 Now);
 	void Plan(u32 Now);
 	void Submit();
 	void Publish(u32 Now);
@@ -85,6 +93,10 @@ private:
 	xr_vector<Candidate> Pending;
 	xr_vector<Request> Batch;
 	size_t Published = 0;
+	xr_hash_map<u64, xr_vector<dxRender_Visual*>> Cells;
+	Fvector PreviousPosition{};
+	Fvector PreviousDirection{};
+	u32 Prefetched = 0;
 	u32 LastPlan = 0;
 	u64 Used = 0;
 	u64 Budget = 0;

@@ -13,6 +13,8 @@ int g_TextureStreaming = 0;
 int g_TextureStreamBudget = 0;
 int g_TextureStreamUpload = 16;
 float g_TextureStreamBias = 0.f;
+float g_TextureStreamAggression = 1.f;
+float g_TextureStreamPrefetch = 0.3f;
 
 namespace
 {
@@ -264,6 +266,7 @@ void TextureStreamer::RegisterLevel(const xr_vector<ref_shader>& Shaders)
 		}
 	}
 	Initial.clear();
+	IndexScene();
 }
 
 void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool Hud)
@@ -381,11 +384,110 @@ void TextureStreamer::Run(ID3D11Device& GraphicsDevice)
 	}
 }
 
+namespace
+{
+constexpr float CellSize = 24.f;
+
+int Cell(float Value)
+{
+	return iFloor(Value / CellSize);
+}
+
+u64 CellKey(int X, int Z)
+{
+	return (u64(u32(X)) << 32) | u32(Z);
+}
+} // namespace
+
+void TextureStreamer::IndexScene()
+{
+	for (auto* Visual : RImplementation.Visuals)
+	{
+		if (Visual && Visual->shader)
+		{
+			const auto& Sphere = Visual->vis.sphere;
+			if (Sphere.R > 0.f && Sphere.R < CellSize)
+			{
+				Cells[CellKey(Cell(Sphere.P.x), Cell(Sphere.P.z))].push_back(Visual);
+			}
+		}
+	}
+}
+
+void TextureStreamer::Predict(u32 Now)
+{
+	const auto& Position = Device.vCameraPosition;
+	const auto& Direction = Device.vCameraDirection;
+	Fvector Motion, Turn;
+	Motion.sub(Position, PreviousPosition);
+	Turn.sub(Direction, PreviousDirection);
+	PreviousPosition = Position;
+	PreviousDirection = Direction;
+	const float LookAhead = g_TextureStreamPrefetch;
+	if (!LookAhead || !LastPlan || Now == LastPlan || Now - LastPlan > 500 || Device.dwPrecacheFrame ||
+		Motion.square_magnitude() > 100.f || (Motion.square_magnitude() < 0.0025f && Turn.square_magnitude() < 0.0004f))
+	{
+		return;
+	}
+	PROF_EVENT("TextureStreamer::Predict");
+	const float Steps = std::min(4.f, LookAhead * 1000.f / float(Now - LastPlan));
+	Fvector Eye, Forward;
+	Eye.mad(Position, Motion, Steps);
+	Forward.mad(Direction, Turn, std::min(Steps, 1.f)).normalize_safe();
+	const int X = Cell(Eye.x);
+	const int Z = Cell(Eye.z);
+	for (int I = X - 1; I <= X + 1; ++I)
+	{
+		for (int J = Z - 1; J <= Z + 1; ++J)
+		{
+			const auto It = Cells.find(CellKey(I, J));
+			if (It == Cells.end())
+			{
+				continue;
+			}
+			for (const auto* Visual : It->second)
+			{
+				const auto& Sphere = Visual->vis.sphere;
+				Fvector Offset;
+				Offset.sub(Sphere.P, Eye);
+				const float Distance = Offset.magnitude();
+				if (Distance > CellSize || Offset.dotproduct(Forward) + Sphere.R < Distance * 0.8f || !Visual->shader)
+				{
+					continue;
+				}
+				const float Pixels = std::min(512.f, Projection * Sphere.R / std::max(Distance, 1.f));
+				if (Pixels <= 128.f)
+				{
+					continue;
+				}
+				const auto& Element = Visual->shader->E[0];
+				if (!Element || Element->passes.empty() || !Element->passes[0] || !Element->passes[0]->T)
+				{
+					continue;
+				}
+				for (const auto& [Slot, Texture] : *Element->passes[0]->T)
+				{
+					if (Texture && Texture->StreamWorld && Texture->Stream && !Texture->StreamPinned)
+					{
+						auto& Source = *Texture->Stream;
+						if (Source.Pixels == 0.f && !Source.Detail)
+						{
+							Source.Forecast = std::max(Source.Forecast, Pixels);
+							Source.LastForecast = Now;
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 void TextureStreamer::Plan(u32 Now)
 {
 	PROF_EVENT("TextureStreamer::Plan");
+	Predict(Now);
 	LastPlan = Now;
-	const u32 Retention = KeepFine;
+	const u32 Retention = u32(float(KeepFine) / g_TextureStreamAggression);
 	Pending.clear();
 	Used = 0;
 	Active = 0;
@@ -414,8 +516,10 @@ void TextureStreamer::Plan(u32 Now)
 
 		Source.UI = Source.UI && Now - Source.LastUI < KeepFine;
 		const float Demand = std::exchange(Source.Pixels, 0.f);
+		const float Forecast = std::exchange(Source.Forecast, 0.f);
 		Source.Visible = Demand > 0.f;
-		const float Pixels = Demand * Bias;
+		Source.Predicted = !Source.Visible && Forecast > 0.f;
+		const float Pixels = std::max(Demand, Forecast) * Bias;
 		const u32 Extent = std::max(Source.Width, Source.Height);
 		u32 Target = Source.Coarsest;
 		while (Target > Source.Finest && float(Extent >> Target) < Pixels)
@@ -432,7 +536,7 @@ void TextureStreamer::Plan(u32 Now)
 		{
 			Source.LastFine = Now;
 		}
-		if (Target > Source.Resident && Now - Source.LastSeen < Retention && Now - Source.LastFine < Retention)
+		if (Target > Source.Resident && ((Now - Source.LastSeen < Retention || Now - Source.LastForecast < Retention) && Now - Source.LastFine < Retention))
 		{
 			Target = Source.Resident;
 		}
@@ -458,6 +562,10 @@ void TextureStreamer::Plan(u32 Now)
 		if (Source.Visible || Source.UI)
 		{
 			Priority = Source.UI ? 131072.f : Pixels + 2.f;
+		}
+		else if (Source.Predicted)
+		{
+			Priority = 1.f + Forecast / 1024.f;
 		}
 		Pending.push_back({Texture._get(), Priority});
 	}
@@ -559,7 +667,7 @@ void TextureStreamer::Publish(u32 Now)
 		auto& Source = *Job.Source;
 		if (Owner.Stream != Job.Source || Owner.StreamPinned || !Owner.CanReloadFromFile() || !Owner.GetLoadedStaticView() ||
 			Job.Mip != Source.Desired || (Job.Mip > Source.Resident && !Source.Visible && Source.Pixels > 0.f) ||
-			(!Source.UI && Job.Mip < Source.Resident && Now - Source.LastSeen > KeepFine))
+			(!Source.UI && Job.Mip < Source.Resident && Now - Source.LastSeen > KeepFine && Now - Source.LastForecast > KeepFine))
 		{
 			continue;
 		}
@@ -579,6 +687,10 @@ void TextureStreamer::Publish(u32 Now)
 			const u32 Bytes = Source.Bytes[Job.Mip];
 			Owner.flags.MemoryUsage = Bytes;
 			Used = Used - Source.Bytes[Source.Resident] + Bytes;
+			if (Source.Predicted && Job.Mip < Source.Resident)
+			{
+				++Prefetched;
+			}
 			Source.Resident = Job.Mip;
 			Source.LastFailure = 0;
 			Uploaded += Bytes;
@@ -656,7 +768,7 @@ void TextureStreamer::Update()
 
 void TextureStreamer::Dump() const
 {
-	Msg("* R4 texture streaming: %u active / %zu tracked, %.1f / %.1f MiB, %zu pending, %zu in batch, %u swaps, %.1f MiB uploaded, %u failures",
+	Msg("* R4 texture streaming: %u active / %zu tracked, %.1f / %.1f MiB, %zu pending, %zu in batch, %u swaps, %.1f MiB uploaded, %u failures, %u prefetched",
 		Active,
 		Tracked.size(),
 		double(Used) / MiB,
@@ -665,5 +777,6 @@ void TextureStreamer::Dump() const
 		Batch.size() - Published,
 		Swaps,
 		double(Uploaded) / MiB,
-		Failures);
+		Failures,
+		Prefetched);
 }

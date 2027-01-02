@@ -786,6 +786,8 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "r4_texture_stream_budget", &g_TextureStreamBudget, 0, 65536);
 	CMD4(CCC_Integer, "r4_texture_stream_upload", &g_TextureStreamUpload, 1, 256);
 	CMD4(CCC_Float, "r4_texture_stream_bias", &g_TextureStreamBias, -2.f, 2.f);
+	CMD4(CCC_Float, "r4_texture_stream_aggression", &g_TextureStreamAggression, 0.25f, 4.f);
+	CMD4(CCC_Float, "r4_texture_stream_prefetch", &g_TextureStreamPrefetch, 0.f, 1.f);
 	CMD1(TextureStreamStats, "r4_texture_stream_stats");
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");
