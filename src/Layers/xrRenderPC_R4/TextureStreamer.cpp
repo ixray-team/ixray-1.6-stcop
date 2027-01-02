@@ -228,6 +228,35 @@ void TextureStreamer::Track(CTexture& Texture)
 	Tracked.emplace_back(&Texture);
 }
 
+void TextureStreamer::DumpDetails()
+{
+	if (!RImplementation.Details)
+	{
+		return;
+	}
+	xr_hash_set<CTexture*> Bindings;
+	for (const auto& Object : RImplementation.Details->objects)
+	{
+		if (Object.shader)
+		{
+			VisitBindings(*Object.shader, [&](CTexture& Texture, R_constant_table*, u32)
+			{
+				Bindings.insert(&Texture);
+			});
+		}
+	}
+	u64 Bytes = 0;
+	u32 Streaming = 0;
+	u32 Pinned = 0;
+	for (const auto* Texture : Bindings)
+	{
+		Bytes += Texture->flags.MemoryUsage;
+		Streaming += Texture->StreamWorld;
+		Pinned += Texture->StreamPinned;
+	}
+	Msg("* [autotest] R4 details=%zu pinned=%u streamed=%u texture_bytes=%llu", Bindings.size(), Pinned, Streaming, Bytes);
+}
+
 bool TextureStreamer::DeferLevelTexture(CTexture& Texture)
 {
 	// Delay only new immediate loads until level.details has pinned shared

@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../xrEngine/Autotest.h"
+#include "Platform/TextureBudget.h"
 #include "../xrRender/ResourceManager.h"
 
 #include "../../xrEngine/IGame_Persistent.h"
@@ -687,6 +689,22 @@ void CRender::Render()
 	if (VRAMProfileFrames && !Device.dwPrecacheFrame && --VRAMProfileFrames == 0)
 	{
 		dxRenderDeviceRender::Instance().Resources->DumpVRAM(FullVRAMProfile);
+	}
+
+	if (Autotest::Active() && Device.dwPrecacheFrame && Device.dwFrame % 10 == 0)
+	{
+		Msg("* [autotest] R4 precache=%u frame=%u local_bytes=%llu", Device.dwPrecacheFrame, Device.dwFrame, TextureBudget::Query(*RDevice).Usage);
+	}
+
+	if (Autotest::Active() && !Device.dwPrecacheFrame && Device.dwFrame % 60 == 0)
+	{
+		const auto Local = TextureBudget::Query(*RDevice, true);
+		Msg("* [autotest] R4 frame=%u time_ms=%u streaming=%u local_bytes=%llu budget_bytes=%llu nonlocal_bytes=%llu", Device.dwFrame, Device.dwTimeContinual, unsigned(Streamer != nullptr), Local.Usage, Local.Budget, Local.NonLocal);
+		TextureStreamer::DumpDetails();
+		if (Streamer)
+		{
+			Streamer->Dump();
+		}
 	}
 
 	RImplementation.o.distortion = false;

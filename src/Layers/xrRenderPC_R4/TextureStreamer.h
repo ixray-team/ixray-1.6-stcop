@@ -49,6 +49,7 @@ public:
 
 	static IRHISurface* Load(CTexture& Owner, const char* Path, IReader& Reader, int BaseLod, u32& Size);
 	static void PinDetails(const Shader& Material);
+	static void DumpDetails();
 	bool DeferLevelTexture(CTexture& Texture);
 	void RegisterLevel(const xr_vector<ref_shader>& Shaders);
 	void Observe(STextureList* Textures, float ProjectedSize, bool Hud = false);
