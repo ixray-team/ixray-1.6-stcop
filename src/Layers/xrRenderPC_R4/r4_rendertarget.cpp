@@ -593,7 +593,16 @@ CRenderTarget::CRenderTarget()
 
 		rt_Position.create(r2_RT_P, s_dwWidth, s_dwHeight, RDepth->GetSurface()->GetFormat());
 
-		rt_Back_Buffer_AA.create(r2_RT_backbuffer_AA, get_target_width(), get_target_height(), HDR_Format);
+		// Volumetric lighting, AA and motion blur finish before the final
+		// postprocess passes. Reuse their scratch target at native resolution.
+		if (s_dwWidth == get_target_width() && s_dwHeight == get_target_height())
+		{
+			rt_Back_Buffer_AA = rt_Generic_2;
+		}
+		else
+		{
+			rt_Back_Buffer_AA.create(r2_RT_backbuffer_AA, get_target_width(), get_target_height(), HDR_Format);
+		}
 		rt_Back_Buffer.create(r2_RT_backbuffer_final, get_target_width(), get_target_height(), HDR_Format);
 
 		rt_Generic.create(r2_RT_generic, get_target_width(), get_target_height(), ERHI_FORMAT::R16G16B16A16_FLOAT, 1, isUAV);
