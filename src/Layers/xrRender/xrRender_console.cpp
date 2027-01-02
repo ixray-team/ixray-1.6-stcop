@@ -727,6 +727,32 @@ int g_CameraStaticDrawProfile = 0;
 int g_SpotShadowOpaqueProfile = 0;
 #endif
 
+class VRAMProfile final : public IConsole_Command
+{
+public:
+	explicit VRAMProfile(const char* Name) : IConsole_Command(Name)
+	{
+		bEmptyArgsHandled = true;
+	}
+
+	void Execute(const char* Args) override
+	{
+		string16 Mode = {};
+		u32 Delay = 0;
+		if (Args && *Args)
+		{
+			const int Parsed = sscanf(Args, "%15s %u", Mode, &Delay);
+			if (Parsed < 1 || (xr_strcmp(Mode, "full") && xr_strcmp(Mode, "top")) || Delay > 1000000)
+			{
+				InvalidSyntax();
+				return;
+			}
+		}
+		RImplementation.FullVRAMProfile = xr_strcmp(Mode, "full") == 0;
+		RImplementation.VRAMProfileFrames = Delay + 1;
+	}
+};
+
 class TextureStreamStats final : public IConsole_Command
 {
 public:
@@ -788,6 +814,8 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Float, "r4_texture_stream_bias", &g_TextureStreamBias, -2.f, 2.f);
 	CMD4(CCC_Float, "r4_texture_stream_aggression", &g_TextureStreamAggression, 0.25f, 4.f);
 	CMD4(CCC_Float, "r4_texture_stream_prefetch", &g_TextureStreamPrefetch, 0.f, 1.f);
+	CMD4(CCC_Integer, "r4_vram_overlay", &g_VRAMOverlay, 0, 1);
+	CMD1(VRAMProfile, "r4_vram_profile");
 	CMD1(TextureStreamStats, "r4_texture_stream_stats");
 	CMD4(CCC_Integer, "r4_sun_shadow_cache", &g_SunShadowCacheMode, 0, 2);
 	CMD1(SunShadowCacheStats, "r4_sun_shadow_cache_stats");

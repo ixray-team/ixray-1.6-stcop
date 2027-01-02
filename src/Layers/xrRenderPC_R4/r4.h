@@ -99,6 +99,8 @@ public:
 	CPSLibrary													PSLibrary;
 
 	xr_unique_ptr<TextureStreamer> Streamer;
+	u32 VRAMProfileFrames = 0;
+	bool FullVRAMProfile = false;
 	CDetailManager*												Details;
 	CModelPool*													Models;
 	CWallmarksEngine*											Wallmarks;

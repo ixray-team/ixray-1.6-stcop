@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrRender/ResourceManager.h"
 
 #include "../../xrEngine/IGame_Persistent.h"
 #include "../xrRender/FBasicVisual.h"
@@ -681,6 +682,11 @@ void CRender::Render()
 	if (Streamer)
 	{
 		Streamer->Update();
+	}
+
+	if (VRAMProfileFrames && !Device.dwPrecacheFrame && --VRAMProfileFrames == 0)
+	{
+		dxRenderDeviceRender::Instance().Resources->DumpVRAM(FullVRAMProfile);
 	}
 
 	RImplementation.o.distortion = false;

@@ -367,6 +367,7 @@ CRenderTarget::CRenderTarget()
 		R_CHK(RDevice->CreateBlendState(&desc, &g_debug_blend_state));
 	}
 
+	dxRenderDeviceRender::Instance().Resources->SubscribeVRAM();
 	CImGuiManager::Instance().Subscribe("GraphicDebug", CImGuiManager::ERenderPriority::eMedium, [this]()
 	{
 		if (!Engine.External.EditorStates[static_cast<std::uint8_t>(EditorUI::Shaders)])
@@ -1238,6 +1239,7 @@ CRenderTarget::~CRenderTarget	()
 	g_XESSWrapper.Destroy();
 #endif
 
+	CImGuiManager::Instance().Unsubscribe("R4VRAM");
 	CImGuiManager::Instance().Unsubscribe("GraphicDebug");
 
 	if (g_debug_blend_state != nullptr) 

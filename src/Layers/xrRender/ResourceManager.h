@@ -123,6 +123,9 @@ private:
 public:
 #if RENDER == R_R4
 	friend class TextureStreamer;
+	void CaptureVRAM(class VRAMSnapshot& Snapshot);
+	void SubscribeVRAM();
+	void DumpVRAM(bool Full);
 	bool HasScopeMaskElements() const { return ScopeMaskElements.load(std::memory_order_acquire) != 0; }
 #endif
 	CTextureDescrMngr									m_textures_description;

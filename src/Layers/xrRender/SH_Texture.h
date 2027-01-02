@@ -112,6 +112,7 @@ public:
 private:
 #ifdef XRRENDER_R4_EXPORTS
 	friend class TextureStreamer;
+	friend class CResourceManager;
 	xr_shared_ptr<StreamedTexture> Stream;
 	bool StreamWorld = false;
 	bool StreamPinned = false;

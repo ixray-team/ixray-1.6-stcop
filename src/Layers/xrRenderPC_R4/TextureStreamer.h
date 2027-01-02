@@ -9,6 +9,7 @@ extern int g_TextureStreamUpload;
 extern float g_TextureStreamBias;
 extern float g_TextureStreamAggression;
 extern float g_TextureStreamPrefetch;
+extern int g_VRAMOverlay;
 class dxRender_Visual;
 
 // One instance per successful DDS load. An outstanding request retains the
