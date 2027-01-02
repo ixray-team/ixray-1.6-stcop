@@ -5,6 +5,8 @@
 #   include "../D3D11/Device.h"
 #endif
 
+RHI_API bool g_AMDAntiLag2Enabled = true;
+
 CAMDAntiLag::CAMDAntiLag()
 {
 	if (GRHI->APILevel != ERHI_API_LAYER::D3D11)
@@ -38,6 +40,6 @@ void CAMDAntiLag::Update()
 	}
 
 #ifdef IXR_WINDOWS
-	AMD::AntiLag2DX11::Update(&Context, true, 0);
+	AMD::AntiLag2DX11::Update(&Context, g_AMDAntiLag2Enabled, 0);
 #endif
 }
