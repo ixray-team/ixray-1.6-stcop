@@ -115,6 +115,8 @@ public:
 	ref_rt						rt_ui_depth;
 	ref_rt						rt_ui_color;
 	u32 LastItemUI = 0;
+	u32 LastLargeIcon = 0;
+	void EnsureIconTargets(u32 Width, u32 Height);
 	void PrepareItemUI(bool Required);
 
 	ref_rt						rt_upscaled_depth;

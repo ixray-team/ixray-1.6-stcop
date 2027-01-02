@@ -615,16 +615,27 @@ void CRender::RenderUI(Fcolor* color)
 	ps_r_taa_jitter.set(0, 0, -1);
 	ps_r_taa_jitter_full.set(ps_r_taa_jitter);
 
-	GRHI->ClearDepthStencil(Target->rt_ui_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
-	Target->u_setrt(Target->rt_ui_color, NULL, Target->rt_ui_depth->pZRT);
-
-	auto Scissor = UIRender->GetScissor();
-	Scissor.mul(2, 2);
-
-	UIRender->SetScissor(&Scissor);
-	rmNormal();
+	const auto Rect = UIRender->GetScissor();
+	const bool CanCrop = GRHI->DevicePtr->FeatureLevel >= D3D_FEATURE_LEVEL_11_0 &&
+		Rect.left >= 0 && Rect.top >= 0 && Rect.right <= int(dwWidth) && Rect.bottom <= int(dwHeight) &&
+		Rect.right > Rect.left && Rect.bottom > Rect.top;
+	const u32 Width = CanCrop ? u32(Rect.right - Rect.left) : dwWidth;
+	const u32 Height = CanCrop ? u32(Rect.bottom - Rect.top) : dwHeight;
+	const int Left = CanCrop ? Rect.left : 0;
+	const int Top = CanCrop ? Rect.top : 0;
+	Target->EnsureIconTargets(Width * 2, Height * 2);
 
 	const bool HasBackground = Target->rt_BackbufferLUT->pRT == pRT_0;
+
+	// Shift the original viewport instead of changing projection or sample density.
+	Irect Scissor = Rect;
+	Scissor.sub(Left, Top);
+	Scissor.mul(2, 2);
+	UIRender->SetScissor(&Scissor);
+	RHIViewport IconView{-2.f * Left, -2.f * Top, 2.f * dwWidth, 2.f * dwHeight};
+	GRHI->ClearDepthStencil(Target->rt_ui_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
+	Target->u_setrt(Target->rt_ui_color, nullptr, Target->rt_ui_depth->pZRT);
+	GRHI->SetViewport(IconView);
 	if (HasBackground)
 	{
 		Target->phase_ui_postprocess_copy();
@@ -634,20 +645,19 @@ void CRender::RenderUI(Fcolor* color)
 		GRHI->ClearTarget(Target->rt_ui_color->pRT, ERTColor::Transparent);
 	}
 
-	bool ui_saved = val_bUI;
+	const bool SavedUI = val_bUI;
 	set_UI(true);
 	r_dsgraph_render_ui();
 	r_dsgraph_render_sorted_ui();
-	set_UI(ui_saved);
-
-	Scissor.div(2, 2);
+	set_UI(SavedUI);
 
 	Target->u_setrt(dwWidth, dwHeight, pRT_0, pRT_1, pRT_2, pRT_3, pZRT);
-
+	Scissor = Rect;
 	UIRender->SetScissor(&Scissor);
-	RImplementation.rmNormal();
-
+	RHIViewport CompositeView{float(Left), float(Top), Target->rt_ui_color->dwWidth * 0.5f, Target->rt_ui_color->dwHeight * 0.5f};
+	GRHI->SetViewport(CompositeView);
 	Target->phase_ui_postprocess(color, HasBackground);
+	RImplementation.rmNormal();
 	++marker;
 }
 

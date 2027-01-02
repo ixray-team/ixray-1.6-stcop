@@ -613,9 +613,6 @@ CRenderTarget::CRenderTarget()
 	rt_upscaled_depth.create(r2_RT_upscaled_depth, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16_FLOAT);
 	rt_upscaled_depth_old.create(r2_RT_upscaled_depth_old, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16_FLOAT);
 
-	rt_ui_depth.create(r2_RT_ui_depth, get_target_width() * 2.0f, get_target_height() * 2.0f, ERHI_FORMAT::D16_UNORM);
-	rt_ui_color.create(r2_RT_ui_color, get_target_width() * 2.0f, get_target_height() * 2.0f, ERHI_FORMAT::R16G16B16A16_FLOAT);
-
 	init_fsr();
 	if (ps_r_scale_mode == 2)
 	{
@@ -1302,9 +1299,35 @@ void CRenderTarget::copy_position()
 	GRHI->CopySurface(rt_Position->pSurface, RDepth->GetSurface());
 }
 
+void CRenderTarget::EnsureIconTargets(u32 Width, u32 Height)
+{
+	// Quantize scratch dimensions to avoid reallocating for every icon.
+	const u32 W = std::min(get_target_width() * 2, (Width + 127u) & ~127u);
+	const u32 H = std::min(get_target_height() * 2, (Height + 127u) & ~127u);
+	if (W > 512 || H > 512)
+	{
+		LastLargeIcon = Device.dwTimeContinual;
+	}
+	if (rt_ui_color && W <= rt_ui_color->dwWidth && H <= rt_ui_color->dwHeight)
+	{
+		return;
+	}
+	const u32 NewWidth = rt_ui_color ? std::max(W, rt_ui_color->dwWidth) : W;
+	const u32 NewHeight = rt_ui_color ? std::max(H, rt_ui_color->dwHeight) : H;
+	rt_ui_depth.destroy();
+	rt_ui_color.destroy();
+	rt_ui_depth.create(r2_RT_ui_depth, NewWidth, NewHeight, ERHI_FORMAT::D16_UNORM);
+	rt_ui_color.create(r2_RT_ui_color, NewWidth, NewHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);
+}
+
 void CRenderTarget::PrepareItemUI(bool Required)
 {
 	const u32 Now = Device.dwTimeContinual;
+	if (rt_ui_color && (rt_ui_color->dwWidth > 512 || rt_ui_color->dwHeight > 512) && Now - LastLargeIcon > 2000)
+	{
+		rt_ui_depth.destroy();
+		rt_ui_color.destroy();
+	}
 	if (Required)
 	{
 		LastItemUI = Now;
