@@ -232,6 +232,11 @@ void CRender::LoadPuddles()
 void CRender::level_Unload()
 {
 	ResetSceneCapture();
+	IconVisual = nullptr;
+	if (Target)
+	{
+		Target->IconCache.clear();
+	}
 	Streamer.reset();
 	ResetSunShadowCache();
 	if (0==g_pGameLevel)		return;

@@ -653,6 +653,7 @@ CRenderTarget::CRenderTarget()
 	{
 		b_cas = new CBlender_cas();
 		s_cas.create(b_cas);
+		IconSource.create("$user$ui_icon_source");
 	}
 
 	//Ground-truth based ambient occlusion
@@ -1323,6 +1324,16 @@ void CRenderTarget::EnsureIconTargets(u32 Width, u32 Height)
 void CRenderTarget::PrepareItemUI(bool Required)
 {
 	const u32 Now = Device.dwTimeContinual;
+	u32 CacheBytes = 0;
+	std::erase_if(IconCache, [&](const IconEntry& Entry)
+	{
+		if (Now - Entry.LastDraw > 500 || CacheBytes + Entry.Bytes > u32(g_TextureIconCache) * 1024 * 1024)
+		{
+			return true;
+		}
+		CacheBytes += Entry.Bytes;
+		return false;
+	});
 	if (rt_ui_color && (rt_ui_color->dwWidth > 512 || rt_ui_color->dwHeight > 512) && Now - LastLargeIcon > 2000)
 	{
 		rt_ui_depth.destroy();

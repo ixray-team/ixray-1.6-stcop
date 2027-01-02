@@ -114,8 +114,22 @@ public:
 	ref_rt						rt_ui_pda;
 	ref_rt						rt_ui_depth;
 	ref_rt						rt_ui_color;
+	struct IconEntry
+	{
+		xr_vector<u8> Key;
+		ref_rt Image;
+		u32 LastDraw = 0;
+		u32 Rendered = 0;
+		u32 Bytes = 0;
+	};
+	xr_vector<IconEntry> IconCache;
+	ref_texture IconSource;
+	u32 IconHits = 0;
+	u32 IconMisses = 0;
+	u32 IconSerial = 0;
 	u32 LastItemUI = 0;
 	u32 LastLargeIcon = 0;
+	auto& IconPass() { return s_cas->E[3]; }
 	void EnsureIconTargets(u32 Width, u32 Height);
 	void PrepareItemUI(bool Required);
 

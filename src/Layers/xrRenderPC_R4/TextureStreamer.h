@@ -10,6 +10,7 @@ extern float g_TextureStreamBias;
 extern float g_TextureStreamAggression;
 extern float g_TextureStreamPrefetch;
 extern int g_VRAMOverlay;
+extern int g_TextureIconCache;
 extern int g_TextureUIBudget;
 extern int g_TextureFrameBudget;
 class dxRender_Visual;
@@ -59,6 +60,7 @@ public:
 	void Update();
 	void Cancel();
 	void Dump() const;
+	bool IconReady(const CTexture& Texture) const;
 	bool SmallIcon = false;
 	u64 UploadBytes() const { return InFlight.load(std::memory_order_relaxed); }
 

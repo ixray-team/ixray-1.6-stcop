@@ -600,6 +600,103 @@ void CRender::render_menu() {
 
 #include "../../Include/xrRender/UIRender.h"
 
+CRenderTarget::IconEntry* CRender::FindIcon(const Irect& Rect, bool& Hit)
+{
+	const u32 Now = Device.dwTimeContinual;
+	const u32 CacheBudget = u32(g_TextureIconCache) * 1024 * 1024;
+	const u32 TileWidth = u32(Rect.right - Rect.left) * 2;
+	const u32 TileHeight = u32(Rect.bottom - Rect.top) * 2;
+	const u32 TileBytes = TileWidth * TileHeight * 8;
+	auto* Root = std::exchange(IconVisual, nullptr);
+	auto* Bones = Root ? Root->dcast_PKinematics() : nullptr;
+	bool Eligible = Streamer && Bones && CacheBudget >= TileBytes && TileWidth <= 512 && TileHeight <= 512 &&
+		mapUI.size() && !mapUIEmissive.size() && !mapUISorted.size() && Target->IconPass();
+
+	// Cache only opaque, fully resident draws. Keep a complete key instead
+	// of relying on model names shared by weapons with different attachments.
+	xr_vector<u8> Key;
+	const auto Append = [&Key](const auto& Value)
+	{
+		const auto* First = reinterpret_cast<const u8*>(&Value);
+		Key.insert(Key.end(), First, First + sizeof(Value));
+	};
+	if (Eligible)
+	{
+		Key.reserve(512);
+		Append(Root);
+		Append(Rect);
+		Append(TileWidth);
+		Append(TileHeight);
+		Append(Device.mProject);
+		Append(Device.mView);
+		Append(dxRenderDeviceRender::Instance().UIIconTint);
+		if (const auto* Light = Device.m_pRender->GetUIIconLighting())
+		{
+			Append(*Light);
+		}
+		for (u16 Bone = 0; Bone < Bones->LL_BoneCount(); ++Bone)
+		{
+			Append(Bones->LL_GetBoneVisible(Bone));
+			Append(Bones->LL_GetBoneInstance(Bone).mRenderTransform);
+		}
+		for (const auto& Node : mapUI)
+		{
+			Append(Node.val.pVisual);
+			Append(Node.val.Matrix);
+			Append(Node.val.se);
+			for (const auto& Pass : Node.val.se->passes)
+			{
+				if (!Pass || !Pass->T)
+				{
+					Eligible = false;
+					break;
+				}
+				for (const auto& [Slot, Texture] : *Pass->T)
+				{
+					if (Texture && !Texture->isUser())
+					{
+						const auto* View = Texture->GetLoadedStaticView();
+						Eligible &= View && Streamer->IconReady(*Texture);
+						Append(View);
+					}
+				}
+			}
+		}
+	}
+
+	CRenderTarget::IconEntry* Entry = nullptr;
+	if (Eligible)
+	{
+		auto& Entries = Target->IconCache;
+		u32 Bytes = 0;
+		for (auto& Candidate : Entries)
+		{
+			Bytes += Candidate.Bytes;
+			if (Candidate.Key == Key)
+			{
+				Entry = &Candidate;
+				Hit = Now - Entry->Rendered < 1000;
+				break;
+			}
+		}
+		if (!Entry && Bytes + TileBytes <= CacheBudget && Entries.size() < 64)
+		{
+			Entry = &Entries.emplace_back();
+			string64 Name;
+			xr_sprintf(Name, "$user$icon_cache_%u", Target->IconSerial++);
+			Entry->Image.create(Name, TileWidth, TileHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);
+			Entry->Key = std::move(Key);
+			Entry->Bytes = TileBytes;
+		}
+		if (Entry)
+		{
+			Entry->LastDraw = Now;
+		}
+	}
+
+	return Entry;
+}
+
 void CRender::RenderUI(Fcolor* color)
 {
 	auto pRT_0 = RCache.get_RT(0);
@@ -626,10 +723,13 @@ void CRender::RenderUI(Fcolor* color)
 	Target->EnsureIconTargets(Width * 2, Height * 2);
 
 	const bool HasBackground = Target->rt_BackbufferLUT->pRT == pRT_0;
+	bool Hit = false;
 	if (Streamer)
 	{
 		Streamer->SmallIcon = Width * 1080 <= 64 * dwHeight && Height * 1080 <= 64 * dwHeight;
 	}
+	auto* Entry = CanCrop ? FindIcon(Rect, Hit) : nullptr;
+	IconVisual = nullptr;
 
 	// Shift the original viewport instead of changing projection or sample density.
 	Irect Scissor = Rect;
@@ -637,23 +737,80 @@ void CRender::RenderUI(Fcolor* color)
 	Scissor.mul(2, 2);
 	UIRender->SetScissor(&Scissor);
 	RHIViewport IconView{-2.f * Left, -2.f * Top, 2.f * dwWidth, 2.f * dwHeight};
-	GRHI->ClearDepthStencil(Target->rt_ui_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
-	Target->u_setrt(Target->rt_ui_color, nullptr, Target->rt_ui_depth->pZRT);
-	GRHI->SetViewport(IconView);
-	if (HasBackground)
+	const auto Background = [&]()
 	{
-		Target->phase_ui_postprocess_copy();
+		Target->u_setrt(Target->rt_ui_color, nullptr, Target->rt_ui_depth->pZRT);
+		GRHI->SetViewport(IconView);
+		if (HasBackground)
+		{
+			Target->phase_ui_postprocess_copy();
+		}
+		else
+		{
+			GRHI->ClearTarget(Target->rt_ui_color->pRT, ERTColor::Transparent);
+		}
+	};
+
+	if (Hit)
+	{
+		++Target->IconHits;
+		const bool SavedUI = val_bUI;
+		set_UI(true);
+		for (const auto& Node : mapUI)
+		{
+			for (const auto& Pass : Node.val.se->passes)
+			{
+				Streamer->Observe(Pass->T._get(), 0.f);
+			}
+		}
+		set_UI(SavedUI);
+		mapUI.clear();
 	}
 	else
 	{
-		GRHI->ClearTarget(Target->rt_ui_color->pRT, ERTColor::Transparent);
-	}
+		++Target->IconMisses;
+		GRHI->ClearDepthStencil(Target->rt_ui_depth->pZRT, ERHI_CLEAR_TARGET::DEPTH, 1.0f, 0L);
+		if (Entry)
+		{
+			Target->u_setrt(Target->rt_ui_color, nullptr, Target->rt_ui_depth->pZRT);
+			GRHI->SetViewport(IconView);
+			GRHI->ClearTarget(Target->rt_ui_color->pRT, ERTColor::Transparent);
+			Entry->Rendered = Device.dwTimeContinual;
+		}
+		else
+		{
+			Background();
+		}
 
-	const bool SavedUI = val_bUI;
-	set_UI(true);
-	r_dsgraph_render_ui();
-	r_dsgraph_render_sorted_ui();
-	set_UI(SavedUI);
+		const bool SavedUI = val_bUI;
+		set_UI(true);
+		r_dsgraph_render_ui();
+		r_dsgraph_render_sorted_ui();
+		set_UI(SavedUI);
+	}
+	if (Entry)
+	{
+		if (!Hit)
+		{
+			// The scratch target also serves large previews. Store only this icon.
+			RCache.set_RT(nullptr, 0);
+			GRHI->ApplyRenderTargetChange();
+			const D3D11_BOX Region{0, 0, 0, Width * 2, Height * 2, 1};
+			auto* Destination = static_cast<ID3D11Texture2D*>(Entry->Image->pSurface->GetRawTexture());
+			auto* Source = static_cast<ID3D11Texture2D*>(Target->rt_ui_color->pSurface->GetRawTexture());
+			RContext->CopySubresourceRegion(Destination, 0, 0, 0, 0, Source, 0, &Region);
+		}
+		// The background changes every frame. Composite the cached samples
+		// before downsampling so partially covered edge pixels stay correct.
+		Background();
+		RHIViewport TileView{0.f, 0.f, float(Width * 2), float(Height * 2)};
+		GRHI->SetViewport(TileView);
+		Target->IconSource->SetSurfaceFromTexture(Entry->Image->pTexture._get());
+		RCache.set_Element(Target->IconPass());
+		RCache.set_Geometry(Target->FSTriangleGeom);
+		RCache.Render(ERHI_PRIMITIVE_TOPOLOGY::TRIANGLE_LIST, 0, 0, 3, 0, 1);
+		Target->IconSource->SetSurfaceFromTexture(nullptr);
+	}
 
 	Target->u_setrt(dwWidth, dwHeight, pRT_0, pRT_1, pRT_2, pRT_3, pZRT);
 	Scissor = Rect;
@@ -715,6 +872,7 @@ void CRender::Render()
 		const auto Local = TextureBudget::Query(*RDevice, true);
 		Msg("* [autotest] R4 frame=%u time_ms=%u streaming=%u local_bytes=%llu budget_bytes=%llu nonlocal_bytes=%llu", Device.dwFrame, Device.dwTimeContinual, unsigned(Streamer != nullptr), Local.Usage, Local.Budget, Local.NonLocal);
 		TextureStreamer::DumpDetails();
+		Msg("* [R4 icons] hits=%u misses=%u entries=%zu", Target->IconHits, Target->IconMisses, Target->IconCache.size());
 		if (Streamer)
 		{
 			Streamer->Dump();

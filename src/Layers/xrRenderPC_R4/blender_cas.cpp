@@ -32,4 +32,13 @@ void CBlender_cas::Compile(CBlender_Compile& C)
 		C.r_dx10Sampler("smp_nofilter");
 		C.r_End();
 	}
+	else if (C.iElement == 3)
+	{
+		// Blend opaque icon samples over the current linear background at 2x.
+		RImplementation.addShaderOption("FILTER_TYPE", "smp_nofilter");
+		C.r_Pass("stub_fullscreen_triangle", "copy_image", false, false, false, true, D3DBLEND_ONE, D3DBLEND_INVSRCALPHA);
+		C.r_dx10Texture("s_image", "$user$ui_icon_source");
+		C.r_dx10Sampler("smp_nofilter");
+		C.r_End();
+	}
 }

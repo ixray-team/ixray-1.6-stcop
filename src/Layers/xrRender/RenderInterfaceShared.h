@@ -159,6 +159,12 @@ IRender_Target* CRender::getTarget()
 
 void CRender::add_Visual(IRenderVisual* V, bool Ignore)
 {
+#ifdef XRRENDER_R4_EXPORTS
+	if (val_bUI)
+	{
+		IconVisual = V;
+	}
+#endif
 	add_leafs_Dynamic((dxRender_Visual*)V, Ignore);
 }
 

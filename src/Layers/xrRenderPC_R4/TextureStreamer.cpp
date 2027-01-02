@@ -11,6 +11,7 @@
 #include "../../xrCore/FTimer.h"
 
 int g_TextureStreaming = 0;
+int g_TextureIconCache = 8;
 int g_TextureUIBudget = 64;
 int g_TextureFrameBudget = 17;
 int g_TextureStreamBudget = 0;
@@ -300,6 +301,11 @@ void TextureStreamer::RegisterLevel(const xr_vector<ref_shader>& Shaders)
 	Initial.clear();
 	MeasureLevelUV();
 	IndexScene();
+}
+
+bool TextureStreamer::IconReady(const CTexture& Texture) const
+{
+	return !Texture.Stream || Texture.Stream->Resident == Texture.Stream->Finest;
 }
 
 void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool Hud, float Density)

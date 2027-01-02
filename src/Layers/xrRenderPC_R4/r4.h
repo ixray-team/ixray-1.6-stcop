@@ -99,6 +99,8 @@ public:
 	CPSLibrary													PSLibrary;
 
 	xr_unique_ptr<TextureStreamer> Streamer;
+	IRenderVisual* IconVisual = nullptr;
+	CRenderTarget::IconEntry* FindIcon(const Irect& Rect, bool& Hit);
 	u32 VRAMProfileFrames = 0;
 	bool FullVRAMProfile = false;
 	CDetailManager*												Details;
