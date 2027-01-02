@@ -22,6 +22,45 @@ This branch uses separate client renderer DLLs. Dedicated servers load `xrRender
 
 Shared code is in `src/Layers/xrRender`, `xrRenderDX9`, and `xrRenderDX10`; renderer CMake files select the sources compiled into each DLL. Resources use `CResourceManager`; materials use `IBlender` and shader permutations. R4 compute shaders use `CSCompiler`. Game code requests visuals through `Render` (`ModelPool`, `SkeletonAnimated`, `WallmarksEngine`, `PSLibrary`).
 
+## R4 texture streaming
+
+Set `r4_texture_streaming 1` before loading a level. Keep `r__no_ram_textures on` for the standard GPU texture path. Set `r4_texture_streaming 0` and reload the level to disable streaming. The switch defaults to 0. A single-threaded D3D11 device or RAM staging disables streaming.
+
+| Command | Default | Effect |
+| --- | --- | --- |
+| `r4_texture_stream_budget` | 0 | Automatic VRAM budget. A positive value caps the streamed pool in MiB. |
+| `r4_texture_stream_upload` | 16 | MiB per worker batch, up to 12 textures. A larger mip chain runs alone. |
+| `r4_texture_stream_bias` | 0 | Range from −2 to 2. Positive values favor lower resolution. |
+| `r4_texture_stream_aggression` | 1 | Range 0.25 to 4. Divide 1.5 seconds by this value for ordinary mip retention. |
+| `r4_texture_stream_prefetch` | 0.3 | Camera lookahead in seconds from 0 to 1. Zero disables prediction. |
+| `r4_texture_stream_stats` | | Print eligible and tracked counts, estimated resident mip bytes, budget, queue, swaps, upload volume, failures and completed predictive upgrades. |
+
+The Windows backend queries local DXGI memory usage and leaves one eighth of the reported budget free. It subtracts estimated usage outside the streamed pool. Without DXGI memory information the automatic target is 512 MiB. The coarsest available mip chains remain resident even when the target is lower. Actual VRAM usage also includes driver allocations, old views held by queued draws and uploads in flight.
+
+R4 registers level material bindings `s_base`, `s_bump` and `s_bumpX` after loading level.details. All shader bindings used by detail geometry stay pinned, including shared grass atlases. Names containing "grass" are also excluded. Eligible world textures start with a mip chain near 128 pixels on the longest edge. Visible tiled detail maps get the finest allowed mip chain when the budget permits. Terrain, sky, lightmaps and single-mip textures stay on the normal loading path.
+
+The renderer defers unused actor, weapon and item textures and selected actor and Gunslinger UI panels until first use. It registers eligible model textures at the start and end of camera warmup. The rotating warmup camera does not request world upgrades. Normal frames estimate demand from projected bounding spheres. Large newly visible surfaces, first-person weapons and icons can trigger an early update. The planner reserves the finest allowed mip chain for visible 3D icons and holds it for 1.5 seconds. A material shared with the world may need several frames to regain full detail. Global texture quality and the resolution cap still apply.
+
+Camera movement and rotation predict nearby static materials using a 24 m grid. Prediction requests up to 512 pixels at default bias and ranks below visible surfaces. A sudden turn or teleport can expose coarse mips until uploads finish. Memory pressure can shorten retention.
+
+The fast path supports tightly packed 2D power-of-two BC DDS files with mipmaps. The worker reads the selected mip range from the engine's file mapping and creates a replacement D3D11 texture. Compressed archive entries still require full decompression by the filesystem. The render thread swaps the surface and view together before world rendering, with a soft 1 ms publication limit. Failed replacements keep the previous texture. Level unload, device reset and texture profile reload cancel outstanding work.
+
+During Autotest, R4 logs local usage every ten device frames during precaching and samples DXGI local and nonlocal process usage in bytes every 60 device frames outside precaching. Match the logged frame number to `device_frame` in the Autotest CSV to exclude warmup. The accompanying `details` line counts unique level detail bindings, how many are pinned, and how many entered streaming. The engine's `texture_bytes` estimate can include a DDS header on the standard loading path. Use the DXGI fields for process measurements.
+
+After a successful Autotest exit, run `python tests/integration/r4_streaming_report.py engine.log autotest.csv --mode 1` on a captured pair. Use `--mode 0` for the baseline. Include at least 60 measured frames in a level. The report checks streaming mode, pinned detail bindings and upload failures. DXGI fields are null on unsupported devices. Compare the same save, resolution and quality settings with no FPS cap or screenshots for timing. The 1% and 0.1% low rates use the reciprocals of the mean slowest frame durations in each fraction, rounded up to whole frames.
+
+## R4 VRAM profile
+
+Use `r4_vram_overlay 1` in Windows builds with `DEBUG_DRAW` for a live ImGui window. It updates once per second with a 60-sample DXGI graph, category totals and up to 30 largest matching surfaces. Ctrl+Alt toggles the debug panel and Alt toggles input capture. Disable the overlay for frame-time benchmarks.
+
+Run `r4_vram_profile` in a level to print the 20 largest surfaces and category totals. `r4_vram_profile full` prints every registered surface. `r4_vram_profile full 260` skips 260 rendered scene frames outside device precaching before taking the snapshot. The same delay works with `top`. Logging the full list can stall the capture frame. For Autotest, schedule the snapshot during warmup and exclude that frame from timing measurements.
+
+The `[VRAM]` header reports DXGI process usage and budget in bytes where supported. `surface_bytes` estimates logical payload from format, mip dimensions, depth, array layers and sample count. A native texture is counted once across render targets, texture aliases and animation frames. Staging surfaces are excluded. `unknown` counts unsupported layouts. Driver allocations, alignment, swap chain, buffers, unregistered surfaces and worker uploads can make DXGI readings differ from the surface total.
+
+`targets` covers registered 2D and cube targets. The sun depth array is listed separately. `stream` and `icons` describe streamed materials and active 3D icons. `details` covers pinned detail geometry including grass. `detail_maps` covers fixed detail textures. `stream_detail` covers eligible tiled maps. At native resolution, scene effects and subsequent backbuffer postprocessing reuse one HDR scratch target. Other render sizes keep separate targets. Unstreamed textures are grouped by asset path. Terrain and lightmaps with a single mip stay at native resolution.
+
+SMAA, TAA history, GTAO scratch, half-depth and the new depth-of-field buffers are allocated when their passes first run. They retain the original dimensions and formats and persist until target teardown. Changing settings can allocate additional targets during a session.
+
 ## R4 dynamic frame
 
 `CRender::Render` in `src/Layers/xrRenderPC_R4/r4_R_render.cpp` is reached from `seqRender`.
