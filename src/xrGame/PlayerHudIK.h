@@ -253,6 +253,7 @@ namespace PlayerHudIK
 		SHudSprintCancel			Cancel;
 		u16							Ancor = BI_NONE;
 		Fmatrix						LeftWristLast = Fidentity;
+		Fmatrix						RightGrip = Fidentity;
 		u32							LayerFrame = u32(-1);
 		Fmatrix						LayerPrev[2] = { Fidentity, Fidentity };
 		Fmatrix						LayerResidual[2] = { Fidentity, Fidentity };
