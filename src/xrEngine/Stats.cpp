@@ -229,6 +229,16 @@ void CStats::Show()
 		CPU::qpc_counter	=	0		;
 		F.OutSkip	();
 		m_pRender->OutData4(F);
+		if (GRHI)
+		{
+			const RHIFrameGenStatus FgStatus = GRHI->GetFrameGenStatus();
+			if (FgStatus.BridgeActive || FgStatus.LowLatencyBackend != ERHILowLatencyBackend::None)
+			{
+				const char* FgName = FgStatus.Backend == ERHIFrameGenBackend::FSR ? "FSR" : (FgStatus.Backend == ERHIFrameGenBackend::DLSS ? "DLSS" : "Off");
+				const char* LlName = FgStatus.LowLatencyBackend == ERHILowLatencyBackend::Reflex ? "Reflex" : (FgStatus.LowLatencyBackend == ERHILowLatencyBackend::AntiLag2 ? "AntiLag2" : (FgStatus.LowLatencyBackend == ERHILowLatencyBackend::XeLL ? "XeLL" : "Off"));
+				F.OutNext("FG: %s (%ux) [%s] | LL: %s", FgName, FgStatus.Multiplier, FgStatus.Generating ? "ON" : "IDLE", LlName);
+			}
+		}
 		//////////////////////////////////////////////////////////////////////////
 		// Renderer specific
 		F.OutSet						(200,0);

@@ -15,15 +15,27 @@ void CRenderTarget::DoAsyncScreenshot()
 	//	TODO: fox that later
 	if (RImplementation.m_bMakeAsyncSS)
 	{
-		HRESULT hr;
-		ID3DTexture2D* pBuffer = nullptr;
-		hr = RSwapchain->GetBuffer(0, IID_PPV_ARGS(&pBuffer));
-		if (SUCCEEDED(hr))
+		if (RSwapchain)
 		{
-			RContext->CopyResource(t_ss_async, pBuffer);
-			pBuffer->Release();
+			ID3DTexture2D* pBuffer = nullptr;
+			const HRESULT hr = RSwapchain->GetBuffer(0, IID_PPV_ARGS(&pBuffer));
+			if (SUCCEEDED(hr))
+			{
+				RContext->CopyResource(t_ss_async, pBuffer);
+				pBuffer->Release();
+			}
 		}
-
+		else if (GRHI && GRHI->DevicePtr)
+		{
+			if (GRHI->DevicePtr->SwapChainRTV && GRHI->DevicePtr->SwapChainRTV->GetSurface())
+			{
+				RContext->CopyResource(t_ss_async, reinterpret_cast<ID3DResource*>(GRHI->DevicePtr->SwapChainRTV->GetSurface()->GetRawTexture()));
+			}
+			else if (GRHI->DevicePtr->RenderTexture)
+			{
+				RContext->CopyResource(t_ss_async, reinterpret_cast<ID3DResource*>(GRHI->DevicePtr->RenderTexture));
+			}
+		}
 
 		RImplementation.m_bMakeAsyncSS = false;
 	}
@@ -442,6 +454,95 @@ void CRenderTarget::phase_combine()
 	{
 		GPU_EVENT(phase_pp);
 		phase_pp();
+	}
+
+	if (ps_r4_framegen > 0 && GRHI)
+	{
+		static Fmatrix PrevViewProj = Fidentity;
+		static bool HasPrevViewProj = false;
+		static u32 LastFgFrame = 0;
+		static bool PrevInMenu = true;
+		static Fvector PrevCamPos = {};
+		static Fvector PrevCamDir = {};
+
+		Fmatrix InvProj;
+		InvProj.invert(Device.mProject);
+		Fmatrix InvCurrVP;
+		InvCurrVP.invert(Device.mFullTransform);
+		Fmatrix ClipToPrevClip;
+		if (HasPrevViewProj)
+		{
+			// Fmatrix::mul(A, B) applies B then A, so InvCurrVP then PrevViewProj maps current clip to previous clip.
+			ClipToPrevClip.mul(PrevViewProj, InvCurrVP);
+		}
+		else
+		{
+			ClipToPrevClip.identity();
+		}
+
+		const auto* Env = g_pGamePersistent ? g_pGamePersistent->Environment().CurrentEnv : nullptr;
+		const bool InMenuOrLoading = _menu_pp || Device.Paused() || !g_pGameLevel;
+		const bool CameraReset = !HasPrevViewProj
+			|| PrevInMenu
+			|| (Device.dwFrame != LastFgFrame + 1)
+			|| (Device.vCameraPosition.distance_to_sqr(PrevCamPos) > 100.0f)
+			|| (Device.vCameraDirection.dotproduct(PrevCamDir) < 0.0f);
+
+		const auto& Gamma = dxRenderDeviceRender::Instance().m_Gamma;
+		const auto ColorGrading = Gamma.cBalance;
+		const float Brightness = (Gamma.fBrightness - Gamma.fContrast) * 0.25f;
+		const float Contrast = Gamma.fContrast * 0.5f + 0.5f;
+		const float GammaPower = 1.0f / std::max(EPS_S, Gamma.fGamma);
+
+		RHIFrameGenFrame FgFrame{};
+		FgFrame.HudlessColorTex = (rt_BackbufferLUT && rt_BackbufferLUT->pSurface) ? rt_BackbufferLUT->pSurface->GetRawTexture() : nullptr;
+		FgFrame.DepthTex = (rt_Position && rt_Position->pSurface) ? rt_Position->pSurface->GetRawTexture() : nullptr;
+		FgFrame.MotionVectorsTex = (rt_Velocity && rt_Velocity->pSurface) ? rt_Velocity->pSurface->GetRawTexture() : nullptr;
+		FgFrame.RenderWidth = get_width();
+		FgFrame.RenderHeight = get_height();
+		FgFrame.DisplayWidth = get_target_width();
+		FgFrame.DisplayHeight = get_target_height();
+		FgFrame.JitterX = ps_r_taa_jitter_full.x;
+		FgFrame.JitterY = ps_r_taa_jitter_full.y;
+		FgFrame.NearPlane = Device.fViewportNear;
+		FgFrame.FarPlane = Env ? Env->far_plane : 1000.0f;
+		FgFrame.FovY = deg2rad(Device.fFOV);
+		FgFrame.DeltaTimeMs = std::max(1.0f + EPS_L, float(Device.dwTimeDelta));
+		memcpy(FgFrame.View, &Device.mView, sizeof(FgFrame.View));
+		memcpy(FgFrame.Proj, &Device.mProject, sizeof(FgFrame.Proj));
+		memcpy(FgFrame.InvProj, &InvProj, sizeof(FgFrame.InvProj));
+		memcpy(FgFrame.ClipToPrevClip, &ClipToPrevClip, sizeof(FgFrame.ClipToPrevClip));
+		FgFrame.CameraPosition[0] = Device.vCameraPosition.x;
+		FgFrame.CameraPosition[1] = Device.vCameraPosition.y;
+		FgFrame.CameraPosition[2] = Device.vCameraPosition.z;
+		FgFrame.CameraUp[0] = Device.vCameraTop.x;
+		FgFrame.CameraUp[1] = Device.vCameraTop.y;
+		FgFrame.CameraUp[2] = Device.vCameraTop.z;
+		FgFrame.CameraRight[0] = Device.vCameraRight.x;
+		FgFrame.CameraRight[1] = Device.vCameraRight.y;
+		FgFrame.CameraRight[2] = Device.vCameraRight.z;
+		FgFrame.CameraForward[0] = Device.vCameraDirection.x;
+		FgFrame.CameraForward[1] = Device.vCameraDirection.y;
+		FgFrame.CameraForward[2] = Device.vCameraDirection.z;
+		FgFrame.GammaParams[0] = Contrast;
+		FgFrame.GammaParams[1] = GammaPower;
+		FgFrame.GammaParams[2] = Brightness;
+		FgFrame.GammaParams[3] = 0.0f;
+		FgFrame.ColorGrading[0] = ColorGrading.r;
+		FgFrame.ColorGrading[1] = ColorGrading.g;
+		FgFrame.ColorGrading[2] = ColorGrading.b;
+		FgFrame.ColorGrading[3] = 0.0f;
+		FgFrame.MotionVectorsJittered = false;
+		FgFrame.CameraReset = CameraReset;
+		FgFrame.InMenuOrLoading = InMenuOrLoading;
+		GRHI->SubmitFrameGenInputs(FgFrame);
+
+		PrevViewProj = Device.mFullTransform;
+		HasPrevViewProj = true;
+		LastFgFrame = Device.dwFrame;
+		PrevInMenu = InMenuOrLoading;
+		PrevCamPos = Device.vCameraPosition;
+		PrevCamDir = Device.vCameraDirection;
 	}
 	
 	//	Re-adapt luminance

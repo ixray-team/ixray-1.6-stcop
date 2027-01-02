@@ -10,7 +10,6 @@
 #include "D3D11/DX11ShaderDeclaration.h"
 #include "D3D11/DX11ShaderResourceStateCache.h"
 #include "D3D11/RHIStateManagerDX11.h"
-#include "Drivers/AMDAntiLag.h"
 
 #include <DirectXMesh.h>
 
@@ -27,6 +26,9 @@ RHI_API Flags32 psDeviceFlags = { rsDetails | mtPhysics | mtSound | mtNetwork | 
 RHI_API Ivector2 HalfTarget = { 0, 0 };
 RHI_API void* g_pAnnotation = nullptr;
 RHI_API CRHI* GRHI = nullptr;
+RHI_API u32 ps_r4_framegen = 0;
+RHI_API u32 ps_r4_framegen_mult = 2;
+RHI_API u32 ps_r4_low_latency = 1;
 
 #ifdef IXRAY_PROFILER_TRACY
 	#include <tracy/TracyD3D11.hpp>
@@ -50,7 +52,6 @@ CRHI::~CRHI()
 	xr_delete(ShaderResourceCache);
 	xr_delete(StateManager);
 	xr_delete(ShaderCompiler);
-	xr_delete(DriverAntiLag);
 	xr_delete(DevicePtr);
 	xr_delete(DriverExt);
 }
@@ -97,7 +98,6 @@ IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
 			DevicePtr = new InternalDevice11;
 			ShaderResourceCache = new DX11ShaderResourceStateCache((ID3D11DeviceContext*)GetContext());
 			StateManager = new RHIStateManagerDX11(static_cast<ID3D11DeviceContext*>(GetContext()));
-			DriverAntiLag = new CAMDAntiLag();
 #ifdef IXRAY_PROFILER_TRACY
 			g_tracyD3D11GPUContext = PROF_GPU_CTX_CREATE((ID3D11Device*)DevicePtr->RawDevice, (ID3D11DeviceContext*)GetContext());
 #endif
@@ -113,15 +113,56 @@ IRHIDevice* CRHI::CreateDevice(ERHI_API_LAYER NewAPILevel)
 void CRHI::BeginFrame()
 {
 #ifdef IXR_WINDOWS
-	if (APILevel == ERHI_API_LAYER::D3D11)
+	if (APILevel == ERHI_API_LAYER::D3D11 && DevicePtr != nullptr)
 	{
 		static_cast<InternalDevice11*>(DevicePtr)->UpdateFullscreen();
 	}
 #endif
-	if (DriverAntiLag != nullptr)
+}
+
+void CRHI::MarkSimulationStart()
+{
+	if (DevicePtr != nullptr)
 	{
-		DriverAntiLag->Update();
+		DevicePtr->MarkSimulationStart();
 	}
+}
+
+void CRHI::MarkSimulationEnd()
+{
+	if (DevicePtr != nullptr)
+	{
+		DevicePtr->MarkSimulationEnd();
+	}
+}
+
+void CRHI::MarkRenderSubmitStart()
+{
+	if (DevicePtr != nullptr)
+	{
+		DevicePtr->MarkRenderSubmitStart();
+	}
+}
+
+void CRHI::MarkRenderSubmitEnd()
+{
+	if (DevicePtr != nullptr)
+	{
+		DevicePtr->MarkRenderSubmitEnd();
+	}
+}
+
+void CRHI::SubmitFrameGenInputs(const RHIFrameGenFrame& Frame)
+{
+	if (DevicePtr != nullptr)
+	{
+		DevicePtr->SubmitFrameGenInputs(Frame);
+	}
+}
+
+RHIFrameGenStatus CRHI::GetFrameGenStatus() const
+{
+	return DevicePtr != nullptr ? DevicePtr->GetFrameGenStatus() : RHIFrameGenStatus{};
 }
 
 void CRHI::ResizeBuffers(u32 Width, u32 Height)

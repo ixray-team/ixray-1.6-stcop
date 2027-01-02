@@ -19,6 +19,66 @@ public:
 	virtual ERHIReadbackStatus ReadPixels(xr_vector<u8>& Pixels, bool Wait) = 0;
 };
 
+enum class ERHIFrameGenBackend : u8
+{
+	None = 0,
+	FSR = 1,
+	DLSS = 2
+};
+
+enum class ERHILowLatencyBackend : u8
+{
+	None = 0,
+	Reflex = 1,
+	AntiLag2 = 2,
+	XeLL = 3
+};
+
+struct RHIFrameGenStatus
+{
+	bool BridgeActive = false;
+	bool Generating = false;
+	ERHIFrameGenBackend Backend = ERHIFrameGenBackend::None;
+	ERHILowLatencyBackend LowLatencyBackend = ERHILowLatencyBackend::None;
+	u32 Multiplier = 1;
+};
+
+struct RHIFrameGenFrame
+{
+	void* HudlessColorTex = nullptr;
+	void* DepthTex = nullptr;
+	void* MotionVectorsTex = nullptr;
+
+	u32 RenderWidth = 0;
+	u32 RenderHeight = 0;
+	u32 DisplayWidth = 0;
+	u32 DisplayHeight = 0;
+
+	float JitterX = 0.0f;
+	float JitterY = 0.0f;
+	float NearPlane = 0.2f;
+	float FarPlane = 1000.0f;
+	float FovY = 1.0f;
+	float DeltaTimeMs = 16.666f;
+
+	float View[16] = {};
+	float Proj[16] = {};
+	float InvProj[16] = {};
+	float ClipToPrevClip[16] = {};
+
+	float CameraPosition[3] = {};
+	float CameraUp[3] = {};
+	float CameraRight[3] = {};
+	float CameraForward[3] = {};
+
+	float GammaParams[4] = { 1.0f, 1.0f, 0.0f, 0.0f };
+	float ColorGrading[4] = { 1.0f, 1.0f, 1.0f, 0.0f };
+
+	bool MotionVectorsJittered = false;
+	bool CameraReset = false;
+	bool InMenuOrLoading = false;
+};
+
 class IRHIDevice
 {
 public:
@@ -82,4 +142,11 @@ public:
 
 	virtual void EvictManagedResources() {};
 	virtual xr_unique_ptr<IRHIReadback> BeginRenderTargetReadback(IRHIRenderTargetView* Target) { return nullptr; }
+
+	virtual void MarkSimulationStart() {}
+	virtual void MarkSimulationEnd() {}
+	virtual void MarkRenderSubmitStart() {}
+	virtual void MarkRenderSubmitEnd() {}
+	virtual void SubmitFrameGenInputs(const RHIFrameGenFrame&) {}
+	virtual RHIFrameGenStatus GetFrameGenStatus() const { return {}; }
 };

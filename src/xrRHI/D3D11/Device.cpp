@@ -3,6 +3,7 @@
 
 #ifdef IXR_WINDOWS
 #	include "../Drivers/AMDGPUTransferee.h"
+#	include "DX12PresentBridge.h"
 #	include <atomic>
 #	include <dxgidebug.h>
 #endif
@@ -31,6 +32,10 @@ bool SetD3D11Fullscreen(bool Enabled)
 
 bool InternalDevice11::SetFullscreen(bool Enabled, IDXGIOutput* Output)
 {
+	if (!HWSwapchain)
+	{
+		return false;
+	}
 	BOOL Fullscreen = FALSE;
 	HRESULT Result = HWSwapchain->GetFullscreenState(&Fullscreen, nullptr);
 	if (SUCCEEDED(Result) && bool(Fullscreen) != Enabled)
@@ -50,6 +55,10 @@ bool InternalDevice11::SetFullscreen(bool Enabled, IDXGIOutput* Output)
 
 void InternalDevice11::UpdateFrameLatency()
 {
+	if (!HWSwapchain)
+	{
+		return;
+	}
 	const u32 Limit = g_RequestedFrameLatency.load(std::memory_order_relaxed);
 	if (Limit == LastFrameLatencyRequest)
 	{
@@ -255,11 +264,26 @@ void InternalDevice11::SetTextureFactory(IRHITextureFactory* factory)
 bool InternalDevice11::CreateSwapChainTarget()
 {
 	ID3D11Texture2D* Buffer = nullptr;
-	const HRESULT BufferResult = HWSwapchain->GetBuffer(0, IID_PPV_ARGS(&Buffer));
-	if (FAILED(BufferResult))
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
 	{
-		Msg("! Could not get DXGI back buffer (0x%08X)", u32(BufferResult));
-		return false;
+		Buffer = FrameGenBridge->GetDX11Backbuffer();
+		if (!Buffer)
+		{
+			Msg("! Could not get DX12 bridge back buffer");
+			return false;
+		}
+		Buffer->AddRef();
+	}
+	else
+#endif
+	{
+		const HRESULT BufferResult = HWSwapchain->GetBuffer(0, IID_PPV_ARGS(&Buffer));
+		if (FAILED(BufferResult))
+		{
+			Msg("! Could not get DXGI back buffer (0x%08X)", u32(BufferResult));
+			return false;
+		}
 	}
 
 	auto Surface = xr_make_unique<DX11Surface>(Buffer);
@@ -481,12 +505,51 @@ bool InternalDevice11::CreateD3D11()
 	bool bHasDebugRender = Core.ParamsData.test(ECoreParams::dxdebug);
 
 #ifdef IXR_WINDOWS
-	if (CAMDReader* AMDReader = GRHI->DriverExt->GetAMD(); AMDReader != nullptr && !bHasDebugRender)
+	const bool WantFrameGen = (ps_r4_framegen > 0) || (strstr(Core.Params, "-framegen") != nullptr);
+	if (WantFrameGen && !bHasDebugRender)
 	{
-		u32 NewFeatureLevel = AMDReader->GetDX11Device((void**)&RawDevice, (void**)&HWRenderContext, (void**)&HWSwapchain, sd);
-		if (RawDevice != nullptr)
+		const D3D_FEATURE_LEVEL pFeatureLevels[] =
 		{
-			FeatureLevel = NewFeatureLevel;
+			D3D_FEATURE_LEVEL_11_1,
+			D3D_FEATURE_LEVEL_11_0,
+			D3D_FEATURE_LEVEL_10_1
+		};
+		D3D_FEATURE_LEVEL CurLevel = D3D_FEATURE_LEVEL_11_0;
+		HRESULT R = D3D11CreateDevice(
+			nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createDeviceFlags, pFeatureLevels,
+			std::size(pFeatureLevels), D3D11_SDK_VERSION,
+			(ID3D11Device**)&RawDevice, &CurLevel, &HWRenderContext);
+		if (SUCCEEDED(R))
+		{
+			FrameGenBridge = new DX12PresentBridge();
+			if (FrameGenBridge->Initialize(DX11Device, HWRenderContext, hwnd, psCurrentVidMode[0], psCurrentVidMode[1], TearingSupported))
+			{
+				FeatureLevel = CurLevel;
+				if (FeatureLevel == D3D_FEATURE_LEVEL_11_1)
+				{
+					R_CHK(HWRenderContext->QueryInterface(__uuidof(ID3DUserDefinedAnnotation), (void**)&g_pAnnotation));
+				}
+			}
+			else
+			{
+				xr_delete(FrameGenBridge);
+				HWRenderContext->Release();
+				HWRenderContext = nullptr;
+				DX11Device->Release();
+				RawDevice = nullptr;
+			}
+		}
+	}
+
+	if (RawDevice == nullptr)
+	{
+		if (CAMDReader* AMDReader = GRHI->DriverExt->GetAMD(); AMDReader != nullptr && !bHasDebugRender)
+		{
+			u32 NewFeatureLevel = AMDReader->GetDX11Device((void**)&RawDevice, (void**)&HWRenderContext, (void**)&HWSwapchain, sd);
+			if (RawDevice != nullptr)
+			{
+				FeatureLevel = NewFeatureLevel;
+			}
 		}
 	}
 #endif
@@ -588,6 +651,18 @@ bool InternalDevice11::CreateD3D11()
 
 #ifdef IXR_WINDOWS
 	UpdateFrameLatency();
+	if (!FrameGenBridge || !FrameGenBridge->IsActive())
+	{
+		Microsoft::WRL::ComPtr<IDXGIDevice> DxgiDevice;
+		Microsoft::WRL::ComPtr<IDXGIAdapter> Adapter;
+		DXGI_ADAPTER_DESC AdapterDesc = {};
+		if (SUCCEEDED(DX11Device->QueryInterface(IID_PPV_ARGS(DxgiDevice.GetAddressOf()))) &&
+			SUCCEEDED(DxgiDevice->GetAdapter(Adapter.GetAddressOf())) &&
+			SUCCEEDED(Adapter->GetDesc(&AdapterDesc)))
+		{
+			LowLatency.InitDX11(DX11Device, AdapterDesc.VendorId);
+		}
+	}
 #endif
 
 	// Initialize texture factory
@@ -640,6 +715,16 @@ void InternalDevice11::ResizeBuffers(u32 Width, u32 Height)
 	ReleaseBuffersD3D11();
 
 #ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		State = DisplayState::Windowed;
+		FullscreenOutput.Reset();
+		NextFullscreenAttempt = 0;
+		FrameGenBridge->Resize(Width, Height);
+		CHECK_OR_EXIT(UpdateBuffersD3D11(), "Failed to create DX12 bridge buffers after resize.");
+		return;
+	}
+
 	State = psDeviceFlags.is(rsFullscreen) ? DisplayState::Exclusive : DisplayState::Windowed;
 	FullscreenOutput.Reset();
 	if (State == DisplayState::Exclusive)
@@ -789,6 +874,11 @@ void InternalDevice11::DestroyD3D11()
 		g_pAnnotation = nullptr;
 	}
 
+#ifdef IXR_WINDOWS
+	LowLatency.Shutdown();
+	xr_delete(FrameGenBridge);
+#endif
+
 	if (HWSwapchain)
 	{
 #ifdef IXR_WINDOWS
@@ -846,9 +936,66 @@ void InternalDevice11::DestroyD3D11()
 #endif
 }
 
+void InternalDevice11::MarkSimulationStart()
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		const SDL_WindowFlags Flags = SDL_GetWindowFlags(g_AppInfo.Window);
+		if (!(Flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)))
+		{
+			FrameGenBridge->BeginFrame();
+		}
+		return;
+	}
+	LowLatency.OnFrameBegin(ps_r4_low_latency);
+#endif
+}
+
+void InternalDevice11::MarkSimulationEnd()
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		FrameGenBridge->MarkSimulationEnd();
+		return;
+	}
+	LowLatency.OnSimulationEnd();
+#endif
+}
+
+void InternalDevice11::MarkRenderSubmitStart()
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		FrameGenBridge->MarkRenderSubmitStart();
+		return;
+	}
+	LowLatency.OnRenderSubmitStart();
+#endif
+}
+
+void InternalDevice11::MarkRenderSubmitEnd()
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		FrameGenBridge->MarkRenderSubmitEnd();
+		return;
+	}
+	LowLatency.OnRenderSubmitEnd();
+#endif
+}
+
 void InternalDevice11::Present()
 {
 #ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		FrameGenBridge->Present(psDeviceFlags.test(rsVSync), TearingSupported);
+		return;
+	}
 	// If DXGI is busy, keep presenting in the focused window until the retry.
 	if (State == DisplayState::Suspended && !(SDL_GetWindowFlags(g_AppInfo.Window) & SDL_WINDOW_INPUT_FOCUS))
 	{
@@ -869,13 +1016,42 @@ void InternalDevice11::Present()
 		}
 	}
 
+#ifdef IXR_WINDOWS
+	LowLatency.OnPresentStart();
+#endif
 	[[maybe_unused]] const HRESULT Result = HWSwapchain->Present(VSync ? 1 : 0, PresentFlags);
 #ifdef IXR_WINDOWS
+	LowLatency.OnPresentEnd();
 	// DXGI can switch modes between event pumps, even on a quick Alt+Tab.
 	if (State == DisplayState::Exclusive && (Result == DXGI_STATUS_MODE_CHANGED || Result == DXGI_ERROR_INVALID_CALL))
 	{
 		State = DisplayState::ResizePending;
 	}
+#endif
+}
+
+void InternalDevice11::SubmitFrameGenInputs(const RHIFrameGenFrame& Frame)
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge && FrameGenBridge->IsActive())
+	{
+		FrameGenBridge->SubmitFrameInputs(Frame);
+	}
+#endif
+}
+
+RHIFrameGenStatus InternalDevice11::GetFrameGenStatus() const
+{
+#ifdef IXR_WINDOWS
+	if (FrameGenBridge)
+	{
+		return FrameGenBridge->GetStatus();
+	}
+	RHIFrameGenStatus Status = {};
+	Status.LowLatencyBackend = (ps_r4_low_latency > 0) ? LowLatency.GetBackend() : ERHILowLatencyBackend::None;
+	return Status;
+#else
+	return {};
 #endif
 }
 

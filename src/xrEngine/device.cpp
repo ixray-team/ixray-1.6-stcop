@@ -229,6 +229,11 @@ void CRenderDevice::on_idle		()
 	}
 	else 
 	{
+		if (GRHI && !g_dedicated_server && b_is_Active)
+		{
+			GRHI->MarkSimulationStart();
+		}
+
 		if (g_pGamePersistent)
 			g_pGamePersistent->UpdatePlayDestroyParticles();
 
@@ -324,6 +329,11 @@ void CRenderDevice::on_idle		()
 				GameThreadStarted = true;
 				{
 					PROF_EVENT("------ [OnRender phase] ------")
+					if (GRHI)
+					{
+						GRHI->MarkSimulationEnd();
+						GRHI->MarkRenderSubmitStart();
+					}
 					seqRender.Process<&pureRender::OnRender>();
 					if (UsingRoute && FirstPrecacheFrame - dwPrecacheFrame + 1 == PrecacheViews.size())
 					{
@@ -340,6 +350,10 @@ void CRenderDevice::on_idle		()
 					pFPSCounter->OnRender();
 				}
 
+				if (GRHI)
+				{
+					GRHI->MarkRenderSubmitEnd();
+				}
 				End();
 			}
 		}
@@ -475,7 +489,10 @@ void CRenderDevice::message_loop()
 
 		if (!quiting)
 		{
-			GRHI->BeginFrame();
+			if (GRHI && !g_dedicated_server)
+			{
+				GRHI->BeginFrame();
+			}
 			on_idle();
 		}
 	}

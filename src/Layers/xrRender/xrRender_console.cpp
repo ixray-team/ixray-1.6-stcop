@@ -841,6 +841,30 @@ void		xrRender_initconsole	()
 	CMD4(CCC_Integer, "r4_spot_shadow_profile_opaque", &g_SpotShadowOpaqueProfile, 0, 1);
 #endif
 	CMD2(CCC_Vector3, "r4_ssfx_volumetric", &ps_ssfx_volumetric);
+#if defined(IXR_WINDOWS)
+	static xr_token framegen_mode_token[] = {
+		{ "st_opt_off", 0 },
+		{ "st_fg_fsr", 1 },
+		{ "st_fg_dlss", 2 },
+		{ "st_fg_auto", 3 },
+		{ nullptr, 0 }
+	};
+	static xr_token framegen_mult_token[] = {
+		{ "st_fg_mult_2x", 2 },
+		{ "st_fg_mult_3x", 3 },
+		{ "st_fg_mult_4x", 4 },
+		{ nullptr, 0 }
+	};
+	CMD3(CCC_Token, "r4_framegen", &ps_r4_framegen, framegen_mode_token);
+	CMD3(CCC_Token, "r4_framegen_mult", &ps_r4_framegen_mult, framegen_mult_token);
+	static xr_token low_latency_token[] = {
+		{ "st_opt_off", 0 },
+		{ "st_ll_on", 1 },
+		{ "st_ll_boost", 2 },
+		{ nullptr, 0 }
+	};
+	CMD3(CCC_Token, "r4_low_latency", &ps_r4_low_latency, low_latency_token);
+#endif
 #endif
 
 #ifdef DEBUG
