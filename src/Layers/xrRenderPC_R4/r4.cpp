@@ -403,6 +403,7 @@ bool CRender::resize_scene(u32 width, u32 height)
 	if (Target->get_width() == width && Target->get_height() == height)
 		return true;
 
+	SceneTextureLists.clear();
 	CRenderSceneScope SceneScope(this);
 	RenderSceneDetail::CCoreSizeScope CoreSize(width, height);
 	CRHIOutputState Output;
@@ -529,6 +530,39 @@ shared_str CRender::scene_resource_name(const char* name) const
 		return shared_str(name);
 	xr_string qualified = "$user$" + SceneResourcePrefix + (name + 6);
 	return shared_str(qualified.c_str());
+}
+
+STextureList* CRender::resolve_scene_textures(STextureList* textures)
+{
+	if (textures == nullptr || SceneResourcePrefix.empty())
+		return textures;
+	const bool registered = (textures->dwFlags & xr_resource_flagged::RF_REGISTERED) != 0;
+	if (const auto found = SceneTextureLists.find(textures); found != SceneTextureLists.end())
+	{
+		if (registered || textures->equal(*found->second.Source))
+			return found->second.Resolved._get();
+		SceneTextureLists.erase(found);
+	}
+
+	ref_texture_list source;
+	if (registered)
+		source = ref_texture_list(textures);
+	else
+	{
+		source = ref_texture_list(new STextureList());
+		source->_copy(*textures);
+	}
+	STextureList resolved;
+	for (const auto& [stage, texture] : *textures)
+	{
+		if (texture == nullptr || strncmp(texture->cName.c_str(), "$user$", 6) != 0)
+			resolved.emplace_back(stage, texture);
+		else
+			resolved.emplace_back(stage, DEV->_CreateTexture(scene_resource_name(texture->cName.c_str()).c_str()));
+	}
+	SSceneTextureList lists{ source, DEV->_CreateTextureList(resolved) };
+	const auto [it, inserted] = SceneTextureLists.emplace(textures, lists);
+	return it->second.Resolved._get();
 }
 
 void CRender::create()
@@ -743,6 +777,7 @@ void CRender::destroy()
 		CRHIOutputState::Unbind();
 		GRHI->DevicePtr->RenderDSV = PreviousDepth;
 	}
+	SceneTextureLists.clear();
 	xr_delete(Target);
 	if (Device.IsEditorMode())
 	{

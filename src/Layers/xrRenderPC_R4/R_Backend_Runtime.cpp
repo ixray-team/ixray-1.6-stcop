@@ -116,6 +116,7 @@ void CBackend::Invalidate	()
 void CBackend::set_Textures(STextureList* _T)
 {
 	PROF_EVENT("set_Textures");
+	_T = RImplementation.resolve_scene_textures(_T);
 	const u32 ChangedPixelTexture2DSlots = PixelTexture2DSlots ^ BoundPixelTexture2DSlots;
 	if (T == _T && !PlaceholderTextureSlots && !ChangedPixelTexture2DSlots)
 	{

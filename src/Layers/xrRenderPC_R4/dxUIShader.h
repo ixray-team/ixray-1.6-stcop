@@ -4,6 +4,8 @@
 
 #include "../../Include/xrRender/UIShader.h"
 
+class CTexture;
+
 class dxUIShader : public IUIShader
 {
 	friend class dxUIRender;
@@ -16,7 +18,10 @@ public:
 	virtual void create(const char* sh, const char* tex=nullptr) override;
 	virtual bool inited() override {return hShader;}
 	virtual void destroy() override;
+	bool IsVideoPlaying() override;
+	void SetVideoPaused(bool paused) override;
 private:
+	CTexture* FindVideoTexture() const;
 	ref_shader		hShader;
 };
 

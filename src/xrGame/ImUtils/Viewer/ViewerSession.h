@@ -39,6 +39,7 @@
 #include "ViewerSceneStorage.h"
 #include "ViewerTopBar.h"
 #include "ViewerUpstreamRegression.h"
+#include "../../xrUI/ui_defs.h"
 #include "../../../xrUI/UICursor.h"
 
 class CLevel;
@@ -51,6 +52,7 @@ class IPHWorld;
 class xrServer;
 class player_hud;
 class CCustomHUD;
+class CUIMMShniaga;
 class IGame_CustomUI;
 class ISpatial_DB;
 struct IGame_ObjectFactory;
@@ -375,6 +377,25 @@ namespace ImUtils::Viewer
 
 	struct SViewerFlowTestState
 	{
+		struct SMenuAnimationState
+		{
+			CUIMMShniaga* Menu = nullptr;
+			Fvector2 Position = {};
+			float Heading[2] = {};
+			u32 StartTime = 0;
+			u32 RunTime = 0;
+			float Origin = 0.f;
+			float Destination = 0.f;
+			Flags32 Flags = {};
+		};
+		struct SMenuVideoState
+		{
+			ui_shader Shader;
+			bool WasPlaying = false;
+		};
+		xr_vector<SMenuAnimationState> MenuAnimations;
+		xr_vector<SMenuVideoState> MenuVideos;
+		bool MenuAnimationCaptured = false;
 		bool Active = false;
 		bool Passed = true;
 		bool MenuResizeOnly = false;
@@ -489,6 +510,10 @@ namespace ImUtils::Viewer
 		IRHIShaderResourceView* PrimaryMaterialView = nullptr;
 		Fmatrix PrimaryView = {};
 		Fmatrix PrimaryProjection = {};
+		Fmatrix PrimarySavedView = {};
+		Fmatrix PrimarySavedProjection = {};
+		Fmatrix PrimaryHudView = {};
+		Fmatrix PrimaryHudProjection = {};
 		u32 PrimaryWidth = 0;
 		u32 PrimaryHeight = 0;
 		u32 PrimaryPitch = 0;

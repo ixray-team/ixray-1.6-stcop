@@ -107,8 +107,119 @@ namespace ImUtils::Viewer
 			return coverage > 0.10f;
 		}
 
+		bool MenuAnimationIsSettled(CUIWindow& window)
+		{
+			if (CUIMMShniaga* menu = dynamic_cast<CUIMMShniaga*>(&window); menu != nullptr && !menu->m_flags.test(CUIMMShniaga::fl_MovingStoped))
+				return false;
+			for (CUIWindow* child : window.GetChildWndList())
+			{
+				if (child != nullptr && !MenuAnimationIsSettled(*child))
+					return false;
+			}
+			return true;
+		}
+
+		void HoldMenuAnimation(CUIWindow& window, xr_vector<SViewerFlowTestState::SMenuAnimationState>& states)
+		{
+			if (CUIMMShniaga* menu = dynamic_cast<CUIMMShniaga*>(&window))
+			{
+				SViewerFlowTestState::SMenuAnimationState& state = states.emplace_back();
+				state.Menu = menu;
+				state.Position = menu->m_shniaga->GetWndPos();
+				for (u32 index = 0; index < 2; ++index)
+					state.Heading[index] = menu->m_anims[index] != nullptr ? menu->m_anims[index]->GetHeading() : 0.f;
+				state.StartTime = menu->m_start_time;
+				state.RunTime = menu->m_run_time;
+				state.Origin = menu->m_origin;
+				state.Destination = menu->m_destination;
+				state.Flags = menu->m_flags;
+				menu->m_start_time = 0;
+				menu->m_run_time = 0;
+				menu->m_origin = state.Position.y;
+				menu->m_destination = state.Position.y;
+				menu->m_flags.set(CUIMMShniaga::fl_MovingStoped, true);
+			}
+			for (CUIWindow* child : window.GetChildWndList())
+			{
+				if (child != nullptr)
+					HoldMenuAnimation(*child, states);
+			}
+		}
+
+		void HoldMenuVideoPlayback(CUIWindow& window, xr_vector<SViewerFlowTestState::SMenuVideoState>& states)
+		{
+			if (CUIStatic* staticWindow = dynamic_cast<CUIStatic*>(&window); staticWindow != nullptr && staticWindow->GetShader()->inited() && staticWindow->GetShader()->IsVideoPlaying())
+			{
+				SViewerFlowTestState::SMenuVideoState& state = states.emplace_back();
+				state.Shader = staticWindow->GetShader();
+				state.WasPlaying = true;
+				state.Shader->SetVideoPaused(true);
+			}
+			for (CUIWindow* child : window.GetChildWndList())
+			{
+				if (child != nullptr)
+					HoldMenuVideoPlayback(*child, states);
+			}
+		}
+
+		bool MenuVideoPlaybackIsHeld(const SViewerFlowTestState& test)
+		{
+			for (const SViewerFlowTestState::SMenuVideoState& state : test.MenuVideos)
+			{
+				if (state.WasPlaying && state.Shader->IsVideoPlaying())
+				{
+					Msg("! [viewer-flow] a menu video resumed during the controlled pixel comparison");
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool HoldMainMenuAnimation(SViewerFlowTestState& test)
+		{
+			CUIDialogWnd* window = MainMenu()->GetWindow();
+			if (window == nullptr || !MenuAnimationIsSettled(*window))
+				return false;
+			test.MenuAnimations.clear();
+			test.MenuVideos.clear();
+			HoldMenuAnimation(*window, test.MenuAnimations);
+			HoldMenuVideoPlayback(*window, test.MenuVideos);
+			Msg("* [viewer-flow] holding %u settled menu animations and %u video resources", u32(test.MenuAnimations.size()), u32(test.MenuVideos.size()));
+			return true;
+		}
+
+		void RestoreMainMenuAnimation(SViewerFlowTestState& test)
+		{
+			for (SViewerFlowTestState::SMenuVideoState& state : test.MenuVideos)
+				state.Shader->SetVideoPaused(!state.WasPlaying);
+			test.MenuVideos.clear();
+			for (SViewerFlowTestState::SMenuAnimationState& state : test.MenuAnimations)
+			{
+				CUIMMShniaga& menu = *state.Menu;
+				menu.m_start_time = state.StartTime;
+				menu.m_run_time = state.RunTime;
+				menu.m_origin = state.Origin;
+				menu.m_destination = state.Destination;
+				menu.m_shniaga->SetWndPos(state.Position);
+				for (u32 index = 0; index < 2; ++index)
+				{
+					if (menu.m_anims[index] != nullptr)
+						menu.m_anims[index]->SetHeading(state.Heading[index]);
+				}
+				menu.m_flags = state.Flags;
+			}
+			test.MenuAnimations.clear();
+			test.MenuAnimationCaptured = false;
+		}
+
 		bool CaptureMenuBaseline(SViewerFlowTestState& test)
 		{
+			if (!test.MenuAnimationCaptured)
+			{
+				if (!HoldMainMenuAnimation(test))
+					return false;
+				test.MenuAnimationCaptured = true;
+			}
 			if (!MenuCoverage())
 				return false;
 			test.BaselinePixels.resize(size_t(Device.TargetWidth) * size_t(Device.TargetHeight) * 4);
@@ -211,7 +322,7 @@ namespace ImUtils::Viewer
 
 		bool MenuBackgroundMatchesBaseline(CViewerSession& session, const SViewerFlowTestState& test)
 		{
-			if (!test.BaselineValid)
+			if (!test.BaselineValid || !MenuVideoPlaybackIsHeld(test))
 				return false;
 			float viewerRight = 0.f;
 			if (session.Mode() != nullptr)
@@ -335,6 +446,7 @@ namespace ImUtils::Viewer
 		const auto finish = [this, &fail](bool success)
 		{
 			fail(success, "complete focused flow");
+			ViewerFlowTestsDetail::RestoreMainMenuAnimation(FlowTest);
 			FlowTest.Active = false;
 			Lifecycle.Ui.Active = false;
 			if (FlowTest.RestoreCapture)

@@ -54,6 +54,8 @@ namespace ImUtils::Viewer
 			WaitPrimary,
 			OpenSandbox,
 			WaitSandbox,
+			PreparePrimaryWeapon,
+			VerifyIdleRender,
 			OpenShortcutSettings,
 			ExpandShortcuts,
 			ResetSimulateShortcut,
@@ -95,6 +97,10 @@ namespace ImUtils::Viewer
 			test.PrimaryMaterialView = renderer != nullptr ? renderer->get_scene_texture("material") : nullptr;
 			test.PrimaryView = Device.mView;
 			test.PrimaryProjection = Device.mProject;
+			test.PrimarySavedView = Device.mView_saved;
+			test.PrimarySavedProjection = Device.mProject_saved;
+			test.PrimaryHudView = Device.mView_hud;
+			test.PrimaryHudProjection = Device.mProject_hud;
 			test.PrimaryDirectionBefore = Device.vCameraDirection;
 			test.PrimaryCameraPositionBefore = Device.vCameraPosition;
 			test.PrimaryPixels.resize(size_t(Device.TargetWidth) * size_t(Device.TargetHeight) * 4);
@@ -113,6 +119,40 @@ namespace ImUtils::Viewer
 				return -1.f;
 			const Frect frame = { 0.f, 32.f, float(width), float(height - 64) };
 			return ViewerFlowTestsDetail::ChangedPixelFraction(test.PrimaryPixels.data(), pixels.data(), width, height, pitch, "full primary render-target/baseline", frame, {});
+		}
+
+		float PrimaryMeanChannelDelta(const SViewerInputIsolationTestState& test)
+		{
+			if (test.PrimaryPixels.empty() || GRHI == nullptr || GRHI->DevicePtr == nullptr || GRHI->DevicePtr->RenderRTV == nullptr)
+				return -1.f;
+			xr_vector<u8> pixels(test.PrimaryPixels.size());
+			u32 width = 0, height = 0, pitch = 0;
+			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->RenderRTV, pixels.data(), u32(pixels.size()), width, height, pitch) ||
+				width != test.PrimaryWidth || height != test.PrimaryHeight || pitch != test.PrimaryPitch)
+				return -1.f;
+
+			u64 before[3] = {};
+			u64 after[3] = {};
+			for (u32 y = 32; y + 64 < height; ++y)
+			{
+				const u8* left = test.PrimaryPixels.data() + size_t(y) * pitch;
+				const u8* right = pixels.data() + size_t(y) * pitch;
+				for (u32 x = 0; x < width; ++x)
+				{
+					for (u32 channel = 0; channel < 3; ++channel)
+					{
+						before[channel] += left[x * 4 + channel];
+						after[channel] += right[x * 4 + channel];
+					}
+				}
+			}
+			float maximum = 0.f;
+			for (u32 channel = 0; channel < 3; ++channel)
+			{
+				const double difference = std::abs(double(after[channel]) - double(before[channel])) / std::max(1.0, double(before[channel]));
+				maximum = std::max(maximum, float(difference));
+			}
+			return maximum;
 		}
 
 		bool PrimaryFullFrameUnchanged(const SViewerInputIsolationTestState& test)
@@ -135,12 +175,18 @@ namespace ImUtils::Viewer
 					test.PrimaryDirectionBefore.x, test.PrimaryDirectionBefore.y, test.PrimaryDirectionBefore.z);
 				return false;
 			}
-			if (0 != memcmp(&test.PrimaryView, &Device.mView, sizeof(Fmatrix)) || 0 != memcmp(&test.PrimaryProjection, &Device.mProject, sizeof(Fmatrix)))
+			if (0 != memcmp(&test.PrimaryView, &Device.mView, sizeof(Fmatrix)) || 0 != memcmp(&test.PrimaryProjection, &Device.mProject, sizeof(Fmatrix)) ||
+				0 != memcmp(&test.PrimarySavedView, &Device.mView_saved, sizeof(Fmatrix)) || 0 != memcmp(&test.PrimarySavedProjection, &Device.mProject_saved, sizeof(Fmatrix)) ||
+				0 != memcmp(&test.PrimaryHudView, &Device.mView_hud, sizeof(Fmatrix)) || 0 != memcmp(&test.PrimaryHudProjection, &Device.mProject_hud, sizeof(Fmatrix)))
 			{
-				Msg("! [input-isolation] primary camera matrices changed");
+				Msg("! [input-isolation] primary camera matrices changed: saved-view=%d saved-projection=%d hud-view=%d hud-projection=%d",
+					0 != memcmp(&test.PrimarySavedView, &Device.mView_saved, sizeof(Fmatrix)), 0 != memcmp(&test.PrimarySavedProjection, &Device.mProject_saved, sizeof(Fmatrix)),
+					0 != memcmp(&test.PrimaryHudView, &Device.mView_hud, sizeof(Fmatrix)), 0 != memcmp(&test.PrimaryHudProjection, &Device.mProject_hud, sizeof(Fmatrix)));
 				return false;
 			}
-			return fraction <= 0.02f;
+			const float channelDelta = PrimaryMeanChannelDelta(test);
+			Msg("* [input-isolation] primary frame changed=%.4f%%, maximum mean channel delta=%.4f%%", fraction * 100.f, channelDelta * 100.f);
+			return channelDelta >= 0.f && channelDelta <= 0.02f;
 		}
 
 		ALife::_OBJECT_ID SpawnPrimaryWeapon()
@@ -306,6 +352,14 @@ namespace ImUtils::Viewer
 			Next(InputIsolationTest, EStage::WaitSandbox);
 			break;
 		case EStage::WaitSandbox:
+		{
+			CInventoryItem* activeItem = ViewerSessionDetail::Manager->PrimaryActor->inventory().ActiveItem();
+			const CHudItem* activeHud = activeItem != nullptr ? activeItem->cast_hud_item() : nullptr;
+			if (!test.PrimaryRenderChecked && IsActive() && (activeHud == nullptr || activeHud->IsPending()))
+			{
+				Next(InputIsolationTest, EStage::PreparePrimaryWeapon);
+				break;
+			}
 			if (!test.PrimaryRenderChecked && IsActive() && !ViewerSessionDetail::Manager->PrimaryLevel->IsPausedByViewer())
 			{
 				SViewerRequest pause;
@@ -332,7 +386,13 @@ namespace ImUtils::Viewer
 					finish(false, "could not read the primary scene while waiting for stable exposure");
 					break;
 				}
-				test.PrimaryStableSamples = fraction <= 0.02f ? test.PrimaryStableSamples + 1 : 0;
+				const float channelDelta = PrimaryMeanChannelDelta(test);
+				if (channelDelta < 0.f)
+				{
+					finish(false, "could not compare primary mean channels while waiting for stable exposure");
+					break;
+				}
+				test.PrimaryStableSamples = channelDelta <= 0.005f ? test.PrimaryStableSamples + 1 : 0;
 				if (!CapturePrimaryFrame(test))
 				{
 					finish(false, "could not update the paused primary baseline");
@@ -359,6 +419,7 @@ namespace ImUtils::Viewer
 				test.PrimaryRenderPassed = PrimaryFullFrameUnchanged(test);
 				Msg("* [input-isolation] primary scene preservation -> %s", test.PrimaryRenderPassed ? "PASS" : "FAIL");
 				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_with_viewer.bmp" : "soc_input_primary_with_viewer.bmp");
+				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_baseline.bmp" : "soc_input_primary_baseline.bmp");
 			}
 			if (WindowState.ShowScenePicker)
 			{
@@ -383,9 +444,28 @@ namespace ImUtils::Viewer
 					Lifecycle.Ui.Active = false;
 					Lifecycle.Ui.Activated = false;
 
-					Next(InputIsolationTest, EStage::OpenShortcutSettings);
+					Next(InputIsolationTest, EStage::VerifyIdleRender);
 				}
 			}
+			break;
+		}
+		case EStage::VerifyIdleRender:
+			if (test.Wait < 120)
+				break;
+			test.PrimaryRenderPassed = PrimaryFullFrameUnchanged(test);
+			Msg("* [input-isolation] primary scene preservation with Viewer, without simulation -> %s", test.PrimaryRenderPassed ? "PASS" : "FAIL");
+			CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->RenderRTV, EngineExternal().CallOfPripyatMode() ? "cop_input_primary_idle.bmp" : "soc_input_primary_idle.bmp");
+			if (!test.PrimaryRenderPassed)
+			{
+				finish(false, "Viewer presentation altered the primary scene before simulation");
+				break;
+			}
+			if (!CapturePrimaryFrame(test))
+			{
+				finish(false, "could not refresh the primary baseline after the idle control");
+				break;
+			}
+			Next(InputIsolationTest, EStage::OpenShortcutSettings);
 			break;
 		case EStage::OpenShortcutSettings:
 			if (Lifecycle.Ui.Active && Lifecycle.Ui.Activated)
@@ -579,8 +659,10 @@ namespace ImUtils::Viewer
 			}
 			Next(InputIsolationTest, EStage::PrimaryAimDown);
 			break;
+		case EStage::PreparePrimaryWeapon:
 		case EStage::PrimaryAimDown:
 		{
+			const bool preparationOnly = test.Stage == u32(EStage::PreparePrimaryWeapon);
 			if (Mode() != nullptr && Mode()->IsSimulating())
 				break;
 			GImGUIManager->SetCaptureInputs(false);
@@ -702,6 +784,16 @@ namespace ImUtils::Viewer
 			}
 			if (const CHudItem* item = actor->inventory().ActiveItem()->cast_hud_item(); item == nullptr || item->IsPending())
 				break;
+			if (preparationOnly)
+			{
+				SViewerRequest pause;
+				pause.Type = EViewerRequest::SetPrimaryPause;
+				pause.BoolValue = true;
+				PushRequest(pause);
+				Msg("* [input-isolation] primary weapon is ready before the render baseline");
+				Next(InputIsolationTest, EStage::WaitSandbox);
+				break;
+			}
 			{
 				SViewerRequest request;
 				request.Type = EViewerRequest::SetSimulationPaused;

@@ -460,10 +460,17 @@ public:
 	Ivector2 PreviousSceneCoreSize = { 0, 0 };
 	bool SceneRenderActive = false;
 	shared_str scene_resource_name(const char* name) const override;
+	STextureList* resolve_scene_textures(STextureList* textures);
 	const char* scene_resource_prefix() const override { return SceneResourcePrefix.c_str(); }
 	void set_fallback_sky(CEnvironment& env) override;
 	bool IsSecondaryScene = false;
 	xr_string SceneResourcePrefix;
+	struct SSceneTextureList
+	{
+		ref_texture_list Source;
+		ref_texture_list Resolved;
+	};
+	xr_hash_map<STextureList*, SSceneTextureList> SceneTextureLists;
 	u32 SceneResizeRevision = 0;
 	static CRender& Current();
 
