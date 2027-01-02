@@ -56,6 +56,7 @@ public:
 	void Update();
 	void Cancel();
 	void Dump() const;
+	u64 UploadBytes() const { return InFlight.load(std::memory_order_relaxed); }
 
 private:
 	struct ReleaseTexture
@@ -102,6 +103,7 @@ private:
 	u32 LastPlan = 0;
 	u64 Used = 0;
 	u64 Budget = 0;
+	std::atomic<u64> InFlight{0};
 	u64 Uploaded = 0;
 	u32 Active = 0;
 	u32 Swaps = 0;

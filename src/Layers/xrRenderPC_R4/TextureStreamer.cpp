@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "TextureStreamer.h"
+#include "../../xrRHI/D3D11/MemoryStats.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRender/FBasicVisual.h"
@@ -366,6 +367,7 @@ void TextureStreamer::Cancel()
 		Worker.join();
 	}
 	Batch.clear();
+	InFlight.store(0, std::memory_order_relaxed);
 	Pending.clear();
 	Published = 0;
 	LastPlan = 0;
@@ -403,6 +405,10 @@ void TextureStreamer::Run(ID3D11Device& GraphicsDevice)
 				File.Format == Source.Format && File.Count == Source.Count && File.Header == Source.Header)
 			{
 				Job.Result = Create(GraphicsDevice, Source, Job.Mip, *Reader);
+				if (Job.Result)
+				{
+					InFlight.fetch_add(Source.Bytes[Job.Mip], std::memory_order_relaxed);
+				}
 			}
 		}
 		State Expected = State::Loading;
@@ -694,10 +700,15 @@ void TextureStreamer::Publish(u32 Now)
 		auto& Job = Batch[Published++];
 		auto& Owner = *Job.Owner;
 		auto& Source = *Job.Source;
+		if (Job.Result)
+		{
+			InFlight.fetch_sub(Source.Bytes[Job.Mip], std::memory_order_relaxed);
+		}
 		if (Owner.Stream != Job.Source || Owner.StreamPinned || !Owner.CanReloadFromFile() || !Owner.GetLoadedStaticView() ||
 			Job.Mip != Source.Desired || (Job.Mip > Source.Resident && !Source.Visible && Source.Pixels > 0.f) ||
 			(!Source.UI && Job.Mip < Source.Resident && Now - Source.LastSeen > KeepFine && Now - Source.LastForecast > KeepFine))
 		{
+			Job.Result.reset();
 			continue;
 		}
 		auto* Surface = Job.Result ? GRHI->CreateTextureFromMemory(Job.Result.get(), 0, RHITextureDesc{}) : nullptr;
@@ -711,6 +722,7 @@ void TextureStreamer::Publish(u32 Now)
 			// Publish both handles together. surface_set would mark the DDS as external.
 			auto* PreviousView = std::exchange(Owner.m_pSRView, View);
 			auto* PreviousSurface = std::exchange(Owner.pSurface, Surface);
+			D3D11Memory::TrackRetiredTexture(*static_cast<ID3D11Texture2D*>(PreviousSurface->GetRawTexture()), Source.Bytes[Source.Resident]);
 			_RELEASE(PreviousView);
 			_RELEASE(PreviousSurface);
 			const u32 Bytes = Source.Bytes[Job.Mip];

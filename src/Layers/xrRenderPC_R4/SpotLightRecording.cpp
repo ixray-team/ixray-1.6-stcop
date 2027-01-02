@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrRHI/D3D11/MemoryStats.h"
 #include "SpotLightRecording.h"
 #include "SpotShadowDetails.h"
 #include "../xrRender/DetailManager.h"
@@ -384,6 +385,7 @@ class CommandBindings
 				{
 					return false;
 				}
+				D3D11Memory::TrackBuffer(*Result, Desc);
 				Buffer.reset(Result);
 			}
 			D3D11_MAPPED_SUBRESOURCE Mapped{};
@@ -1082,6 +1084,7 @@ public:
 		{
 			return false;
 		}
+		D3D11Memory::TrackBuffer(*Buffer, Desc);
 		Output.Instances.reset(Buffer);
 		D3D11_SHADER_RESOURCE_VIEW_DESC View{};
 		View.Format = DXGI_FORMAT_UNKNOWN;

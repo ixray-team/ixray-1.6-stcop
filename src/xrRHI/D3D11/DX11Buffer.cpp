@@ -1,5 +1,127 @@
 #include "DX11Buffer.h"
 #include "Device.h"
+#include "MemoryStats.h"
+
+namespace D3D11Memory
+{
+namespace
+{
+struct Counter
+{
+	std::atomic<u64> Bytes{0};
+	std::atomic<u32> Count{0};
+};
+Counter Counters[u32(Kind::Count)]{};
+
+// Native command lists can outlive RHI wrappers. Follow actual resource
+// lifetime without holding an extra reference to the resource itself.
+class Lifetime final : public IUnknown
+{
+public:
+	Lifetime(Kind Group, u32 Size) : Data(Counters[u32(Group)]), Bytes(Size)
+	{
+		Data.Bytes.fetch_add(Bytes, std::memory_order_relaxed);
+		Data.Count.fetch_add(1, std::memory_order_relaxed);
+	}
+	~Lifetime()
+	{
+		Data.Bytes.fetch_sub(Bytes, std::memory_order_relaxed);
+		Data.Count.fetch_sub(1, std::memory_order_relaxed);
+	}
+
+	HRESULT STDMETHODCALLTYPE QueryInterface(REFIID Id, void** Out) override
+	{
+		if (!Out)
+		{
+			return E_POINTER;
+		}
+		*Out = nullptr;
+		if (Id != IID_IUnknown)
+		{
+			return E_NOINTERFACE;
+		}
+		*Out = static_cast<IUnknown*>(this);
+		AddRef();
+		return S_OK;
+	}
+
+	ULONG STDMETHODCALLTYPE AddRef() override
+	{
+		return References.fetch_add(1, std::memory_order_relaxed) + 1;
+	}
+
+	ULONG STDMETHODCALLTYPE Release() override
+	{
+		const auto Left = References.fetch_sub(1, std::memory_order_acq_rel) - 1;
+		if (!Left)
+		{
+			delete this;
+		}
+		return Left;
+	}
+
+private:
+	Counter& Data;
+	u32 Bytes;
+	std::atomic<ULONG> References{1};
+};
+
+void Track(ID3D11DeviceChild& Resource, Kind Group, u32 Bytes)
+{
+	static constexpr GUID Key{0x3ac7df12, 0xed36, 0x44ad, {0x98, 0xe2, 0x47, 0x9f, 0xfd, 0x18, 0x57, 0x28}};
+	auto* Token = new Lifetime(Group, Bytes);
+	Resource.SetPrivateDataInterface(Key, Token);
+	Token->Release();
+}
+}
+
+Totals Query(Kind Group)
+{
+	const auto& Data = Counters[u32(Group)];
+	return {Data.Bytes.load(std::memory_order_relaxed), Data.Count.load(std::memory_order_relaxed)};
+}
+
+void TrackBuffer(ID3D11Buffer& Buffer, const D3D11_BUFFER_DESC& Desc)
+{
+	const bool Dynamic = Desc.Usage == D3D11_USAGE_DYNAMIC;
+	Kind Group = Kind::Other;
+	if (Desc.BindFlags & D3D11_BIND_VERTEX_BUFFER)
+	{
+		Group = Dynamic ? Kind::DynamicVertex : Kind::Vertex;
+	}
+	else if (Desc.BindFlags & D3D11_BIND_INDEX_BUFFER)
+	{
+		Group = Dynamic ? Kind::DynamicIndex : Kind::Index;
+	}
+	else if (Desc.BindFlags & D3D11_BIND_CONSTANT_BUFFER)
+	{
+		Group = Kind::Constant;
+	}
+	else if (Desc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED)
+	{
+		Group = Kind::Structured;
+	}
+	Track(Buffer, Group, Desc.ByteWidth);
+}
+
+void TrackRetiredTexture(ID3D11DeviceChild& Texture, u32 Bytes)
+{
+	Track(Texture, Kind::RetiredTexture, Bytes);
+}
+
+u32 SwapChainBuffers()
+{
+#ifdef IXR_WINDOWS
+	auto* Chain = static_cast<InternalDevice11*>(GRHI->DevicePtr)->HWSwapchain;
+	DXGI_SWAP_CHAIN_DESC Description{};
+	if (Chain && SUCCEEDED(Chain->GetDesc(&Description)))
+	{
+		return Description.BufferCount;
+	}
+#endif
+	return 1;
+}
+} // namespace D3D11Memory
 
 D3D11_MAP GetD3D11Map(ERHI_BUFFER_MAP Mapping)
 {
@@ -109,6 +231,10 @@ void CD3D11Buffer::Create(const RHIBufferDesc& desc /*= {}*/, const RHIBufferSub
 
 	HRESULT res = pDevice->CreateBuffer(&d3d11desc, pSubresource ? &subData : nullptr, &m_pBuffer);
 	R_CHK(res);
+	if (m_pBuffer)
+	{
+		D3D11Memory::TrackBuffer(*m_pBuffer, d3d11desc);
+	}
 }
 
 bool CD3D11Buffer::Map(ERHI_BUFFER_MAP MapType, u32 MapFlags, RHIMappedSubresource* pData)

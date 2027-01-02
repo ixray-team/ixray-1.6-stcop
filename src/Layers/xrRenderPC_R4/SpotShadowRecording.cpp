@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../xrRHI/D3D11/MemoryStats.h"
 #include "SpotShadowRecording.h"
 #include "SpotShadowDetails.h"
 #include "../xrRender/SkeletonX.h"
@@ -1700,6 +1701,7 @@ private:
 		{
 			return false;
 		}
+		D3D11Memory::TrackBuffer(*Buffer, Desc);
 		Target.reset(Buffer);
 		Capacity = Desc.ByteWidth;
 		return true;

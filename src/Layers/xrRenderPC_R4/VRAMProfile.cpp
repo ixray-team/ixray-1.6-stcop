@@ -4,6 +4,7 @@
 #include "Platform/TextureBudget.h"
 #include "../../xrEngine/ImGuiManager.h"
 #include <DirectXTex.h>
+#include "../../xrRHI/D3D11/MemoryStats.h"
 
 int g_VRAMOverlay = 0;
 
@@ -76,7 +77,7 @@ const char* Classify(xr_string_view Name)
 class VRAMSnapshot
 {
 public:
-	void Add(IRHISurface* Surface, const char* Name, const char* Category)
+	void Add(IRHISurface* Surface, const char* Name, const char* Category, u32 Copies = 1)
 	{
 		if (!Surface || Surface->GetUsage() == ERHI_USAGE::USAGE_STAGING || !Surface->GetRawTexture() ||
 			!Seen.insert(Surface->GetRawTexture()).second)
@@ -99,6 +100,12 @@ public:
 			Bytes += u64(Slice) * std::max(1u, Surface->GetDepth() >> Level);
 		}
 		Bytes *= std::max(1u, Surface->GetArraySize()) * std::max(1u, Surface->GetSampleDescCount());
+		Bytes *= Copies;
+		if (Bytes < 65536)
+		{
+			++SmallCount;
+			SmallBytes += Bytes;
+		}
 		Items.push_back({Name, Category, Bytes, Surface->GetWidth(), Surface->GetHeight(), Mips, u32(Format)});
 		auto& Group = Groups[Category];
 		Group.Bytes += Bytes;
@@ -108,6 +115,20 @@ public:
 
 	void Sort()
 	{
+		using namespace D3D11Memory;
+		static constexpr const char* Names[] = {"vertex", "index", "dynamic_vertex", "dynamic_index", "constant", "structured", "other_buffer", "retired"};
+		static_assert(std::size(Names) == u32(Kind::Count));
+		for (u32 I = 0; I < u32(Kind::Count); ++I)
+		{
+			Extras[Names[I]] = Query(Kind(I));
+		}
+		const u64 Upload = RImplementation.Streamer ? RImplementation.Streamer->UploadBytes() : 0;
+		Extras["in_flight"] = {Upload, u32(Upload != 0)};
+		Accounted = Payload;
+		for (const auto& [Name, Group] : Extras)
+		{
+			Accounted += Group.Bytes;
+		}
 		std::sort(Items.begin(), Items.end(), [](const Allocation& Left, const Allocation& Right)
 		{
 			return Left.Bytes != Right.Bytes ? Left.Bytes > Right.Bytes : Left.Name < Right.Name;
@@ -132,6 +153,8 @@ public:
 				Groups.clear();
 				Payload = 0;
 				Unknown = 0;
+				SmallCount = 0;
+				SmallBytes = 0;
 				Resources.CaptureVRAM(*this);
 				LastUpdate = Now;
 				Local = TextureBudget::Query(*RDevice, true);
@@ -143,6 +166,14 @@ public:
 			ImGui::PlotLines("##Local", History.data(), int(History.size()), int(Next), "Local MiB / 60 samples",
 				0.f, FLT_MAX, ImVec2(-1.f, 66.f));
 			ImGui::Text("Surface payload %.1f MiB  (%zu surfaces)", double(Payload) / 1048576., Items.size());
+			ImGui::Text("Tracked %.1f MiB   DXGI delta %+.1f MiB", double(Accounted) / 1048576., (double(Local.Usage) - Accounted) / 1048576.);
+			if (ImGui::CollapsingHeader("Buffers and transfers"))
+			{
+				for (const auto& [Name, Group] : Extras)
+				{
+					ImGui::Text("%-16s %5u   %7.2f MiB", Name.c_str(), Group.Count, double(Group.Bytes) / 1048576.);
+				}
+			}
 			if (ImGui::CollapsingHeader("Groups", ImGuiTreeNodeFlags_DefaultOpen))
 			{
 				for (const auto& [Name, Group] : Groups)
@@ -183,6 +214,12 @@ public:
 		{
 			Msg("* [VRAM] group=%s bytes=%llu count=%u MiB=%.2f", Name.c_str(), Group.Bytes, Group.Count, double(Group.Bytes) / 1048576.);
 		}
+		for (const auto& [Name, Group] : Extras)
+		{
+			Msg("* [VRAM] extra=%s bytes=%llu count=%u MiB=%.2f", Name.c_str(), Group.Bytes, Group.Count, double(Group.Bytes) / 1048576.);
+		}
+
+		Msg("* [VRAM] tracked_bytes=%llu delta_MiB=%.2f small_surfaces=%u small_bytes=%llu", Accounted, (double(Memory.Usage) - Accounted) / 1048576., SmallCount, SmallBytes);
 		u32 Rank = 0;
 		for (const auto& Item : Items)
 		{
@@ -204,6 +241,10 @@ private:
 	xr_hash_set<void*> Seen;
 	xr_vector<Allocation> Items;
 	xr_map<xr_string, Total> Groups;
+	xr_map<xr_string, D3D11Memory::Totals> Extras;
+	u64 Accounted = 0;
+	u64 SmallBytes = 0;
+	u32 SmallCount = 0;
 	u64 Payload = 0;
 	u32 Unknown = 0;
 };
@@ -253,6 +294,19 @@ void CResourceManager::CaptureVRAM(VRAMSnapshot& Snapshot)
 			}
 			Snapshot.Add(Texture->pSurface, Name, Category);
 		}
+	}
+	auto* Graphics = GRHI->DevicePtr;
+	if (Graphics->SwapChainRTV)
+	{
+		Snapshot.Add(Graphics->SwapChainRTV->GetSurface(), "swapchain", "device", D3D11Memory::SwapChainBuffers());
+	}
+	if (Graphics->RenderRTV)
+	{
+		Snapshot.Add(Graphics->RenderRTV->GetSurface(), "device_color", "device");
+	}
+	if (Graphics->RenderDSV)
+	{
+		Snapshot.Add(Graphics->RenderDSV->GetSurface(), "device_depth", "device");
 	}
 	Snapshot.Sort();
 }
