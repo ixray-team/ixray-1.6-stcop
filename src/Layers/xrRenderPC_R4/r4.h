@@ -457,6 +457,7 @@ public:
 	void end_scene_render() override;
 	IRHIShaderResourceView* get_scene_texture(const char* name) const override;
 	IRHIDepthStencilView* PreviousSceneDepth = nullptr;
+	Ivector2 PreviousSceneCoreSize = { 0, 0 };
 	shared_str scene_resource_name(const char* name) const override;
 	const char* scene_resource_prefix() const override { return SceneResourcePrefix.c_str(); }
 	void set_fallback_sky(CEnvironment& env) override;

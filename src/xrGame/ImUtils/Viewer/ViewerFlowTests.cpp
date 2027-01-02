@@ -73,6 +73,14 @@ namespace ImUtils::Viewer
 			test.Wait = 0;
 		}
 
+		bool CaptureScenePixels(CViewerSession& session, xr_vector<u8>& pixels, u32& width, u32& height, u32& pitch)
+		{
+			if (GRHI == nullptr || GRHI->DevicePtr == nullptr || !session.Renderer.IsReady())
+				return false;
+			pixels.resize(size_t(session.Renderer.ViewportWidth()) * session.Renderer.ViewportHeight() * 4);
+			return GRHI->DevicePtr->ReadRenderTargetPixels(session.Renderer.SceneTargetView(), pixels.data(), u32(pixels.size()), width, height, pitch) && width != 0 && height != 0;
+		}
+
 		bool MenuCoverage()
 		{
 			if (GRHI == nullptr || GRHI->DevicePtr == nullptr || GRHI->DevicePtr->SwapChainRTV == nullptr)
@@ -228,6 +236,13 @@ namespace ImUtils::Viewer
 			if (!GRHI->DevicePtr->ReadRenderTargetPixels(GRHI->DevicePtr->SwapChainRTV, pixels.data(), u32(pixels.size()), width, height, pitch) ||
 				width != test.BaselineWidth || height != test.BaselineHeight || pitch != test.BaselinePitch)
 				return false;
+			if (CUIStatic* magnifier = MainMenu()->GetWindow() != nullptr ? FindMagnifier(*MainMenu()->GetWindow()) : nullptr; magnifier != nullptr && magnifier->IsShown())
+			{
+				Frect bounds;
+				magnifier->GetAbsoluteRect(bounds);
+				Msg("* [viewer-flow] menu magnifier raw=[%.2f %.2f %.2f %.2f] pixels=[%.2f %.2f %.2f %.2f]", bounds.x1, bounds.y1, bounds.x2, bounds.y2,
+					UI().ClientToScreenScaledX(bounds.x1), UI().ClientToScreenScaledY(bounds.y1), UI().ClientToScreenScaledX(bounds.x2), UI().ClientToScreenScaledY(bounds.y2));
+			}
 			const Frect background = { left, 32.f, float(test.BaselineWidth), float(test.BaselineHeight - 64) };
 			const float fraction = ChangedPixelFraction(test.BaselinePixels.data(), pixels.data(), width, height, pitch, "menu background/baseline with Viewer", background);
 			return fraction >= 0.f && fraction <= 0.01f;
@@ -360,18 +375,28 @@ namespace ImUtils::Viewer
 			switch (FlowTest.Stage)
 			{
 			case u32(-1):
-				if (FlowTest.Wait > 120)
+			{
+				const u32 now = Device.TimerAsync_MMT();
+				if (FlowTest.StartedMs == 0)
+					FlowTest.StartedMs = now;
+				if (now - FlowTest.StartedMs > 15000)
 				{
 					finish(false);
 					return;
 				}
-				if (ViewerFlowTestsDetail::CaptureMenuBaseline(FlowTest))
+				if (FlowTest.BaselineValid && now - FlowTest.BaselineCapturedMs < 500)
+					return;
+				if (FlowTest.BaselineValid && ViewerFlowTestsDetail::MenuMatchesBaseline(FlowTest))
 				{
 					CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, ViewerFlowTestsDetail::MenuBaselineName());
 					Console->Execute("level_viewer on");
 					ViewerFlowTestsDetail::Advance(FlowTest, 30);
+					return;
 				}
+				if (ViewerFlowTestsDetail::CaptureMenuBaseline(FlowTest))
+					FlowTest.BaselineCapturedMs = now;
 				return;
+			}
 			case 30:
 				if (WindowState.ShowScenePicker)
 				{
@@ -395,7 +420,35 @@ namespace ImUtils::Viewer
 				fail(ViewerFlowTestsDetail::PrimaryMetricsUnchanged(FlowTest), "the large viewport preserves primary menu metrics");
 				fail(ViewerFlowTestsDetail::MenuBackgroundMatchesBaseline(*this, FlowTest), "the large viewport preserves primary menu pixels");
 				fail(SceneRenderer() != nullptr && SceneRenderer()->ValidateSceneLightingForTest(), "the large viewport draws terrain with the active lighting material");
+				fail(ViewerFlowTestsDetail::CaptureScenePixels(*this, FlowTest.TerrainPixels, FlowTest.TerrainWidth, FlowTest.TerrainHeight, FlowTest.TerrainPitch), "the large viewport reads back terrain pixels");
 				CViewerRenderer::DumpRTVToBmp(GRHI->DevicePtr->SwapChainRTV, EngineExternal().CallOfPripyatMode() ? "cop_menu_resize_with_viewer.bmp" : "soc_menu_resize_with_viewer.bmp");
+				Renderer.VerifyReadback(EngineExternal().CallOfPripyatMode() ? "cop_menu_terrain.bmp" : "soc_menu_terrain.bmp");
+				Console->Execute("viewer_dumptargets");
+				SetResourceNow(ELevelResource::RenderScene, false);
+				ViewerFlowTestsDetail::Advance(FlowTest, 34);
+				return;
+			case 34:
+			{
+				if (FlowTest.Wait < 30)
+					return;
+				xr_vector<u8> emptyPixels;
+				u32 width = 0, height = 0, pitch = 0;
+				const bool captured = ResourceState(ELevelResource::RenderScene) == EResourceState::NotLoaded && ViewerFlowTestsDetail::CaptureScenePixels(*this, emptyPixels, width, height, pitch);
+				const bool compatible = captured && width == FlowTest.TerrainWidth && height == FlowTest.TerrainHeight && pitch == FlowTest.TerrainPitch;
+				const Frect groundRegion = { 0.f, float(height) / 3.f, float(width), float(height) };
+				const float difference = compatible ? ViewerFlowTestsDetail::ChangedPixelFraction(FlowTest.TerrainPixels.data(), emptyPixels.data(), width, height, pitch,
+					"rendered terrain/empty scene", groundRegion) : -1.f;
+				fail(difference > 0.05f, "the large viewport displays terrain pixels rather than a background or a queued draw");
+				Renderer.VerifyReadback(EngineExternal().CallOfPripyatMode() ? "cop_menu_without_terrain.bmp" : "soc_menu_without_terrain.bmp");
+				Console->Execute("viewer_dumptargets");
+				SetResourceNow(ELevelResource::RenderScene, true);
+				ViewerFlowTestsDetail::Advance(FlowTest, 35);
+				return;
+			}
+			case 35:
+				if (FlowTest.Wait < 30)
+					return;
+				fail(ResourceState(ELevelResource::RenderScene) == EResourceState::Ready && SceneRenderer() != nullptr && SceneRenderer()->ValidateSceneLightingForTest(), "terrain is restored after the pixel comparison");
 				Console->Execute("viewer_window_size 680 700");
 				ViewerFlowTestsDetail::Advance(FlowTest, 32);
 				return;

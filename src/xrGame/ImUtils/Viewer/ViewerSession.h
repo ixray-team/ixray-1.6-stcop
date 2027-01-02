@@ -390,6 +390,10 @@ namespace ImUtils::Viewer
 		u32 BaselineHeight = 0;
 		u32 BaselinePitch = 0;
 		xr_vector<u8> BaselinePixels;
+		xr_vector<u8> TerrainPixels;
+		u32 TerrainWidth = 0;
+		u32 TerrainHeight = 0;
+		u32 TerrainPitch = 0;
 		u32 PrimaryWidth = 0;
 		u32 PrimaryHeight = 0;
 		u32 PrimaryTargetWidth = 0;
@@ -408,6 +412,8 @@ namespace ImUtils::Viewer
 		u16 FixtureItemId = u16(-1);
 		u32 Stage = 0;
 		u32 Wait = 0;
+		u32 StartedMs = 0;
+		u32 BaselineCapturedMs = 0;
 		u32 RenderFrame = 0;
 		void* Item = nullptr;
 		void* ReleasedTarget = nullptr;

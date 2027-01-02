@@ -371,6 +371,25 @@ IRender_interface* CRender::create_scene()
 	return scene;
 }
 
+namespace RenderSceneDetail
+{
+	class CCoreSizeScope
+	{
+	public:
+		CCoreSizeScope(u32 width, u32 height) : Previous(HalfTarget)
+		{
+			HalfTarget.set(static_cast<int>(width), static_cast<int>(height));
+		}
+		~CCoreSizeScope()
+		{
+			HalfTarget = Previous;
+		}
+
+	private:
+		Ivector2 Previous;
+	};
+}
+
 bool CRender::resize_scene(u32 width, u32 height)
 {
 	if (!IsSecondaryScene || Target == nullptr || width == 0 || height == 0 || width > 16384 || height > 16384)
@@ -379,6 +398,7 @@ bool CRender::resize_scene(u32 width, u32 height)
 		return true;
 
 	CRenderSceneScope SceneScope(this);
+	RenderSceneDetail::CCoreSizeScope CoreSize(width, height);
 	IRHIRenderTargetView* previousTarget = GRHI->GetRenderTargetView(0);
 	IRHIDepthStencilView* previousDepth = GRHI->GetDepthStencilView();
 	GRHI->SetRenderTargetView(nullptr, 0, true);
@@ -659,6 +679,8 @@ bool CRender::begin_scene_render()
 	if (Target == nullptr || Target->SceneDepth == nullptr || Target->SceneDepth->pZRT == nullptr)
 		return false;
 	PreviousSceneDepth = GRHI->DevicePtr->RenderDSV;
+	PreviousSceneCoreSize = HalfTarget;
+	HalfTarget.set(static_cast<int>(Target->get_width()), static_cast<int>(Target->get_height()));
 	GRHI->DevicePtr->RenderDSV = Target->SceneDepth->pZRT;
 	return true;
 }
@@ -669,6 +691,8 @@ void CRender::end_scene_render()
 		return;
 	GRHI->DevicePtr->RenderDSV = PreviousSceneDepth;
 	PreviousSceneDepth = nullptr;
+	HalfTarget = PreviousSceneCoreSize;
+	PreviousSceneCoreSize.set(0, 0);
 }
 
 void CRender::destroy() 

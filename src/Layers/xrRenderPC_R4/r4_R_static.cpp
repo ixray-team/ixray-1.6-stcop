@@ -39,16 +39,22 @@ bool CRender::ValidateSceneLightingForTest()
 		return false;
 	if (!IsSecondaryScene || RuntimeTerrainVisual == nullptr || !psDeviceFlags.test(rsDrawStatic))
 		return true;
+	if (Target == nullptr || Target->rt_Generic_0._get() == nullptr || Target->rt_BackbufferLUT._get() == nullptr ||
+		Target->rt_Generic_0->dwWidth != Target->get_width() || Target->rt_Generic_0->dwHeight != Target->get_height() ||
+		Target->rt_BackbufferLUT->dwWidth != Target->get_width() || Target->rt_BackbufferLUT->dwHeight != Target->get_height() ||
+		(LightingModeIsDynamicRender() && (Target->rt_Color._get() == nullptr ||
+			Target->rt_Color->dwWidth != Target->get_width() || Target->rt_Color->dwHeight != Target->get_height())))
+	{
+		Msg("! [render-regression] secondary scene target dimensions do not match its %ux%u viewport", Target != nullptr ? Target->get_width() : 0, Target != nullptr ? Target->get_height() : 0);
+		return false;
+	}
 	if (RuntimeTerrainVisual->shader._get() == nullptr || RuntimeTerrainVisual->shader->E[0]._get() == nullptr)
 		return false;
 	const ShaderElement* element = RuntimeTerrainVisual->shader->E[0]._get();
 	const SPass* pass = !element->passes.empty() ? element->passes[0]._get() : nullptr;
 	const char* pixelShader = pass != nullptr && pass->ps._get() != nullptr ? pass->ps->cName.c_str() : "<none>";
-	if (Device.dwFrame % 120 == 0)
-	{
-		const char* vertexShader = pass != nullptr && pass->vs._get() != nullptr ? pass->vs->cName.c_str() : "<none>";
-		Msg("* [render-regression] runtime terrain shader='%s' vs='%s' ps='%s' draws=%u", RuntimeTerrainVisual->shader_name.c_str(), vertexShader, pixelShader, RuntimeTerrainDrawCalls);
-	}
+	const char* vertexShader = pass != nullptr && pass->vs._get() != nullptr ? pass->vs->cName.c_str() : "<none>";
+	Msg("* [render-regression] runtime terrain shader='%s' vs='%s' ps='%s' draws=%u target=%ux%u", RuntimeTerrainVisual->shader_name.c_str(), vertexShader, pixelShader, RuntimeTerrainDrawCalls, Target->get_width(), Target->get_height());
 	return RuntimeTerrainDrawCalls != 0 && (LightingModeIsStaticRender() || (pixelShader != nullptr && 0 == strncmp(pixelShader, "deffer_base", sizeof("deffer_base") - 1)));
 }
 #endif
