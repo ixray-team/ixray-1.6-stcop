@@ -3,6 +3,11 @@
 
 void CRenderTarget::phase_taa()
 {
+	if (!rt_Generic_0_prev)
+	{
+		rt_Generic_0_prev.create(r2_RT_generic0_prev, rt_Generic_0->dwWidth, rt_Generic_0->dwHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);
+	}
+
     u_setrt(rt_Generic_2, nullptr, nullptr, nullptr);
     GRHI->StateManager->SetCullMode(ERHI_CULLMODE::NONE);
 

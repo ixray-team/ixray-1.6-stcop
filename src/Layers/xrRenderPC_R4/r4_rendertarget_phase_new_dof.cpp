@@ -13,6 +13,17 @@ static D3D_VIEWPORT VP_DOF = {
 
 void CRenderTarget::phase_new_dof()
 {
+	if (!rt_dof_focus)
+	{
+		rt_dof_focus.create(r2_RT_dof_focus, 1, 1, ERHI_FORMAT::R32_FLOAT);
+		rt_dof_focus_prev.create(r2_RT_dof_focus_prev, 1, 1, ERHI_FORMAT::R32_FLOAT);
+		GRHI->ClearTarget(rt_dof_focus->pRT, ERTColor::Gray);
+		GRHI->ClearTarget(rt_dof_focus_prev->pRT, ERTColor::Gray);
+		rt_dof_coc.create(r2_RT_dof_coc, Device.TargetWidth, Device.TargetHeight, ERHI_FORMAT::R32_FLOAT);
+		rt_dof_coc_prev.create(r2_RT_dof_coc_prev, Device.TargetWidth, Device.TargetHeight, ERHI_FORMAT::R32_FLOAT);
+		rt_dof_blur1.create(r2_RT_dof_blur1, Device.TargetWidth, Device.TargetHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);
+	}
+
     // -------------------------------
     // 0) Focus (1x1)
     // -------------------------------

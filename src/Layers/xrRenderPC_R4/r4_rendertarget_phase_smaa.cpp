@@ -2,6 +2,12 @@
 
 void CRenderTarget::phase_smaa()
 {
+	if (!rt_smaa_edgetex)
+	{
+		rt_smaa_edgetex.create(r2_RT_smaa_edgetex, rt_Generic_0->dwWidth, rt_Generic_0->dwHeight, ERHI_FORMAT::R8G8_UNORM);
+		rt_smaa_blendtex.create(r2_RT_smaa_blendtex, rt_Generic_0->dwWidth, rt_Generic_0->dwHeight, ERHI_FORMAT::R8G8B8A8_UNORM);
+	}
+
     // Phase 0: edge detection ////////////////////////////////////////////////
     u_setrt(rt_smaa_edgetex, nullptr, nullptr, nullptr);
 

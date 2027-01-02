@@ -18,6 +18,11 @@ void CRenderTarget::phase_ssao()
 
 void CRenderTarget::phase_downsamp()
 {
+	if (!rt_half_depth)
+	{
+		rt_half_depth.create(r2_RT_half_depth, rt_Generic_0->dwWidth / 2, rt_Generic_0->dwHeight / 2, ERHI_FORMAT::R16_FLOAT);
+	}
+
 	u_setrt(rt_half_depth, 0, 0, 0);
 	GRHI->ClearTarget(rt_half_depth->pRT);
 

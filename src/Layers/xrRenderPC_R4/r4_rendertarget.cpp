@@ -642,9 +642,6 @@ CRenderTarget::CRenderTarget()
 	{
 		b_smaa = new CBlender_SMAA();
 		s_smaa.create(b_smaa);
-
-		rt_smaa_edgetex.create(r2_RT_smaa_edgetex, s_dwWidth, s_dwHeight, ERHI_FORMAT::R8G8_UNORM);
-		rt_smaa_blendtex.create(r2_RT_smaa_blendtex, s_dwWidth, s_dwHeight, ERHI_FORMAT::R8G8B8A8_UNORM);
 	}
 
 	//Contrast Adaptive Sharpening
@@ -657,8 +654,6 @@ CRenderTarget::CRenderTarget()
 	{
 		b_gtao = new CBlender_gtao();
 		s_gtao.create(b_gtao);
-
-		rt_gtao_0.create("$user$gtao_0", s_dwWidth, s_dwHeight, ERHI_FORMAT::R32_UINT); //AO.view-z
 	}
 
 	//Puddles
@@ -670,8 +665,6 @@ CRenderTarget::CRenderTarget()
 	{
 		b_taa = new CBlender_taa();
 		s_taa.create(b_taa);
-
-		rt_Generic_0_prev.create(r2_RT_generic0_prev, s_dwWidth, s_dwHeight, ERHI_FORMAT::R16G16B16A16_FLOAT);	
 	}
 
 	// Gamma
@@ -868,35 +861,9 @@ CRenderTarget::CRenderTarget()
 
 		f_bloom_factor = 0.5f;
 	}
-	// new dof
-	
-	{
-		ERHI_FORMAT fmt = ERHI_FORMAT::R32_FLOAT;
-		u32 FW = 1, FH = 1;
-		rt_dof_focus.create(r2_RT_dof_focus, FW, FH, fmt);
-		rt_dof_focus_prev.create(r2_RT_dof_focus_prev, FW, FH, fmt);
 
-		GRHI->ClearTarget(rt_dof_focus->pRT, ERTColor::Gray);
-		GRHI->ClearTarget(rt_dof_focus_prev->pRT, ERTColor::Gray);
-		//fmt = ERHI_FORMAT::R16G16B16A16_FLOAT;
-		u32 CoCW = Device.TargetWidth, CoCH = Device.TargetHeight;
-		rt_dof_coc.create(r2_RT_dof_coc, CoCW, CoCH, fmt);
-		rt_dof_coc_prev.create(r2_RT_dof_coc_prev, CoCW, CoCH, fmt);
-
-		fmt = ERHI_FORMAT::R16G16B16A16_FLOAT;
-		rt_dof_blur1.create(r2_RT_dof_blur1, CoCW, CoCH, fmt);
-
-		b_new_dof = new CBlender_new_dof();
-
-		s_dof_coc.create(b_new_dof);
-	}
-
-	// HBAO
-	{
-		u32 w = s_dwWidth / 2;
-		u32 h = s_dwHeight / 2;
-		rt_half_depth.create(r2_RT_half_depth, w, h, ERHI_FORMAT::R16_FLOAT);
-	}
+	b_new_dof = new CBlender_new_dof();
+	s_dof_coc.create(b_new_dof);
 
 	s_ssao.create(b_ssao, "r2\\ssao");
 	rt_ssao_temp.create(r2_RT_ssao_temp, s_dwWidth, s_dwHeight, ERHI_FORMAT::R8_UNORM, 1);
@@ -1232,6 +1199,7 @@ CRenderTarget::~CRenderTarget	()
 	xr_delete(b_bloom_downsample);
 	xr_delete(b_bloom_upsample);
 	xr_delete(b_new_adaptation);
+	xr_delete(b_new_dof);
 	xr_delete(b_sslr);
 
 	g_Fsr3Wrapper.Destroy();

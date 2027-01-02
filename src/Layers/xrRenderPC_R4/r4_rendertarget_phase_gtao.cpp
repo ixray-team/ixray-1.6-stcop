@@ -4,6 +4,11 @@
 
 void CRenderTarget::phase_gtao()
 {
+	if (!rt_gtao_0)
+	{
+		rt_gtao_0.create("$user$gtao_0", rt_Generic_0->dwWidth, rt_Generic_0->dwHeight, ERHI_FORMAT::R32_UINT); //AO.view-z
+	}
+
 	GPU_EVENT(phase_gtao);
 
 	//Calculate projection factor, to transform world radius to screen space
