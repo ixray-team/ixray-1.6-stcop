@@ -296,10 +296,11 @@ void TextureStreamer::RegisterLevel(const xr_vector<ref_shader>& Shaders)
 		}
 	}
 	Initial.clear();
+	MeasureLevelUV();
 	IndexScene();
 }
 
-void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool Hud)
+void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool Hud, float Density)
 {
 	// The rotating precache camera draws the entire neighbourhood. Feeding
 	// that sweep to the planner would promote all directions simultaneously.
@@ -329,7 +330,20 @@ void TextureStreamer::Observe(STextureList* Textures, float ProjectedSize, bool 
 			Source.Desired = Source.Finest;
 		}
 		// First-person weapons take precedence over scenery even at a narrow FOV.
-		const float Pixels = Hud || RImplementation.val_bUI ? 131072.f : std::min(ProjectedSize * Projection, 32768.f);
+		float Pixels = Hud || RImplementation.val_bUI ? 131072.f : std::min(ProjectedSize * Projection, 32768.f);
+		if (Source.Detail)
+		{
+			// Terrain splats and procedural UVs may have no THM scale.
+			// Keep their finest mip until a reliable derivative is available.
+			const auto Detail = Density > 0.f ? RCache.get_c("dt_params") : nullptr;
+			const auto* Scale = Detail ? CTextureDescrMngr::GetDetailScale(Detail->handler) : nullptr;
+			Pixels = Scale && *Scale > 0.f ? Density * Projection / *Scale : 131072.f;
+		}
+		else if (Density > 0.f)
+		{
+			// Preserve distant detail while limiting oversampling on tiled meshes.
+			Pixels = std::clamp(Density * Projection, Pixels * 0.5f, Pixels * 2.f);
+		}
 		if (!Device.dwPrecacheFrame && Source.Resident > Source.Finest &&
 			(Hud || RImplementation.val_bUI || (!Source.Visible && Pixels >= 512.f)))
 		{
@@ -561,8 +575,7 @@ void TextureStreamer::Plan(u32 Now)
 		{
 			--Target;
 		}
-		// Tiled detail maps can cover far more texels than the object bounds.
-		if (Source.Detail && Source.Visible)
+		if (Source.Detail && Demand >= 131072.f)
 		{
 			Target = Source.Finest;
 		}

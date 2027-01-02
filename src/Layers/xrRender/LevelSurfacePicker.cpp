@@ -203,6 +203,65 @@ namespace
 			}
 		}
 
+#ifdef XRRENDER_R4_EXPORTS
+		float MeasureUV(const IRender_Mesh& Mesh)
+		{
+			const auto V = Vertices.find(Mesh.p_rm_Vertices);
+			const auto I = Indices.find(Mesh.p_rm_Indices);
+			if (!Geometry || V == Vertices.end() || I == Indices.end())
+			{
+				return 0.f;
+			}
+			const auto& Layout = V->second;
+			const MuDrawRange Range{Mesh.iBase, Mesh.dwPrimitives, Mesh.vCount};
+			if (Layout.UV < 0 || Layout.Position < 0 || Layout.Position + sizeof(Fvector) > Layout.Stride ||
+				u32(Layout.UV) + (Layout.UVType == D3DDECLTYPE_FLOAT2 ? 8u : 4u) > Layout.Stride ||
+				Layout.Tangent >= int(Layout.Stride) || Layout.Binormal >= int(Layout.Stride) ||
+				!ReadMesh(Mesh, Range, Layout, I->second))
+			{
+				return 0.f;
+			}
+
+			float Maximum = 0.f;
+			for (size_t First = 0; First < IndexData.size(); First += 3)
+			{
+				Fvector P[3];
+				Fvector2 UV[3];
+				for (u32 Corner = 0; Corner < 3; ++Corner)
+				{
+					const u32 Index = IndexData[First + Corner];
+					if (Index >= Mesh.vCount)
+					{
+						return 0.f;
+					}
+					const u8* Vertex = VertexData.data() + size_t(Index) * Layout.Stride;
+					if (!Layout.ReadUV(Vertex, UV[Corner]))
+					{
+						return 0.f;
+					}
+					memcpy(&P[Corner], Vertex + Layout.Position, sizeof(Fvector));
+				}
+
+				// Invert the triangle UV basis. The Frobenius norm bounds
+				// stretching in any direction, including skewed UV charts.
+				Fvector A, B, Du, Dv;
+				A.sub(P[1], P[0]);
+				B.sub(P[2], P[0]);
+				UV[1].sub(UV[0]);
+				UV[2].sub(UV[0]);
+				const float Det = UV[1].x * UV[2].y - UV[1].y * UV[2].x;
+				if (std::abs(Det) < 1e-10f)
+				{
+					return 0.f;
+				}
+				Du.mul(A, UV[2].y).mad(B, -UV[1].y);
+				Dv.mul(B, UV[1].x).mad(A, -UV[2].x);
+				Maximum = std::max(Maximum, (Du.square_magnitude() + Dv.square_magnitude()) / (Det * Det));
+			}
+			return std::sqrt(Maximum);
+		}
+#endif
+
 		bool HasLevelGeometry() const override
 		{
 			return Geometry != nullptr;
@@ -324,6 +383,24 @@ namespace
 		void DrawMaterial(const LevelSurfaceHit& Hit) override;
 	};
 }
+
+#ifdef XRRENDER_R4_EXPORTS
+void TextureStreamer::MeasureLevelUV()
+{
+	PROF_EVENT("TextureStreamer::MeasureLevelUV");
+	LevelSurfacePicker Reader;
+	u32 Count = 0;
+	for (auto* Visual : RImplementation.Visuals)
+	{
+		if (Visual && Visual->Type == MT_NORMAL)
+		{
+			Visual->UnitsPerUV = Reader.MeasureUV(*static_cast<Fvisual*>(Visual));
+			Count += Visual->UnitsPerUV > 0.f;
+		}
+	}
+	Msg("* R4 texture streaming measured %u static UV layouts", Count);
+}
+#endif
 
 xr_unique_ptr<ILevelSurfacePicker> R_dsgraph_structure::CreateLevelSurfacePicker()
 {

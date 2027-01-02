@@ -52,11 +52,23 @@ namespace
 		}
 		// X-Ray stores R / distance^2, so sqrt(SSA * R) gives R / distance.
 		float Maximum = 0.f;
+		float Density = 0.f;
+		bool Known = true;
 		for (const auto& Item : Items)
 		{
 			Maximum = std::max(Maximum, Item.ssa * Item.R);
+			const float Units = Item.pVisual ? Item.pVisual->UnitsPerUV : 0.f;
+			if (Units > 0.f && Item.ssa > 0.f)
+			{
+				const float NearDistance = std::max(0.05f, std::sqrt(Item.R / Item.ssa) - Item.R);
+				Density = std::max(Density, Units / NearDistance);
+			}
+			else
+			{
+				Known = false;
+			}
 		}
-		RImplementation.Streamer->Observe(Textures, std::sqrt(Maximum));
+		RImplementation.Streamer->Observe(Textures, std::sqrt(Maximum), false, Known ? Density : 0.f);
 	}
 }
 #endif

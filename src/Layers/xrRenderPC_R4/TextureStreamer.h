@@ -52,7 +52,7 @@ public:
 	static void DumpDetails();
 	bool DeferLevelTexture(CTexture& Texture);
 	void RegisterLevel(const xr_vector<ref_shader>& Shaders);
-	void Observe(STextureList* Textures, float ProjectedSize, bool Hud = false);
+	void Observe(STextureList* Textures, float ProjectedSize, bool Hud = false, float Density = 0.f);
 	void Update();
 	void Cancel();
 	void Dump() const;
@@ -81,6 +81,7 @@ private:
 	void Track(CTexture& Texture);
 	void RegisterModels();
 	void IndexScene();
+	void MeasureLevelUV();
 	void Predict(u32 Now);
 	void Plan(u32 Now);
 	void Submit();

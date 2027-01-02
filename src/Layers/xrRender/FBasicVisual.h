@@ -56,6 +56,8 @@ public:
 	ref_shader					shader		;				// pipe state, shared
 
 #if RENDER == R_R4
+	// Conservative maximum world units per UV repeat for static level meshes.
+	float UnitsPerUV = 0.f;
 	xr_shared_ptr<u8> GetShadowLifetime()
 	{
 		auto Lifetime = ShadowLifetime.load(std::memory_order_acquire);
