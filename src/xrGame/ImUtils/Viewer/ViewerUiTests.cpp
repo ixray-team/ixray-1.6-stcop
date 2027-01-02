@@ -69,7 +69,7 @@ void QueueKey(SDL_Scancode key, bool down)
 
 void CViewerSession::UiProbeStart(const char* control, const char* windowName, const char* parentControl)
 {
-	if (Lifecycle.Active && !TopBarTest.Active && parentControl == nullptr)
+	if (Lifecycle.Active && !TopBarTest.Active && parentControl == nullptr && Lifecycle.Ui.FollowUpControl[0] == 0)
 	{
 		if (xr_strcmp(control, "Spawn actor") == 0 || xr_strcmp(control, "Spawn stalker") == 0 || xr_strcmp(control, "Reset rotation") == 0 ||
 			xr_strcmp(control, "Restore original material") == 0 || xr_strcmp(control, "Apply") == 0 || xr_strcmp(control, "Undo") == 0 || xr_strcmp(control, "Redo") == 0 || xr_strcmp(control, "Clear texture") == 0)
@@ -83,7 +83,7 @@ void CViewerSession::UiProbeStart(const char* control, const char* windowName, c
 	const bool topBarAction = parentControl != nullptr || Lifecycle.Ui.FollowUpControl[0] != 0 || (Lifecycle.Active && !TopBarTest.Active && xr_strcmp(control, "Simulate") == 0);
 	if (windowName == nullptr && !topBarAction)
 	{
-		if (WindowState.SettingsOpen)
+		if (WindowState.SettingsOpen && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId))
 			windowName = "Viewer settings";
 		else if (WindowState.SaveSceneDialogOpen)
 			windowName = "Save scene";
@@ -101,7 +101,16 @@ void CViewerSession::UiProbeStart(const char* control, const char* windowName, c
 	xr_strcpy(previousWindow, Lifecycle.Ui.Window);
 	if (windowName == nullptr && ImGui::GetCurrentContext() != nullptr && ImGui::GetCurrentContext()->NavWindow != nullptr)
 		windowName = ImGui::GetCurrentContext()->NavWindow->Name;
+	const Fvector2 originalPointer = Lifecycle.Ui.OriginalPointer;
+	const bool pointerCaptured = Lifecycle.Ui.PointerCaptured;
 	Lifecycle.Ui = {};
+	Lifecycle.Ui.OriginalPointer = originalPointer;
+	Lifecycle.Ui.PointerCaptured = pointerCaptured;
+	if (!Lifecycle.Ui.PointerCaptured)
+	{
+		SDL_GetGlobalMouseState(&Lifecycle.Ui.OriginalPointer.x, &Lifecycle.Ui.OriginalPointer.y);
+		Lifecycle.Ui.PointerCaptured = true;
+	}
 	Lifecycle.Ui.TopBarAction = topBarAction;
 	if (parentControl != nullptr)
 	{
@@ -235,6 +244,11 @@ void ObserveActiveViewerUiProbe(const char* control, bool activated)
 void CViewerSession::UiProbeTick()
 {
 	SViewerUiProbeState& probe = Lifecycle.Ui;
+	if (!probe.Active && probe.PointerCaptured)
+	{
+		SDL_WarpMouseGlobal(probe.OriginalPointer.x, probe.OriginalPointer.y);
+		probe.PointerCaptured = false;
+	}
 	if (probe.Active)
 	{
 		GImGUIManager->SetCaptureInputs(true);
@@ -250,12 +264,13 @@ void CViewerSession::UiProbeTick()
 		UiProbeStart(followUp.c_str());
 		return;
 	}
+	if (probe.Active && probe.HoverOnly && probe.Activated)
+	{
+		ViewerUiTestsDetail::QueuePointer(probe, probe.Center.x, probe.Center.y, false);
+		return;
+	}
 	if (!probe.Active || probe.Activated || ImGui::GetCurrentContext() == nullptr)
 		return;
-	const bool viewerWindowProbe = probe.Window[0] == 0 || strstr(probe.Window, "##LevelViewer") != nullptr || xr_strcmp(probe.Window, "Viewer settings") == 0;
-	if (Lifecycle.Active && !TopBarTest.Active && !probe.TopBarAction && viewerWindowProbe && !WindowState.SettingsOpen && !WindowState.ShowScenePicker &&
-		xr_strcmp(probe.Control, "Viewport orbit") != 0 && xr_strcmp(probe.Control, "Open selected scene") != 0)
-		WindowState.SettingsRequested = true;
 	if (!probe.FocusIssued)
 	{
 		if (probe.Window[0] != 0)

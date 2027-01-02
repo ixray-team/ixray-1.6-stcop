@@ -323,6 +323,8 @@ namespace ImUtils::Viewer
 		Fvector2 Center = {};
 		Fvector2 QueuedPointer = {};
 		bool QueuedPointerValid = false;
+		Fvector2 OriginalPointer = {};
+		bool PointerCaptured = false;
 		bool HoverOnly = false;
 		u8 GestureStage = 0;
 		s32 GestureFrame = 0;
@@ -476,9 +478,17 @@ namespace ImUtils::Viewer
 		ALife::_OBJECT_ID PrimaryWeaponId = ALife::INVALID_OBJECT_ID;
 		u32 PrimarySlotRequested = 0;
 		Fvector PrimaryDirectionBefore = {};
+		Fvector PrimaryCameraPositionBefore = {};
+		bool OriginalPausePrimaryGame = false;
+		u32 PrimaryStableSamples = 0;
+		u32 PrimarySampleMs = 0;
+		u32 PrimaryIdleMs = 0;
 		Fmatrix ViewerHudBefore = {};
 		Fmatrix ViewerCameraBefore = {};
 		xr_vector<u8> PrimaryPixels;
+		IRHIShaderResourceView* PrimaryMaterialView = nullptr;
+		Fmatrix PrimaryView = {};
+		Fmatrix PrimaryProjection = {};
 		u32 PrimaryWidth = 0;
 		u32 PrimaryHeight = 0;
 		u32 PrimaryPitch = 0;

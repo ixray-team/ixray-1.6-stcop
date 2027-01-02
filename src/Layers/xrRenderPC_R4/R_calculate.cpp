@@ -53,6 +53,7 @@ void CRender::UpdateSsaThresholds(float FOV)
 
 void CRender::Calculate		()
 {
+	CRenderSceneScope SceneScope(this);
 	ResetLightSelection();
 	UpdateSsaThresholds(Device.fFOV);
 	

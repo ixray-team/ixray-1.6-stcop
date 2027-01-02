@@ -320,18 +320,20 @@ u32 CRenderTarget::get_core_height()
 
 u32 CRenderTarget::get_target_width()
 {
-	return (u32)RCache.get_target_width();
+	return rt_BackbufferLUT != nullptr ? rt_BackbufferLUT->dwWidth : dwWidth;
 }
 
 u32 CRenderTarget::get_target_height()
 {
-	return (u32)RCache.get_target_height();
+	return rt_BackbufferLUT != nullptr ? rt_BackbufferLUT->dwHeight : dwHeight;
 }
 
 xr_map<xr_string, float> PowerMap;
 
 CRenderTarget::CRenderTarget()
 {
+	dwWidth = Device.TargetWidth;
+	dwHeight = Device.TargetHeight;
 	if (g_debug_blend_state == nullptr) {
 		D3D11_BLEND_DESC desc;
 		ZeroMemory(&desc, sizeof(desc));
@@ -347,7 +349,8 @@ CRenderTarget::CRenderTarget()
 		R_CHK(RDevice->CreateBlendState(&desc, &g_debug_blend_state));
 	}
 
-	GImGUIManager->Windows().Subscribe(("GraphicDebug" + xr_string(RImplementation.scene_resource_prefix())).c_str(), ImGuiPriority::Medium, [this]()
+	GraphicDebugWindowName = "GraphicDebug" + xr_string(RImplementation.scene_resource_prefix());
+	GImGUIManager->Windows().Subscribe(GraphicDebugWindowName.c_str(), ImGuiPriority::Medium, [this]()
 	{
 		if (!Engine.External.EditorStates[static_cast<std::uint8_t>(EditorUI::Shaders)])
 		{
@@ -1128,7 +1131,7 @@ CRenderTarget::~CRenderTarget	()
     {
         t_envmap_0->surface_set(nullptr);
         t_envmap_1->surface_set(nullptr);
-        GImGUIManager->Windows().Unsubscribe(("GraphicDebug" + xr_string(RImplementation.scene_resource_prefix())).c_str());
+        GImGUIManager->Windows().Unsubscribe(GraphicDebugWindowName.c_str());
         _RELEASE(g_debug_blend_state);
         _RELEASE(FSTriangleVB);
         _RELEASE(FSTriangleIB);
@@ -1201,7 +1204,7 @@ CRenderTarget::~CRenderTarget	()
 	if (!RImplementation.IsSecondaryScene)
 		g_Fsr3Wrapper.Destroy();
 
-	GImGUIManager->Windows().Unsubscribe(("GraphicDebug" + xr_string(RImplementation.scene_resource_prefix())).c_str());
+	GImGUIManager->Windows().Unsubscribe(GraphicDebugWindowName.c_str());
 
 	if (g_debug_blend_state != nullptr) 
 	{

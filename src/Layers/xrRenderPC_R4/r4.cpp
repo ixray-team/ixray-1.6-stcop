@@ -180,9 +180,6 @@ static class RainPuddleControlSetup : public RHIShaderConstant::Setup
 
 static class cl_invP : public RHIShaderConstant::Setup
 {
-	u32 marker = 0;
-	Fmatrix result{};
-
 	virtual void setup(RHIShaderConstant* C) override
 	{
 		if (RImplementation.IsScopeViewPass())
@@ -191,21 +188,22 @@ static class cl_invP : public RHIShaderConstant::Setup
 			return;
 		}
 
-		if (Device.dwFrame != marker)
+		thread_local Fmatrix Projection{};
+		thread_local Fmatrix Result{};
+		thread_local bool Valid = false;
+		if (!Valid || 0 != memcmp(&Projection, &Device.mProject_saved, sizeof(Fmatrix)))
 		{
-			result.invert44(Device.mProject_saved);
-			marker = Device.dwFrame;
+			Projection = Device.mProject_saved;
+			Result.invert44(Projection);
+			Valid = true;
 		}
 
-		RCache.set_c(C, result);
+		RCache.set_c(C, Result);
 	}
 }	binder_invP;
 
 static class cl_invP_hud : public RHIShaderConstant::Setup
 {
-	u32 marker = 0;
-	Fmatrix result{};
-
 	virtual void setup(RHIShaderConstant* C) override
 	{
 		if (RImplementation.GetScopeView().DrawsHud())
@@ -214,13 +212,17 @@ static class cl_invP_hud : public RHIShaderConstant::Setup
 			return;
 		}
 
-		if (Device.dwFrame != marker)
+		thread_local Fmatrix Projection{};
+		thread_local Fmatrix Result{};
+		thread_local bool Valid = false;
+		if (!Valid || 0 != memcmp(&Projection, &Device.mProject_hud, sizeof(Fmatrix)))
 		{
-			result.invert44(Device.mProject_hud);	// result.row[2].mul(50.0f);
-			marker = Device.dwFrame;
+			Projection = Device.mProject_hud;
+			Result.invert44(Projection);
+			Valid = true;
 		}
 
-		RCache.set_c(C, result);
+		RCache.set_c(C, Result);
 	}
 }	binder_invP_hud;
 
@@ -317,15 +319,19 @@ public:
 //////////////////////////////////////////////////////////////////////////
 thread_local CRender* g_R4SceneContext = nullptr;
 
-CRenderSceneScope::CRenderSceneScope(CRender* Scene) : Previous(g_R4SceneContext)
+CRenderSceneScope::CRenderSceneScope(CRender* Scene) : Previous(g_R4SceneContext), PreviousRender(::Render)
 {
 	if (Scene != nullptr)
+	{
 		g_R4SceneContext = Scene;
+		::Render = Scene;
+	}
 }
 
 CRenderSceneScope::~CRenderSceneScope()
 {
 	g_R4SceneContext = Previous;
+	::Render = PreviousRender;
 }
 
 IRender_interface* CRender::create_scene()
@@ -399,9 +405,9 @@ bool CRender::resize_scene(u32 width, u32 height)
 
 	CRenderSceneScope SceneScope(this);
 	RenderSceneDetail::CCoreSizeScope CoreSize(width, height);
-	IRHIRenderTargetView* previousTarget = GRHI->GetRenderTargetView(0);
-	IRHIDepthStencilView* previousDepth = GRHI->GetDepthStencilView();
-	GRHI->SetRenderTargetView(nullptr, 0, true);
+	CRHIOutputState Output;
+	Output.Capture();
+	CRHIOutputState::Unbind();
 	const u32 savedWidth = Device.TargetWidth;
 	const u32 savedHeight = Device.TargetHeight;
 	Device.TargetWidth = width;
@@ -423,17 +429,16 @@ bool CRender::resize_scene(u32 width, u32 height)
 		Target = previous;
 		Device.TargetWidth = savedWidth;
 		Device.TargetHeight = savedHeight;
-		GRHI->SetRenderTargetView(previousTarget, 0, true);
-		GRHI->SetDepthStencilView(previousDepth, true);
+		Output.Restore();
 		Msg("! R4 scene target allocation failed: %ux%u; retaining the previous target", width, height);
 		return false;
 	}
 	SceneResourcePrefix = previousPrefix;
 	Device.TargetWidth = savedWidth;
 	Device.TargetHeight = savedHeight;
+	CRHIOutputState::Unbind();
 	xr_delete(previous);
-	GRHI->SetRenderTargetView(previousTarget, 0, true);
-	GRHI->SetDepthStencilView(previousDepth, true);
+	Output.Restore();
 	m_bFirstFrameAfterReset = true;
 	Msg("* R4 scene target resized to %ux%u", width, height);
 	return true;
@@ -494,6 +499,8 @@ IRHIShaderResourceView* CRender::get_scene_texture(const char* name) const
 		}
 		return nullptr;
 	}
+	if (0 == xr_strcmp(name, "material"))
+		return Target->t_material != nullptr ? Target->t_material->get_SRView() : nullptr;
 	const CRT* texture = nullptr;
 	if (0 == xr_strcmp(name, "final"))
 		texture = Target->rt_Back_Buffer._get();
@@ -676,10 +683,12 @@ bool CRender::begin_scene_render()
 {
 	if (!IsSecondaryScene)
 		return true;
-	if (Target == nullptr || Target->SceneDepth == nullptr || Target->SceneDepth->pZRT == nullptr)
+	if (SceneRenderActive || Target == nullptr || Target->SceneDepth == nullptr || Target->SceneDepth->pZRT == nullptr)
 		return false;
-	PreviousSceneDepth = GRHI->DevicePtr->RenderDSV;
+	PreviousSceneOutput.Capture();
 	PreviousSceneCoreSize = HalfTarget;
+	SceneRenderActive = true;
+	CRHIOutputState::Unbind();
 	HalfTarget.set(static_cast<int>(Target->get_width()), static_cast<int>(Target->get_height()));
 	GRHI->DevicePtr->RenderDSV = Target->SceneDepth->pZRT;
 	return true;
@@ -687,10 +696,11 @@ bool CRender::begin_scene_render()
 
 void CRender::end_scene_render()
 {
-	if (PreviousSceneDepth == nullptr)
+	if (!SceneRenderActive)
 		return;
-	GRHI->DevicePtr->RenderDSV = PreviousSceneDepth;
-	PreviousSceneDepth = nullptr;
+	PreviousSceneOutput.Restore();
+	PreviousSceneOutput.Reset();
+	SceneRenderActive = false;
 	HalfTarget = PreviousSceneCoreSize;
 	PreviousSceneCoreSize.set(0, 0);
 }
@@ -727,6 +737,12 @@ void CRender::destroy()
 	xr_delete(L_Glows);
 
 	HWOCC.occq_destroy();
+	if (IsSecondaryScene)
+	{
+		IRHIDepthStencilView* PreviousDepth = GRHI->DevicePtr->RenderDSV;
+		CRHIOutputState::Unbind();
+		GRHI->DevicePtr->RenderDSV = PreviousDepth;
+	}
 	xr_delete(Target);
 	if (Device.IsEditorMode())
 	{

@@ -28,6 +28,7 @@ public:
 
 	CViewerSession Sessions[MaxSessions];
 	CAI_Space* PrimaryAiSpace = nullptr;
+	IRender_interface* PrimaryRenderer = nullptr;
 	CLevel* PrimaryLevel = nullptr;
 	CActor* PrimaryActor = nullptr;
 	player_hud* PrimaryPlayerHud = nullptr;

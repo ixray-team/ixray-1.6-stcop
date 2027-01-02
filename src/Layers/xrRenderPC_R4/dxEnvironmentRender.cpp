@@ -259,8 +259,8 @@ void dxEnvDescriptorRender::OnDeviceDestroy()
 
 dxEnvironmentRender::dxEnvironmentRender() 
 {
-	tsky0 = DEV->_CreateTexture(r2_T_sky0);
-	tsky1 = DEV->_CreateTexture(r2_T_sky1);
+	tsky0 = DEV->_CreateTexture(RImplementation.scene_resource_name(r2_T_sky0).c_str());
+	tsky1 = DEV->_CreateTexture(RImplementation.scene_resource_name(r2_T_sky1).c_str());
 }
 
 void dxEnvironmentRender::OnFrame(CEnvironment& env) {

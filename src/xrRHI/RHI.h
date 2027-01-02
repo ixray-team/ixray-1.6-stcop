@@ -67,6 +67,25 @@ extern RHI_API u32 psCurrentVidMode[2];
 extern RHI_API Flags32 psDeviceFlags;
 extern RHI_API Ivector2 HalfTarget;
 
+class RHI_API CRHIOutputState final
+{
+public:
+	CRHIOutputState() = default;
+	~CRHIOutputState();
+	CRHIOutputState(const CRHIOutputState&) = delete;
+	CRHIOutputState& operator=(const CRHIOutputState&) = delete;
+	void Capture();
+	void Restore();
+	void Reset();
+	static void Unbind();
+
+private:
+	IRHIRenderTargetView* Targets[RHI_MAX_RENDER_TARGETS]{};
+	IRHIDepthStencilView* Depth = nullptr;
+	IRHIDepthStencilView* DeviceDepth = nullptr;
+	bool Captured = false;
+};
+
 class RHI_API CRHI final
 {
 public:

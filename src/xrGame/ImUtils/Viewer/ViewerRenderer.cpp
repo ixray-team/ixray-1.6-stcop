@@ -167,14 +167,11 @@ bool CViewerRenderer::Init(u32 width, u32 height)
 
 void CViewerRenderer::Shutdown()
 {
+	CRHIOutputState Output;
 	if (GRHI != nullptr && GRHI->DevicePtr != nullptr)
 	{
-		IRHIDepthStencilView* previousDepth = GRHI->GetDepthStencilView();
-		if (Render != nullptr)
-			Render->set_scene_render_target();
-		else
-			GRHI->SetRenderTargetView(nullptr, 0, true);
-		GRHI->SetDepthStencilView(previousDepth, true);
+		Output.Capture();
+		CRHIOutputState::Unbind();
 	}
 	if (ResolveVS != nullptr)
 	{
@@ -196,6 +193,7 @@ void CViewerRenderer::Shutdown()
 	ViewerRendererDetail::ReleaseIf(ColorRT);
 	Width = 0;
 	Height = 0;
+	Output.Restore();
 }
 
 void CViewerRenderer::ClearScene()
@@ -386,8 +384,9 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 		return false;
 
 	// Read back the full target; then write a 24-bit bottom-up BGR BMP.
+	const bool bgra = rtv->GetSurface() != nullptr && rtv->GetSurface()->GetFormat() == ERHI_FORMAT::B8G8R8A8_UNORM;
 	xr_vector<u8> pixels;
-	pixels.resize(size_t(Device.Width) * size_t(Device.Height) * 4);
+	pixels.resize(size_t(rtv->GetSurface()->GetWidth()) * size_t(rtv->GetSurface()->GetHeight()) * 4);
 	u32 outW = 0, outH = 0, outPitch = 0;
 	if (!GRHI->DevicePtr->ReadRenderTargetPixels(rtv, pixels.data(), u32(pixels.size()), outW, outH, outPitch) || outW == 0 || outH == 0)
 	{
@@ -421,7 +420,7 @@ bool CViewerRenderer::DumpRTVToBmp(IRHIRenderTargetView* rtv, const char* bmpPat
 		for (u32 x = 0; x < outW; ++x)
 		{
 			const u8* px = row + x * 4;
-			writer->w_u8(px[2]); writer->w_u8(px[1]); writer->w_u8(px[0]);
+			writer->w_u8(bgra ? px[0] : px[2]); writer->w_u8(px[1]); writer->w_u8(bgra ? px[2] : px[0]);
 		}
 		for (u32 padding = outW * 3; padding < rowSize; ++padding)
 			writer->w_u8(0);
@@ -455,7 +454,22 @@ bool CViewerRenderer::DumpSurfaceToBmp(IRHISurface* surface, const char* bmpPath
 	viewDesc.ViewDimension = ERHI_RTV_DIMENSION::TEXTURE2D;
 	IRHIRenderTargetView* targetView = GRHI->CreateRenderTargetView(target, viewDesc);
 	RHIShaderResourceViewDesc inputDesc = {};
-	inputDesc.Format = surface->GetFormat() == ERHI_FORMAT::D32_FLOAT ? ERHI_FORMAT::R32_FLOAT : surface->GetFormat();
+	inputDesc.Format = surface->GetFormat();
+	switch (surface->GetFormat())
+	{
+	case ERHI_FORMAT::D32_FLOAT:
+	case ERHI_FORMAT::R32_TYPELESS:
+		inputDesc.Format = ERHI_FORMAT::R32_FLOAT;
+		break;
+	case ERHI_FORMAT::R24G8_TYPELESS:
+		inputDesc.Format = ERHI_FORMAT::R24_UNORM_X8_TYPELESS;
+		break;
+	case ERHI_FORMAT::R16_TYPELESS:
+		inputDesc.Format = ERHI_FORMAT::R16_UNORM;
+		break;
+	default:
+		break;
+	}
 	inputDesc.ViewDimension = ERHI_SRV_DIMENSION::TEXTURE2D;
 	inputDesc.MipLevels = surface->GetMipLevels();
 	if ((surface->GetMiscFlags() & u32(ERHI_RESOURCE_MISC_FLAG::TEXTURECUBE)) != 0)

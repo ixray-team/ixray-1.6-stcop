@@ -87,7 +87,9 @@ void CRender::render_main	(bool deffered, bool zfill)
 					if(!O->getDestroy())
 					{
 						if (CROS_impl*	R = (CROS_impl*)O->ROS())
+						{
 							R->update(O);
+						}
 					}
 				}
 
@@ -538,6 +540,7 @@ void CRender::RenderUI(Fcolor* color)
 
 void CRender::Render()
 {
+	CRenderSceneScope SceneScope(this);
 	GPU_EVENT(CRender_Render);
 	VERIFY(0 == mapDistort.size() + mapHUDDistort.size());
 
@@ -594,8 +597,8 @@ void CRender::Render()
 		xrRender_apply_tf();
 		m_bFirstFrameAfterReset = false;
 
-		// The editors resize their targets often and redraw on demand: no skipped frame
-		if (!EditorMode)
+		// Editors and independent scene targets redraw on demand: no skipped frame.
+		if (!EditorMode && !IsSecondaryScene)
 		{
 			return;
 		}

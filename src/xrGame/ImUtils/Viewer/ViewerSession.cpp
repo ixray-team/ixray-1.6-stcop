@@ -510,6 +510,7 @@ namespace ViewerSessionDetail
 		SandboxLogStackTrace(ep);
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
+
 #endif
 
 	// Finds the ClientID of the (single) in-proc client of the local server.
@@ -647,6 +648,8 @@ CViewerSession& EnsureViewerSession(u32 index)
 	}
 	CViewerSessionManager& manager = *ViewerSessionDetail::Manager;
 	manager.Accessed = true;
+	if (manager.PrimaryRenderer == nullptr)
+		manager.PrimaryRenderer = Render;
 	if (g_pGameLevel != nullptr && !g_pGameLevel->IsParallel())
 	{
 		manager.PrimaryLevel = static_cast<CLevel*>(g_pGameLevel);
@@ -671,6 +674,8 @@ void RestoreViewerPrimaryContext()
 		return;
 	if (g_pGameLevel != nullptr && g_pGameLevel->IsParallel())
 		return;
+	if (manager->PrimaryRenderer != nullptr)
+		Render = manager->PrimaryRenderer;
 	if (g_pGameLevel != nullptr && !g_pGameLevel->IsParallel())
 	{
 		manager->PrimaryLevel = static_cast<CLevel*>(g_pGameLevel);
@@ -941,6 +946,7 @@ CPrimaryEditorContextGuard::CPrimaryEditorContextGuard() :
 
 void CViewerSessionTicker::OnFrame()
 {
+	ViewerSessionDetail::SCameraState Camera(Device);
 	RestoreViewerPrimaryContext();
 	CViewerSession* session = ViewerSession();
 	if (session == nullptr)

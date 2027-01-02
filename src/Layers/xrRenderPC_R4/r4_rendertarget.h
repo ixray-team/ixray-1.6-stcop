@@ -361,6 +361,7 @@ private:
 	IRHIBuffer*		g_accum_volumetric_vb;
 	IRHIBuffer*		g_accum_volumetric_ib;
 
+	xr_string GraphicDebugWindowName;
 	ID3DBlendState*			g_debug_blend_state = nullptr;
 
 	float							f_bloom_factor;

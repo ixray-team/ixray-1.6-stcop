@@ -194,10 +194,7 @@ void CRender::render_rain()
 		RainLight.X.D.maxY = limit;
 	}
 
-	// Begin SMAP-render
-	bool bSpecialFull = mapNormalPasses[1][0].size() || mapMatrixPasses[1][0].size() || mapSorted.size();
-	VERIFY(!bSpecialFull);
-
+	// Begin SMAP-render before traversal: shader selection depends on the phase.
 	HOM.Disable();
 	phase = PHASE_SMAP;
 	r_pmask(true, false);
@@ -221,6 +218,12 @@ void CRender::render_rain()
 		RCache.set_xform_view(Fidentity);
 		RCache.set_xform_project(RainLight.X.D.combine);
 		r_dsgraph_render_graph(0);
+		if (bSpecial)
+		{
+			Target->phase_smap_direct_tsh(&RainLight, SE_SUN_RAIN_SMAP);
+			r_dsgraph_render_graph(1);
+			r_dsgraph_render_sorted();
+		}
 	}
 
 	// End SMAP-render

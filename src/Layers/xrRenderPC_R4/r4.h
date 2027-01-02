@@ -45,6 +45,7 @@ public:
 
 private:
 	CRender* Previous;
+	IRender_interface* PreviousRender;
 };
 
 #if defined(IXRAY_UNIT_TEST)
@@ -350,8 +351,7 @@ public:
 	}
 	IC void							apply_lmaterial				()
 	{
-		ref_constant constant = RCache.get_c(c_sbase);		
-		
+		ref_constant constant = RCache.get_c(c_sbase);
 		RCache.hemi.set_lit_color(avg_lit_color, avg_lit_dir);
 		avg_lit_color = avg_lit_dir = { 0,0,0 };
 
@@ -456,8 +456,9 @@ public:
 	bool begin_scene_render() override;
 	void end_scene_render() override;
 	IRHIShaderResourceView* get_scene_texture(const char* name) const override;
-	IRHIDepthStencilView* PreviousSceneDepth = nullptr;
+	CRHIOutputState PreviousSceneOutput;
 	Ivector2 PreviousSceneCoreSize = { 0, 0 };
+	bool SceneRenderActive = false;
 	shared_str scene_resource_name(const char* name) const override;
 	const char* scene_resource_prefix() const override { return SceneResourcePrefix.c_str(); }
 	void set_fallback_sky(CEnvironment& env) override;
